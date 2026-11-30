@@ -27,6 +27,7 @@ venv/
 # Configurations et états locaux générés par les outils
 **/configs/
 /SudGit/sud_git_config.json
+/SudGit/sud_folder_sync_config.json
 /SudGit/.sud_folder_sync_state/
 *_Integrity_*.json
 /SudDuplicate_*

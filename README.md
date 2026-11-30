@@ -422,6 +422,12 @@ python SudGit/sud_folder_sync.py "U:\\" "D:\\Sauvegarde_U" --live --interval 30
 # Mode test sans copie
 python SudGit/sud_folder_sync.py "U:\\" "D:\\Sauvegarde_U" --once --test
 
+# Sens unique : gauche vers droite (le premier dossier fait référence)
+python SudGit/sud_folder_sync.py "U:\\" "D:\\Sauvegarde_U" --once --direction left-to-right
+
+# Sens unique : droite vers gauche (le second dossier fait référence)
+python SudGit/sud_folder_sync.py "U:\\" "D:\\Sauvegarde_U" --once --direction right-to-left
+
 # Mode live avec propagation des suppressions connues
 python SudGit/sud_folder_sync.py "U:\\" "D:\\Sauvegarde_U" --live --interval 30 --delete
 
@@ -442,6 +448,34 @@ donc le critère principal pour éviter les recopies en boucle. Le mode `--test`
 écrire dans les dossiers. En mode live, `--compact` rafraîchit une seule ligne
 de statut avec le nombre de passages, le dernier bilan, le cumul de la session
 et le temps restant avant le prochain passage.
+
+Le sens est réglable avec `--direction both` (bidirectionnel, défaut),
+`left-to-right` ou `right-to-left`, en mode unique comme en live. Le menu
+interactif propose également ce choix. En sens unique, la source fait référence :
+elle remplace un fichier différent même si celui de destination est plus récent,
+et `--prefer` est ignoré. Les fichiers présents uniquement en destination ne
+remontent pas vers la source. Avec `--delete`, seules les suppressions connues
+de la source sont propagées vers la destination ; un fichier supprimé uniquement
+en destination est recopié depuis la source. La protection contre les
+suppressions totales reste active.
+
+Pour personnaliser les noms affichés, copiez
+`SudGit/sud_folder_sync_config.example.json` vers
+`SudGit/sud_folder_sync_config.json` (fichier optionnel, ignoré par Git) :
+
+```json
+{
+  "left_label": "serveur",
+  "right_label": "local"
+}
+```
+
+Ce fichier est chargé automatiquement à côté du script, quel que soit le dossier
+de lancement. Les libellés apparaissent dans les questions, les messages et les
+bilans, sans renommer les dossiers sur disque. Sans configuration, les noms
+restent « Gauche » et « Droite ». Un autre fichier peut être sélectionné avec
+`--config chemin/ma_config.json` ; seul le chemin local par défaut est ignoré
+automatiquement par Git.
 
 ### Rechercher les doublons
 
