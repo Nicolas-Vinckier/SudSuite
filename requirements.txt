@@ -1,5 +1,6 @@
 # Dépendances de tous les outils (voir pyproject.toml pour les extras par package)
 Pillow
+resvg-py
 PyMuPDF
 qrcode[pil]
 cryptography

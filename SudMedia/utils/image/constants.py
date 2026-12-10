@@ -10,6 +10,7 @@ IMAGE_EXTENSIONS = (
     ".gif",
     ".heic",
     ".mpo",
+    ".svg",
 )
 
 VIDEO_EXTENSIONS = (".mp4", ".avi", ".mov", ".mkv", ".flv", ".wmv")

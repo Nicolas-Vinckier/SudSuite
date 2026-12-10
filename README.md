@@ -88,6 +88,7 @@ Un outil de renommage en masse puissant basé sur la date de modification des fi
 Un outil de conversion d'images polyvalent qui permet de changer le format de vos fichiers tout en préservant la qualité maximale.
 
 - **Formats de sortie supportés** : PNG, JPEG, WebP, BMP, TIFF, GIF.
+- **Entrée SVG** : les `.svg` sont rastérisés (nécessite `pip install resvg-py`), aussi pour Resize, Master (sortie PNG si aucune conversion n'est demandée), la recherche d'images similaires, l'OCR et le logo QR. Le SVG n'est pas un format de sortie.
 - **Conversion Sans Perte** : Utilise les réglages optimaux pour chaque format (ex: `lossless=True` pour le WebP).
 - **Idempotence** : Détecte les fichiers déjà convertis dans le dossier de destination et les ignore pour éviter les doublons et gagner du temps.
 - **Organisation de sortie** : Crée automatiquement un dossier `[Nom]_convert` ou `converted` pour isoler les fichiers transformés.

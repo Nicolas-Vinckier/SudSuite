@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from ..image.svg import open_image
+
 
 def difference_hash(path: str | Path, hash_size: int = 8) -> int:
     """Calcule un dHash robuste aux changements légers de taille/encodage."""
@@ -15,7 +17,7 @@ def difference_hash(path: str | Path, hash_size: int = 8) -> int:
             "Installez-le avec : pip install Pillow"
         ) from error
 
-    with Image.open(path) as image:
+    with open_image(path) as image:
         image = ImageOps.exif_transpose(image).convert("L")
         image = image.resize((hash_size + 1, hash_size), Image.Resampling.LANCZOS)
         pixel_reader = getattr(image, "get_flattened_data", None)

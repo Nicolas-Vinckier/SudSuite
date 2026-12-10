@@ -8,6 +8,8 @@ from pathlib import Path
 
 from SudCore.files import collect_files
 from ..image.constants import IMAGE_EXTENSIONS
+from ..image.pillow import prepare_image_for_format
+from ..image.svg import is_svg, open_image
 from .backends import OCRBackend
 from .models import OCRDocument, OCRPage, OCRResult
 from .output import write_document
@@ -16,7 +18,15 @@ OCR_EXTENSIONS = (*IMAGE_EXTENSIONS, ".pdf")
 
 
 def _extract_image(path: Path, backend: OCRBackend, language: str) -> OCRDocument:
-    text = backend.recognize(path, language)
+    if is_svg(path):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            image_path = Path(temporary_directory) / "page.png"
+            with open_image(path) as image:
+                # Fond blanc : un texte noir sur transparence serait illisible.
+                prepare_image_for_format(image.convert("RGBA"), "JPEG").save(image_path)
+            text = backend.recognize(image_path, language)
+    else:
+        text = backend.recognize(path, language)
     return OCRDocument(path, (OCRPage(1, text, "ocr"),))
 
 

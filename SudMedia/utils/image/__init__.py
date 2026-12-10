@@ -15,6 +15,7 @@ from .pillow import (
     prepare_image_for_quality,
 )
 from .resize import resize_image
+from .svg import is_svg, missing_svg_renderer, open_image
 
 __all__ = [
     "IMAGE_EXTENSIONS",
@@ -25,6 +26,9 @@ __all__ = [
     "configure_pillow",
     "get_original_image_quality",
     "image_save_options",
+    "is_svg",
+    "missing_svg_renderer",
+    "open_image",
     "prepare_image_for_format",
     "prepare_image_for_quality",
     "resize_image",

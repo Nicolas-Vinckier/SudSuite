@@ -495,8 +495,9 @@ def _paste_logo(image, config: QRCodeConfig):
         raise FileNotFoundError(f"Logo introuvable : {config.logo}")
 
     from PIL import Image
+    from SudMedia.utils import open_image
 
-    with Image.open(config.logo) as logo_source:
+    with open_image(config.logo) as logo_source:
         logo = logo_source.convert("RGBA")
 
     logo_size = max(1, int(min(image.size) * config.logo_ratio))

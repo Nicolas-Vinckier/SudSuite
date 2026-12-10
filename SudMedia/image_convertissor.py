@@ -13,6 +13,8 @@ from SudMedia.utils import (
     collect_target_files,
     configure_console_output,
     configure_pillow,
+    missing_svg_renderer,
+    open_image,
     image_save_options,
     prepare_image_for_format,
     print_processing_summary,
@@ -31,7 +33,7 @@ except ImportError:
     sys.exit(1)
 
 # --- CONFIGURATION & CONSTANTES ---
-VALID_EXTENSIONS = (".png", ".jpeg", ".jpg", ".webp", ".bmp", ".tiff", ".gif")
+VALID_EXTENSIONS = (".png", ".jpeg", ".jpg", ".webp", ".bmp", ".tiff", ".svg", ".gif")
 SUPPORTED_OUTPUT_FORMATS = IMAGE_OUTPUT_FORMATS.copy()
 
 
@@ -78,7 +80,7 @@ def convert_image(
 
         if progress:
             progress.set_item(input_path, "Ouverture")
-        with Image.open(input_path) as source_image:
+        with open_image(input_path) as source_image:
             img = source_image.copy()
 
         if progress:
@@ -120,6 +122,10 @@ def main():
 
     if not files:
         print("❌ Aucun fichier image trouvé.")
+        sys.exit(1)
+
+    if message := missing_svg_renderer(files):
+        print(f"❌ {message}")
         sys.exit(1)
 
     print(f"🚀 {len(files)} images détectées.")

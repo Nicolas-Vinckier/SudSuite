@@ -14,6 +14,8 @@ from SudMedia.utils import (
     collect_target_files,
     configure_console_output,
     configure_pillow,
+    missing_svg_renderer,
+    open_image,
     print_processing_summary,
     reserve_output_path,
     resize_image,
@@ -31,7 +33,7 @@ except ImportError:
     sys.exit(1)
 
 # --- CONFIGURATION & CONSTANTES ---
-VALID_EXTENSIONS = (".png", ".jpeg", ".jpg", ".webp", ".bmp", ".tiff")
+VALID_EXTENSIONS = (".png", ".jpeg", ".jpg", ".webp", ".bmp", ".tiff", ".svg")
 def print_banner():
     """Affiche le bandeau ASCII Art."""
     banner = r"""
@@ -60,7 +62,7 @@ def process_file(
         original_size = os.path.getsize(file_path)
         base_name = os.path.splitext(os.path.basename(file_path))[0]
 
-        with Image.open(file_path) as source_image:
+        with open_image(file_path, target_w, target_h) as source_image:
             img = source_image.copy()
 
         if progress:
@@ -116,10 +118,14 @@ def main():
         print("❌ Aucun fichier image valide trouvé.")
         sys.exit(0)
 
+    if message := missing_svg_renderer(files):
+        print(f"❌ {message}")
+        sys.exit(1)
+
     print(f"✅ {len(files)} image(s) détectée(s).")
     if len(files) == 1:
         try:
-            with Image.open(files[0]) as tmp_img:
+            with open_image(files[0]) as tmp_img:
                 print(f"📐 Taille actuelle : {tmp_img.width} × {tmp_img.height} px")
         except Exception:
             pass
@@ -131,20 +137,20 @@ def main():
             print("📐 Dimensions d'origine (en pixels) :")
             if len(files) == 1:
                 try:
-                    with Image.open(files[0]) as tmp_img:
+                    with open_image(files[0]) as tmp_img:
                         print(f"   • {os.path.basename(files[0])} : {tmp_img.width} × {tmp_img.height} px")
                 except Exception:
                     pass
             elif len(files) <= 5:
                 for f_item in files:
                     try:
-                        with Image.open(f_item) as tmp_img:
+                        with open_image(f_item) as tmp_img:
                             print(f"   • {os.path.basename(f_item)} : {tmp_img.width} × {tmp_img.height} px")
                     except Exception:
                         pass
             else:
                 try:
-                    with Image.open(files[0]) as tmp_img:
+                    with open_image(files[0]) as tmp_img:
                         print(f"   • Exemple (1ère image) : {tmp_img.width} × {tmp_img.height} px ({len(files)} images au total)")
                 except Exception:
                     pass

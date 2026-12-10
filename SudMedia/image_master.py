@@ -15,8 +15,11 @@ from SudMedia.utils import (
     collect_target_files,
     configure_console_output,
     configure_pillow,
+    missing_svg_renderer,
+    open_image,
     get_original_image_quality,
     image_save_options,
+    is_svg,
     prepare_image_for_quality,
     print_processing_summary,
     print_quality_analysis,
@@ -36,7 +39,7 @@ except ImportError:
     sys.exit(1)
 
 # --- CONFIGURATION & CONSTANTES ---
-VALID_EXTENSIONS = (".png", ".jpeg", ".jpg", ".webp", ".bmp", ".tiff", ".gif")
+VALID_EXTENSIONS = (".png", ".jpeg", ".jpg", ".webp", ".bmp", ".tiff", ".svg", ".gif")
 SUPPORTED_OUTPUT_FORMATS = {
     key: value
     for key, value in IMAGE_OUTPUT_FORMATS.items()
@@ -81,10 +84,14 @@ def main():
         print("❌ Aucun fichier image valide trouvé.")
         sys.exit(0)
 
+    if message := missing_svg_renderer(files):
+        print(f"❌ {message}")
+        sys.exit(1)
+
     print(f"✅ {len(files)} image(s) détectée(s).")
     if len(files) == 1:
         try:
-            with Image.open(files[0]) as tmp_img:
+            with open_image(files[0]) as tmp_img:
                 print(f"📐 Taille actuelle : {tmp_img.width} × {tmp_img.height} px")
         except Exception:
             pass
@@ -108,20 +115,20 @@ def main():
             print("📐 Dimensions d'origine (en pixels) :")
             if len(files) == 1:
                 try:
-                    with Image.open(files[0]) as tmp_img:
+                    with open_image(files[0]) as tmp_img:
                         print(f"   • {os.path.basename(files[0])} : {tmp_img.width} × {tmp_img.height} px")
                 except Exception:
                     pass
             elif len(files) <= 5:
                 for f_item in files:
                     try:
-                        with Image.open(f_item) as tmp_img:
+                        with open_image(f_item) as tmp_img:
                             print(f"   • {os.path.basename(f_item)} : {tmp_img.width} × {tmp_img.height} px")
                     except Exception:
                         pass
             else:
                 try:
-                    with Image.open(files[0]) as tmp_img:
+                    with open_image(files[0]) as tmp_img:
                         print(f"   • Exemple (1ère image) : {tmp_img.width} × {tmp_img.height} px ({len(files)} images au total)")
                 except Exception:
                     pass
@@ -217,7 +224,9 @@ def main():
 
                 # Image processing steps
                 progress.update_item(i - 1, item=f_path, step=0, status="Ouverture")
-                with Image.open(f_path) as source_image:
+                with open_image(
+                    f_path, resize_config.get("w"), resize_config.get("h")
+                ) as source_image:
                     source_format = source_image.format or "PNG"
                     original_quality = get_original_image_quality(source_image)
                     img = source_image.copy()
@@ -238,6 +247,8 @@ def main():
                 # Determine Format
                 save_fmt = source_format
                 ext = os.path.splitext(f_path)[1]
+                if is_svg(f_path):
+                    ext = ".png"  # Un SVG rastérisé ne peut pas rester en .svg
 
                 if do_convert:
                     save_fmt = convert_config["format"]
