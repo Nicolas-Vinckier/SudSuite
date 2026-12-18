@@ -9,13 +9,6 @@ import zipfile
 from pathlib import Path
 from unittest import mock
 
-try:
-    from ._path_setup import add_project_root
-except ImportError:
-    from _path_setup import add_project_root
-
-add_project_root()
-
 from SudMedia.folder_compressor import (
     _split_input_paths,
     build_parser,
@@ -497,7 +490,7 @@ class MediaOrganizationToolTests(unittest.TestCase):
                 ),
                 mock.patch.object(image_sorting, "CONFIG_FILE", config_file),
             ):
-                image_sorting.sauvegarder_config(config)
+                image_sorting.save_config(config)
 
             self.assertTrue(config_directory.is_dir())
             self.assertEqual(

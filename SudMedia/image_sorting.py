@@ -1,4 +1,3 @@
-import sys
 import os
 import shutil
 import datetime
@@ -6,9 +5,6 @@ import re
 import json
 import random
 from pathlib import Path
-
-if __package__ in {None, ""}:
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from SudCore.files import atomic_write_json
 from SudCore.console import configure_console_output
@@ -62,7 +58,7 @@ mois_fr = {
 }
 
 
-def charger_config():
+def load_config():
     config_file = CONFIG_FILE
     if config_file.exists():
         try:
@@ -76,11 +72,11 @@ def charger_config():
     return None
 
 
-def sauvegarder_config(config):
+def save_config(config):
     atomic_write_json(CONFIG_FILE, config, indent=4)
 
 
-def detecter_format_nom(source):
+def detect_name_format(source):
     """Analyse un échantillon de fichiers pour deviner le format de date."""
     all_files = []
     if not os.path.exists(source):
@@ -138,9 +134,9 @@ def a_des_fichiers_media(source):
     return False
 
 
-def demander_format_nom(source):
+def ask_name_format(source):
     """Gère la détection et la sélection manuelle du format de nom."""
-    detecte = detecter_format_nom(source)
+    detecte = detect_name_format(source)
     format_nom = None
 
     if detecte:
@@ -169,7 +165,7 @@ def demander_format_nom(source):
     return format_nom
 
 
-def configurer():
+def configure():
     print("\n--- Configuration du tri des médias ---")
     source = clean_input_path(
         input("Dossier source (laisser vide pour 'Source_photo') : ")
@@ -202,7 +198,7 @@ def configurer():
     if mode_tri == "nom":
         # On ne pose la question QUE s'il y a déjà des fichiers
         if a_des_fichiers_media(source):
-            format_nom = demander_format_nom(source)
+            format_nom = ask_name_format(source)
         else:
             print(
                 f"\n[Info] Dossier '{source}' vide. Le format sera demande lors du premier tri."
@@ -215,7 +211,7 @@ def configurer():
         "format_nom": format_nom,
     }
 
-    sauvegarder_config(config)
+    save_config(config)
     print(f"Configuration sauvegardée dans {CONFIG_FILE}\n")
     return config
 
@@ -286,7 +282,7 @@ def valider_dossiers(config):
     return True
 
 
-def copier_coller_media(config):
+def copy_media(config):
     if not valider_dossiers(config):
         return
 
@@ -484,7 +480,7 @@ def main():
     """
     )
 
-    config = charger_config()
+    config = load_config()
 
     if config:
         print("\nUne configuration existante a été trouvée :")
@@ -504,7 +500,7 @@ def main():
             choix = input("Votre choix (1, 2, 3 ou 4) : ").strip()
 
         if choix == "2":
-            config = configurer()
+            config = configure()
         elif choix == "3":
             tri_inverse(config)
             return
@@ -513,17 +509,17 @@ def main():
             return
     else:
         print("\nAucune configuration trouvée. Création d'une nouvelle configuration.")
-        config = configurer()
+        config = configure()
 
     # Si on est en mode nom et que le format n'est pas encore défini (ex: dossier était vide au départ)
     if config.get("mode_tri") == "nom" and config.get("format_nom") is None:
         if a_des_fichiers_media(config["source"]):
-            config["format_nom"] = demander_format_nom(config["source"])
+            config["format_nom"] = ask_name_format(config["source"])
             # On met à jour le fichier de config avec le format maintenant connu
-            sauvegarder_config(config)
+            save_config(config)
 
     print("\n--- Lancement du tri ---")
-    copier_coller_media(config)
+    copy_media(config)
 
 
 if __name__ == "__main__":

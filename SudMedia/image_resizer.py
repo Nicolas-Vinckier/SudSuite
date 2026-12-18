@@ -1,10 +1,6 @@
 import os
 import sys
-from pathlib import Path
 from datetime import datetime
-
-if __package__ in {None, ""}:
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from SudCore.console import ask_path
 from SudCore.console import configure_console_output

@@ -24,15 +24,15 @@ class GitSyncTests(unittest.TestCase):
             ["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "--allow-empty", "-m", "i"],
             cwd=repo, check=True, capture_output=True,
         )
-        self.assertEqual(git_sync.detecter_branche_depot(str(repo)), "main")
-        self.assertEqual(git_sync.detecter_branche_depot(str(self.root / "absent")), "Inaccessible")
+        self.assertEqual(git_sync.detect_repo_branch(str(repo)), "main")
+        self.assertEqual(git_sync.detect_repo_branch(str(self.root / "absent")), "Inaccessible")
 
     def test_config_round_trip_is_atomic_and_has_defaults(self):
         config_file = self.root / "cfg" / "sud_git_config.json"
         with patch.object(git_sync, "CONFIG_FILE", str(config_file)):
-            self.assertEqual(git_sync.charger_config()["depots"], [])
-            git_sync.sauvegarder_config({"depots": [{"path": "x"}]})
-            loaded = git_sync.charger_config()
+            self.assertEqual(git_sync.load_config()["depots"], [])
+            git_sync.save_config({"depots": [{"path": "x"}]})
+            loaded = git_sync.load_config()
         self.assertEqual(loaded["depots"], [{"path": "x"}])
         self.assertEqual(loaded["intervalle"], 60)
         self.assertEqual(json.loads(config_file.read_text(encoding="utf-8"))["depots"], [{"path": "x"}])

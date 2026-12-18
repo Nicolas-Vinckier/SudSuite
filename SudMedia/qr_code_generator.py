@@ -7,9 +7,6 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-if __package__ in {None, ""}:
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-
 from SudCore.console import configure_console_output
 from SudMedia.utils.filesystem import unique_available_path
 from SudMedia.utils.image import configure_pillow

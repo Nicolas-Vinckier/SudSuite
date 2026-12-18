@@ -1,10 +1,6 @@
 import os
 import sys
 import time
-from pathlib import Path
-
-if __package__ in {None, ""}:
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from SudCore.console import console_supports_utf8, get_emojis, safe_print
 from SudCore.files import atomic_write_json, read_json

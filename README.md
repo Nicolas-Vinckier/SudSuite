@@ -16,7 +16,7 @@ python -m SudSecurity                    # menu de SudSecurity
 python sudsuite.py --list                # liste les packages (ou les outils d'un package)
 ```
 
-Chaque outil reste utilisable seul (`python SudMedia/image_compressor.py`).
+Chaque outil reste utilisable seul (`python -m SudMedia.image_compressor`).
 
 | Package | Outils (clé du lanceur) |
 |---|---|
@@ -83,7 +83,7 @@ Un outil de renommage en masse puissant basé sur la date de modification des fi
 - **Sécurité** : Prévisualisation des 5 premiers fichiers avant confirmation du renommage.
 - **Prévisualisation** : Affiche un échantillon des changements avant confirmation.
 
-### 5. 🔄 Sud Convert (`image_convertissor.py`)
+### 5. 🔄 Sud Convert (`image_converter.py`)
 
 Un outil de conversion d'images polyvalent qui permet de changer le format de vos fichiers tout en préservant la qualité maximale.
 
@@ -244,6 +244,7 @@ Crée des QR codes fonctionnels avec un niveau de personnalisation simple ou tr�
     pip install -r requirements.txt
     pip install ".[media]"      # Pillow, PyMuPDF, qrcode
     pip install ".[security]"   # cryptography
+    pip install -e .            # requis pour lancer un outil seul (python -m SudMedia.<outil>)
     ```
 3.  `pdf_to_image.py` et l'OCR de PDF nécessitent **PyMuPDF** (inclus dans `.[media]`).
 4.  Pour `excel_to_pdf.py`, installez **Microsoft Excel** ou **LibreOffice**.
@@ -289,7 +290,7 @@ Les primitives de fichiers (`collect_files`, `hash_file`, `unique_path`, `clean_
 Lancez le script en passant le chemin d'une ou plusieurs images en argument :
 
 ```bash
-python image_compressor.py photo.jpg
+python -m SudMedia.image_compressor photo.jpg
 ```
 
 Suivez ensuite les instructions interactives dans le terminal.
@@ -299,7 +300,7 @@ Suivez ensuite les instructions interactives dans le terminal.
 Lancez simplement le script et suivez le guide de configuration initial :
 
 ```bash
-python image_sorting.py
+python -m SudMedia.image_sorting
 ```
 
 Le menu interactif vous propose 4 options :
@@ -312,32 +313,32 @@ Le menu interactif vous propose 4 options :
 ### Compresser ou Décompresser un dossier / des archives
 
 ```bash
-python folder_compressor.py
+python -m SudMedia.folder_compressor
 ```
 
 Laissez-vous guider par le menu interactif pour compresser un dossier ou décompresser une archive / tout un dossier d'archives.
 
 **Compression en ligne de commande :**
 ```bash
-python folder_compressor.py --input ./mon_dossier --mode 1 --exclude-folder cache,tmp --exclude-file secrets.txt --exclude-extension log
+python -m SudMedia.folder_compressor --input ./mon_dossier --mode 1 --exclude-folder cache,tmp --exclude-file secrets.txt --exclude-extension log
 ```
 
 **Décompression en ligne de commande :**
 ```bash
 # Décompresser une seule archive
-python folder_compressor.py -d --input ./mon_archive.zip --output ./destination
+python -m SudMedia.folder_compressor -d --input ./mon_archive.zip --output ./destination
 
 # Décompresser toutes les archives d'un dossier (crée un sous-dossier par archive par défaut)
-python folder_compressor.py -d --input ./dossier_archives --output ./destination
+python -m SudMedia.folder_compressor -d --input ./dossier_archives --output ./destination
 
 # Décompresser directement sans créer de sous-dossier par archive
-python folder_compressor.py -d --input ./dossier_archives --output ./destination --flat
+python -m SudMedia.folder_compressor -d --input ./dossier_archives --output ./destination --flat
 ```
 
 ### Renommer ses fichiers en masse
 
 ```bash
-python image_renamer.py
+python -m SudMedia.image_renamer
 ```
 
 1.  Indiquez le dossier contenant les médias.
@@ -348,10 +349,10 @@ python image_renamer.py
 
 ```bash
 # Unitairement
-python image_convertissor.py photo.jpg
+python -m SudMedia.image_converter photo.jpg
 
 # Par dossier complet
-python image_convertissor.py ./mes_images
+python -m SudMedia.image_converter ./mes_images
 ```
 
 1.  Passez le chemin du fichier ou dossier en argument.
@@ -362,10 +363,10 @@ python image_convertissor.py ./mes_images
 
 ```bash
 # Lancez le script
-python image_resizer.py
+python -m SudMedia.image_resizer
 
 # Ou passez un chemin en argument
-python image_resizer.py ./vacances
+python -m SudMedia.image_resizer ./vacances
 ```
 
 1.  Indiquez le fichier ou dossier à traiter.
@@ -375,8 +376,8 @@ python image_resizer.py ./vacances
 ### Convertir un tableur Excel en PDF sur une page
 
 ```bash
-python SudMedia/excel_to_pdf.py ./rapport.xlsx
-python SudMedia/excel_to_pdf.py ./mes_tableurs -o ./pdf
+python -m SudMedia.excel_to_pdf ./rapport.xlsx
+python -m SudMedia.excel_to_pdf ./mes_tableurs -o ./pdf
 ```
 
 Le script place chaque feuille du tableur sur une seule page PDF. Sous Windows,
@@ -388,10 +389,10 @@ de LibreOffice avec `--soffice` si besoin.
 
 ```bash
 # Pour un dossier complet
-python image_master.py ./mon_dossier
+python -m SudMedia.image_master ./mon_dossier
 
 # Pour un fichier unique (sauvegarde locale avec suffixe)
-python image_master.py photo.jpg
+python -m SudMedia.image_master photo.jpg
 ```
 
 1.  Lancez le script avec un chemin en argument (ou glissez-déposez).
@@ -401,7 +402,7 @@ python image_master.py photo.jpg
 ### Synchroniser ses dépôts Git
 
 ```bash
-python SudGit/sud_git_sync.py
+python -m SudGit.sud_git_sync
 ```
 
 1.  Lancez le script via votre terminal.
@@ -412,28 +413,28 @@ python SudGit/sud_git_sync.py
 
 ```bash
 # Mode interactif
-python SudGit/sud_folder_sync.py
+python -m SudGit.sud_folder_sync
 
 # Lancement unique
-python SudGit/sud_folder_sync.py "U:\\" "D:\\Sauvegarde_U" --once
+python -m SudGit.sud_folder_sync "U:\\" "D:\\Sauvegarde_U" --once
 
 # Mode live toutes les 30 secondes
-python SudGit/sud_folder_sync.py "U:\\" "D:\\Sauvegarde_U" --live --interval 30
+python -m SudGit.sud_folder_sync "U:\\" "D:\\Sauvegarde_U" --live --interval 30
 
 # Mode test sans copie
-python SudGit/sud_folder_sync.py "U:\\" "D:\\Sauvegarde_U" --once --test
+python -m SudGit.sud_folder_sync "U:\\" "D:\\Sauvegarde_U" --once --test
 
 # Sens unique : gauche vers droite (le premier dossier fait référence)
-python SudGit/sud_folder_sync.py "U:\\" "D:\\Sauvegarde_U" --once --direction left-to-right
+python -m SudGit.sud_folder_sync "U:\\" "D:\\Sauvegarde_U" --once --direction left-to-right
 
 # Sens unique : droite vers gauche (le second dossier fait référence)
-python SudGit/sud_folder_sync.py "U:\\" "D:\\Sauvegarde_U" --once --direction right-to-left
+python -m SudGit.sud_folder_sync "U:\\" "D:\\Sauvegarde_U" --once --direction right-to-left
 
 # Mode live avec propagation des suppressions connues
-python SudGit/sud_folder_sync.py "U:\\" "D:\\Sauvegarde_U" --live --interval 30 --delete
+python -m SudGit.sud_folder_sync "U:\\" "D:\\Sauvegarde_U" --live --interval 30 --delete
 
 # Mode live compact sur une ligne, sans empiler les passages
-python SudGit/sud_folder_sync.py "U:\\" "D:\\Sauvegarde_U" --live --interval 30 --compact
+python -m SudGit.sud_folder_sync "U:\\" "D:\\Sauvegarde_U" --live --interval 30 --compact
 ```
 
 Le script compare les métadonnées des fichiers (`création`, `modification`,
@@ -482,10 +483,10 @@ automatiquement par Git.
 
 ```bash
 # Doublons exacts, avec confirmation avant quarantaine
-python SudMedia/sud_duplicate.py ./mes_fichiers
+python -m SudMedia.sud_duplicate ./mes_fichiers
 
 # Ajoute la recherche d'images visuellement similaires
-python SudMedia/sud_duplicate.py ./mes_photos --similar --threshold 6
+python -m SudMedia.sud_duplicate ./mes_photos --similar --threshold 6
 ```
 
 Les groupes similaires sont uniquement signalés : ils ne sont jamais déplacés
@@ -494,8 +495,8 @@ automatiquement. Seuls les doublons exacts peuvent être mis en quarantaine.
 ### Contrôler l'intégrité d'un dossier
 
 ```bash
-python SudSecurity/sud_integrity.py create ./archives
-python SudSecurity/sud_integrity.py verify ./archives_Integrity_20260918_120000.json --root ./archives
+python -m SudSecurity.sud_integrity create ./archives
+python -m SudSecurity.sud_integrity verify ./archives_Integrity_20260918_120000.json --root ./archives
 ```
 
 Conservez idéalement le manifeste hors du dossier surveillé et sur un support
@@ -504,8 +505,8 @@ distinct.
 ### Extraire du texte avec Sud OCR
 
 ```bash
-python SudMedia/sud_ocr.py ./scans -l fra+eng
-python SudMedia/sud_ocr.py document.pdf -o ./texte_extrait
+python -m SudMedia.sud_ocr ./scans -l fra+eng
+python -m SudMedia.sud_ocr document.pdf -o ./texte_extrait
 ```
 
 Sans Tesseract, l'outil peut encore extraire le texte déjà présent dans un PDF,
@@ -515,16 +516,16 @@ mais il ne peut pas reconnaître une image ou une page scannée.
 
 ```bash
 # Mode intelligent par défaut
-python SudMedia/docx_optimizer.py ./document.docx
+python -m SudMedia.docx_optimizer ./document.docx
 
 # Optimisation sans perte
-python SudMedia/docx_optimizer.py ./document.docx --mode lossless
+python -m SudMedia.docx_optimizer ./document.docx --mode lossless
 
 # Gain maximal, qualité JPEG 80
-python SudMedia/docx_optimizer.py ./document.docx --mode aggressive --quality 80
+python -m SudMedia.docx_optimizer ./document.docx --mode aggressive --quality 80
 
 # Traiter tous les DOCX d'un dossier
-python SudMedia/docx_optimizer.py ./documents -o ./documents_optimises
+python -m SudMedia.docx_optimizer ./documents -o ./documents_optimises
 ```
 
 Le mode intelligent conserve les images transparentes en PNG et ne passe un PNG opaque en JPEG que si l'image semble photographique et que le gain dépasse 10 % par défaut. Le mode agressif baisse ce seuil à 1 % et peut recomprimer les JPEG déjà présents.
@@ -533,13 +534,13 @@ Le mode intelligent conserve les images transparentes en PNG et ne passe un PNG 
 
 ```bash
 # Assistant interactif avec choix de personnalisation et dossier de sortie
-python SudMedia/qr_code_generator.py
+python -m SudMedia.qr_code_generator
 
 # Mode standard
-python SudMedia/qr_code_generator.py "https://example.com" -o mon_qr.png
+python -m SudMedia.qr_code_generator "https://example.com" -o mon_qr.png
 
 # Mode avancé avec couleurs, logo et correction maximale
-python SudMedia/qr_code_generator.py "https://example.com" ^
+python -m SudMedia.qr_code_generator "https://example.com" ^
   --preset advanced ^
   --error-correction H ^
   --fill-color "#102030" ^

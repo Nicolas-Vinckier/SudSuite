@@ -11,13 +11,6 @@ from pathlib import Path
 import xml.etree.ElementTree as ET
 
 try:
-    from ._path_setup import add_project_root
-except ImportError:
-    from _path_setup import add_project_root
-
-add_project_root()
-
-try:
     from PIL import Image
 except ImportError:  # pragma: no cover
     Image = None

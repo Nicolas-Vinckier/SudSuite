@@ -1,11 +1,7 @@
 import os
 import datetime
 import sys
-from pathlib import Path
 import shutil
-
-if __package__ in {None, ""}:
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from SudCore.console import configure_console_output
 from SudCore.files import clean_input_path

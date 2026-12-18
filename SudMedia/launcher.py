@@ -4,10 +4,6 @@ from __future__ import annotations
 
 import sys
 from collections.abc import Sequence
-from pathlib import Path
-
-if __package__ in {None, ""}:
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from SudCore.launcher import Entry, launch
 
@@ -18,7 +14,7 @@ TOOLS: tuple[Entry, ...] = (
     Entry("compressor", "Sud Compressor", "compresse les images", "SudMedia.image_compressor"),
     Entry("sorting", "Sud Sorting", "trie les médias par date", "SudMedia.image_sorting"),
     Entry("rename", "Sud Rename", "renomme les fichiers en masse", "SudMedia.image_renamer"),
-    Entry("convert", "Sud Convert", "convertit les formats d'images", "SudMedia.image_convertissor"),
+    Entry("convert", "Sud Convert", "convertit les formats d'images", "SudMedia.image_converter"),
     Entry("resize", "Sud Resize", "redimensionne les images", "SudMedia.image_resizer"),
     Entry("master", "Sud Master", "resize + convert + compress", "SudMedia.image_master"),
     Entry("pdf2img", "Sud PDF to Image", "PDF vers images", "SudMedia.pdf_to_image"),

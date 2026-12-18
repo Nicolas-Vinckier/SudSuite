@@ -8,16 +8,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-try:
-    from ._path_setup import add_project_root
-except ImportError:
-    from _path_setup import add_project_root
-
-add_project_root()
-
 from PIL import Image
 
-from SudMedia.image_convertissor import convert_image
+from SudMedia.image_converter import convert_image
 from SudMedia.utils.image import missing_svg_renderer, open_image
 
 

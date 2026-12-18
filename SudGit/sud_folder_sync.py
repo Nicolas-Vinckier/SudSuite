@@ -99,7 +99,7 @@ def add_stats(total, current):
     total.errors += current.errors
 
 
-def afficher_en_tete():
+def print_banner():
     safe_print(
         r"""
  ____            _ _____     _     _            ____                  
@@ -777,7 +777,7 @@ def main():
     if os.name == "nt":
         os.system("color")
 
-    afficher_en_tete()
+    print_banner()
     parser = build_parser()
     args = parser.parse_args()
     if args.trash_retention_days < 1:

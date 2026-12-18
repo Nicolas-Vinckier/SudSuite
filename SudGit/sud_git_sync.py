@@ -6,10 +6,6 @@ import time
 import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from pathlib import Path
-
-if __package__ in {None, ""}:
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from SudCore.console import console_supports_utf8, get_emojis, safe_print
 from SudCore.files import atomic_write_json
@@ -26,7 +22,7 @@ CONFIG_FILE = os.path.join(SCRIPT_DIR, "sud_git_config.json")
 _print_lock = threading.Lock()
 
 
-def afficher_en_tete():
+def print_banner():
     safe_print(
         r"""
  ____            _  ____ _ _   ____                   
@@ -39,7 +35,7 @@ def afficher_en_tete():
     )
 
 
-def charger_config():
+def load_config():
     global E
     if os.path.exists(CONFIG_FILE):
         try:
@@ -67,14 +63,14 @@ def charger_config():
     return {"depots": [], "intervalle": 60, "parallelisme": 5}
 
 
-def sauvegarder_config(config):
+def save_config(config):
     try:
         atomic_write_json(CONFIG_FILE, config)
     except OSError as e:
         safe_print(f"{E['ERROR']} \033[91mErreur lors de la sauvegarde : {e}\033[0m")
 
 
-def executer_commande_git(repo_path, commande):
+def run_git_command(repo_path, commande):
     """
     Exécute une commande git dans le dépôt spécifié et retourne (succès, sortie)
     """
@@ -97,7 +93,7 @@ def executer_commande_git(repo_path, commande):
         return False, str(e)
 
 
-def detecter_branche_depot(repo_path):
+def detect_repo_branch(repo_path):
     """
     Détecte la branche par défaut d'un dépôt Git local.
     Recherche d'abord la branche pointeur distante (origin/HEAD),
@@ -110,7 +106,7 @@ def detecter_branche_depot(repo_path):
         return "Inaccessible"
 
     # 1. Branche par défaut distante via origin/HEAD (ex: refs/remotes/origin/HEAD -> origin/SudBranch ou origin/main)
-    ok, out = executer_commande_git(
+    ok, out = run_git_command(
         repo_path, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]
     )
     if ok and out and out.strip():
@@ -119,7 +115,7 @@ def detecter_branche_depot(repo_path):
             return ref[7:]
         return ref
 
-    ok, out = executer_commande_git(
+    ok, out = run_git_command(
         repo_path, ["rev-parse", "--abbrev-ref", "origin/HEAD"]
     )
     if ok and out and out.strip() and out.strip() != "origin/HEAD":
@@ -129,7 +125,7 @@ def detecter_branche_depot(repo_path):
         return ref
 
     # 2. Recherche parmi les branches distantes (git branch -r) pour les noms standards
-    ok, out = executer_commande_git(repo_path, ["branch", "-r"])
+    ok, out = run_git_command(repo_path, ["branch", "-r"])
     if ok and out and out.strip():
         r_branches = [
             line.strip().split("/")[-1]
@@ -141,7 +137,7 @@ def detecter_branche_depot(repo_path):
                 return pref
 
     # 3. Recherche parmi les branches locales pour les noms standards
-    ok, out = executer_commande_git(repo_path, ["branch", "--format=%(refname:short)"])
+    ok, out = run_git_command(repo_path, ["branch", "--format=%(refname:short)"])
     if ok and out and out.strip():
         l_branches = [b.strip() for b in out.splitlines() if b.strip()]
         for pref in ["SudBranch", "main", "master", "dev", "develop"]:
@@ -149,16 +145,16 @@ def detecter_branche_depot(repo_path):
                 return pref
 
     # 4. Branche courante (checked out)
-    ok, out = executer_commande_git(repo_path, ["branch", "--show-current"])
+    ok, out = run_git_command(repo_path, ["branch", "--show-current"])
     if ok and out and out.strip():
         return out.strip()
 
     return "Inconnue"
 
 
-def configurer_depots():
+def configure_repos():
     global E
-    config = charger_config()
+    config = load_config()
     while True:
         safe_print(f"\n\033[93m--- {E['GEAR']}  Configuration des dépôts ---\033[0m")
         depots = config.get("depots", [])
@@ -191,7 +187,7 @@ def configurer_depots():
                     padding = " " * (18 - len(visible_text))
                     display_branche = f"\033[96m{visible_text}\033[0m{padding}"
                 else:
-                    branche_detectee = detecter_branche_depot(chemin)
+                    branche_detectee = detect_repo_branch(chemin)
                     visible_text = f"{branche_detectee} (auto)"
                     if len(visible_text) > 18:
                         max_b_len = 18 - 7
@@ -270,7 +266,7 @@ def configurer_depots():
                 depots.append({"chemin": chemin_abs, "branche": branche})
 
             config["depots"] = depots
-            sauvegarder_config(config)
+            save_config(config)
             safe_print(f"{E['SUCCESS']} \033[92mDépôt configuré avec succès.\033[0m")
 
         elif choix == "2":
@@ -287,7 +283,7 @@ def configurer_depots():
                 if 0 <= idx < len(depots):
                     supprime = depots.pop(idx)
                     config["depots"] = depots
-                    sauvegarder_config(config)
+                    save_config(config)
                     safe_print(
                         f"{E['SUCCESS']} \033[92mDépôt supprimé : {supprime['chemin']}\033[0m"
                     )
@@ -356,7 +352,7 @@ def configurer_depots():
 
                 if ajoutes > 0 or enleves > 0:
                     config["depots"] = depots
-                    sauvegarder_config(config)
+                    save_config(config)
 
                 safe_print(f"{E['SUCCESS']} \033[92mScan terminé !\033[0m")
                 safe_print(f"   {E['SEARCH']} Dépôts Git détectés : {trouves}")
@@ -382,7 +378,7 @@ def configurer_depots():
                     ).strip()
                     depots[idx]["branche"] = nouvelle_branche
                     config["depots"] = depots
-                    sauvegarder_config(config)
+                    save_config(config)
                     safe_print(f"{E['SUCCESS']} \033[92mBranche mise à jour.\033[0m")
                 else:
                     safe_print(f"{E['ERROR']} \033[91mNuméro invalide.\033[0m")
@@ -403,7 +399,7 @@ def configurer_depots():
                     )
                     nouveau_temps = 10
                 config["intervalle"] = nouveau_temps
-                sauvegarder_config(config)
+                save_config(config)
                 safe_print(
                     f"{E['SUCCESS']} \033[92mIntervalle mis à jour à {nouveau_temps}s.\033[0m"
                 )
@@ -426,7 +422,7 @@ def configurer_depots():
                     )
                     val = 1
                 config["parallelisme"] = val
-                sauvegarder_config(config)
+                save_config(config)
                 safe_print(
                     f"{E['SUCCESS']} \033[92mParallélisme mis à jour à {val} thread(s).\033[0m"
                 )
@@ -437,7 +433,7 @@ def configurer_depots():
 
         elif choix == "7":
             config["use_emojis"] = not config.get("use_emojis", True)
-            sauvegarder_config(config)
+            save_config(config)
             # Rafraîchir E immédiatement
             E = get_emojis(config["use_emojis"])
             safe_print(
@@ -456,19 +452,19 @@ def push_custom_stash(repo_path):
     avec un identifiant unique pour ne pas impacter les autres stashes.
     Retourne (succès, stash_tag).
     """
-    ok_status, out_status = executer_commande_git(repo_path, ["status", "--porcelain"])
+    ok_status, out_status = run_git_command(repo_path, ["status", "--porcelain"])
     if not ok_status or not out_status.strip():
         # Rien à stasher
         return True, None
 
     stash_tag = f"sudgit-stash-{uuid.uuid4().hex[:8]}"
-    ok_stash, out_stash = executer_commande_git(
+    ok_stash, out_stash = run_git_command(
         repo_path, ["stash", "push", "-u", "-m", stash_tag]
     )
     if not ok_stash:
         return False, None
 
-    ok_list, out_list = executer_commande_git(repo_path, ["stash", "list"])
+    ok_list, out_list = run_git_command(repo_path, ["stash", "list"])
     if ok_list and stash_tag in out_list:
         return True, stash_tag
 
@@ -482,7 +478,7 @@ def pop_custom_stash(repo_path, stash_tag):
     if not stash_tag:
         return True, "Aucun stash à restaurer."
 
-    ok_list, out_list = executer_commande_git(repo_path, ["stash", "list"])
+    ok_list, out_list = run_git_command(repo_path, ["stash", "list"])
     if not ok_list or not out_list:
         return False, "Impossible d'obtenir la liste des stashes."
 
@@ -496,11 +492,11 @@ def pop_custom_stash(repo_path, stash_tag):
     if not target_ref:
         return False, f"Stash introuvable ({stash_tag})."
 
-    ok_pop, out_pop = executer_commande_git(repo_path, ["stash", "pop", target_ref])
+    ok_pop, out_pop = run_git_command(repo_path, ["stash", "pop", target_ref])
     return ok_pop, out_pop
 
 
-def syncer_depot(d):
+def sync_repo(d):
     """
     Synchronise un dépôt git avec sa branche cible (par défaut ou configurée) :
     1. Détecte la branche courante (ex: local-security-layer) et la branche cible (ex: SudBranch).
@@ -524,11 +520,11 @@ def syncer_depot(d):
         return False, logs
 
     # 1. Détection de la branche actuellement extraite
-    ok_bc, branche_courante = executer_commande_git(
+    ok_bc, branche_courante = run_git_command(
         chemin, ["branch", "--show-current"]
     )
     if not ok_bc or not branche_courante:
-        ok_head, out_head = executer_commande_git(
+        ok_head, out_head = run_git_command(
             chemin, ["rev-parse", "--abbrev-ref", "HEAD"]
         )
         branche_courante = out_head if (ok_head and out_head != "HEAD") else "HEAD"
@@ -536,7 +532,7 @@ def syncer_depot(d):
     # 2. Détermination de la branche cible à synchroniser
     branche_cible = d.get("branche")
     if not branche_cible:
-        branche_cible = detecter_branche_depot(chemin)
+        branche_cible = detect_repo_branch(chemin)
 
     logs.append(
         f"  {E['TARGET']} Branche de travail : \033[96m{branche_courante}\033[0m | Branche cible : \033[96m{branche_cible}\033[0m"
@@ -546,14 +542,14 @@ def syncer_depot(d):
     logs.append(
         f"  {E['HOURGLASS']} Récupération de l'état distant (git fetch --prune)..."
     )
-    f_succes, f_out = executer_commande_git(chemin, ["fetch", "--prune"])
+    f_succes, f_out = run_git_command(chemin, ["fetch", "--prune"])
     if not f_succes:
         logs.append(f"  {E['ERROR']} \033[91mErreur de fetch : {f_out}\033[0m")
         return False, logs
 
     # 4. Comparaison de la branche cible avec son remote
-    ok_local, rev_local = executer_commande_git(chemin, ["rev-parse", branche_cible])
-    ok_remote, rev_remote = executer_commande_git(
+    ok_local, rev_local = run_git_command(chemin, ["rev-parse", branche_cible])
+    ok_remote, rev_remote = run_git_command(
         chemin, ["rev-parse", f"origin/{branche_cible}"]
     )
 
@@ -588,7 +584,7 @@ def syncer_depot(d):
         logs.append(
             f"  {E['SHUFFLE']} Passage sur la branche \033[96m{branche_cible}\033[0m..."
         )
-        co_ok, co_out = executer_commande_git(chemin, ["checkout", branche_cible])
+        co_ok, co_out = run_git_command(chemin, ["checkout", branche_cible])
         if not co_ok:
             logs.append(
                 f"  {E['ERROR']} \033[91mErreur lors du checkout vers {branche_cible} : {co_out}\033[0m"
@@ -600,7 +596,7 @@ def syncer_depot(d):
 
     # 7. Git Pull sur la branche cible
     logs.append(f"  {E['SYNC']} Synchronisation (git pull origin {branche_cible})...")
-    pull_ok, pull_out = executer_commande_git(chemin, ["pull", "origin", branche_cible])
+    pull_ok, pull_out = run_git_command(chemin, ["pull", "origin", branche_cible])
 
     resultat_ok = False
     if pull_ok:
@@ -618,7 +614,7 @@ def syncer_depot(d):
         logs.append(
             f"  {E['SHUFFLE']} Retour sur la branche initiale (\033[96m{branche_courante}\033[0m)..."
         )
-        co_back_ok, co_back_out = executer_commande_git(
+        co_back_ok, co_back_out = run_git_command(
             chemin, ["checkout", branche_courante]
         )
         if not co_back_ok:
@@ -644,13 +640,13 @@ def syncer_depot(d):
     return resultat_ok, logs
 
 
-def lancer_sync():
-    config = charger_config()
+def run_sync():
+    config = load_config()
     depots = config.get("depots", [])
 
     if not depots:
         safe_print(
-            f"\n{E['WARN']}  \033[93mAucun dépôt configuré. Veuillez configurer des dépôts dans le menu 2.\033[0m"
+            f"\n{E['WARN']}  \033[93mAucun dépôt configuré. Veuillez configure des dépôts dans le menu 2.\033[0m"
         )
         return
 
@@ -666,7 +662,7 @@ def lancer_sync():
     debut = time.time()
 
     with ThreadPoolExecutor(max_workers=workers) as executor:
-        futures = {executor.submit(syncer_depot, d): d for d in depots}
+        futures = {executor.submit(sync_repo, d): d for d in depots}
         for future in as_completed(futures):
             ok, logs = future.result()
             # Impression atomique : tous les logs du dépôt d'un seul coup
@@ -689,13 +685,13 @@ def lancer_sync():
     safe_print("=" * 45)
 
 
-def lancer_sync_continu():
-    config = charger_config()
+def run_continuous_sync():
+    config = load_config()
     depots = config.get("depots", [])
 
     if not depots:
         safe_print(
-            f"\n{E['WARN']}  \033[93mAucun dépôt configuré. Veuillez configurer des dépôts dans le menu 3.\033[0m"
+            f"\n{E['WARN']}  \033[93mAucun dépôt configuré. Veuillez configure des dépôts dans le menu 3.\033[0m"
         )
         return
 
@@ -709,7 +705,7 @@ def lancer_sync_continu():
         iteration = 1
         while True:
             safe_print(f"\n\033[95m--- {E['SYNC']} Itération n°{iteration} ---\033[0m")
-            lancer_sync()
+            run_sync()
             safe_print(
                 f"\n\033[90m[Attente de {intervalle} secondes avant la prochaine vérification...]\033[0m"
             )
@@ -726,11 +722,11 @@ def main():
     if os.name == "nt":
         os.system("color")
 
-    afficher_en_tete()
+    print_banner()
 
     while True:
         try:
-            config = charger_config()
+            config = load_config()
             intervalle = config.get("intervalle", 60)
             parallelisme = config.get("parallelisme", 5)
             safe_print(f"\n\033[95m--- {E['COMPASS']} Menu Principal ---\033[0m")
@@ -743,11 +739,11 @@ def main():
             choix = input(f"\n{E['POINTER']} Votre choix (0-3) : ").strip()
 
             if choix == "1":
-                lancer_sync()
+                run_sync()
             elif choix == "2":
-                lancer_sync_continu()
+                run_continuous_sync()
             elif choix == "3":
-                configurer_depots()
+                configure_repos()
             elif choix == "0":
                 safe_print(
                     f"\n{E['BYE']} \033[96mMerci d'avoir utilisé SudGit Sync. À bientôt !\033[0m\n"

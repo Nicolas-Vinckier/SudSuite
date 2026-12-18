@@ -6,9 +6,6 @@ import argparse
 from pathlib import Path
 from dataclasses import dataclass, field
 
-if __package__ in {None, ""}:
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-
 from SudCore.console import configure_console_output
 from SudCore.files import clean_input_path
 from SudCore.format import format_size

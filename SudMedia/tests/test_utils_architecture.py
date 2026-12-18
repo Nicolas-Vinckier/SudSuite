@@ -4,13 +4,6 @@ import tempfile
 import unittest
 from pathlib import Path
 
-try:
-    from ._path_setup import add_project_root
-except ImportError:
-    from _path_setup import add_project_root
-
-add_project_root()
-
 from SudCore.console import configure_console_output
 from SudCore.files import (
     atomic_write_json,
