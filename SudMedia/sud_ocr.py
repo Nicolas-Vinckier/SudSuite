@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import argparse
+import sys
 from datetime import datetime
 from pathlib import Path
 
-from SudCore.console import ask_path, print_banner
+from SudCore.console import ask_path, print_banner, run_cli
 from SudCore.console import configure_console_output
 from SudMedia.utils.ocr import TesseractBackend, find_tesseract, process_documents
 
@@ -59,4 +60,4 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    sys.exit(run_cli(main))

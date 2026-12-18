@@ -3,7 +3,7 @@ import datetime
 import sys
 import shutil
 
-from SudCore.console import configure_console_output
+from SudCore.console import configure_console_output, run_cli
 from SudCore.files import clean_input_path
 from SudMedia.utils.image import MEDIA_EXTENSIONS
 from SudMedia.utils.progress import Progress
@@ -198,4 +198,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(run_cli(main))

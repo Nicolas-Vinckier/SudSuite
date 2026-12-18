@@ -4,7 +4,7 @@ import os
 import sys
 from pathlib import Path
 
-from SudCore.console import safe_print, print_banner
+from SudCore.console import safe_print, print_banner, run_cli
 from SudGit.folder_sync.engine import run_once
 from SudGit.folder_sync.live import run_live
 from SudGit.folder_sync.models import (
@@ -277,4 +277,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(run_cli(main))

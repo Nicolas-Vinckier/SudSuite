@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import argparse
+import sys
 from datetime import datetime
 from pathlib import Path
 
-from SudCore.console import ask_path, configure_console_output, print_banner
+from SudCore.console import ask_path, configure_console_output, print_banner, run_cli
 from SudSecurity.integrity import create_manifest, verify_manifest
 
 
@@ -87,4 +88,4 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    sys.exit(run_cli(main))

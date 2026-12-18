@@ -2,7 +2,7 @@ import os
 import sys
 import time
 
-from SudCore.console import console_supports_utf8, get_emojis, safe_print, print_banner
+from SudCore.console import console_supports_utf8, get_emojis, safe_print, print_banner, run_cli
 from SudCore.format import format_size
 
 
@@ -195,8 +195,4 @@ def main():
 
 
 if __name__ == "__main__":
-    try:
-        main()
-    except KeyboardInterrupt:
-        safe_print(f"\n\n{E['ERROR']} Programme interrompu (Ctrl+C). À bientôt !")
-        sys.exit(0)
+    sys.exit(run_cli(main))

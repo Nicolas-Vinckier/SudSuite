@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import argparse
+import sys
 from datetime import datetime
 from pathlib import Path
 
-from SudCore.console import ask_path
+from SudCore.console import ask_path, run_cli
 from SudCore.console import configure_console_output
 from SudMedia.utils.office import (
     OfficeConversionError,
@@ -84,4 +85,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    sys.exit(run_cli(main))

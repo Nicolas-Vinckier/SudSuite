@@ -6,7 +6,7 @@ import argparse
 from pathlib import Path
 from dataclasses import dataclass, field
 
-from SudCore.console import configure_console_output, print_banner
+from SudCore.console import configure_console_output, print_banner, run_cli
 from SudCore.files import clean_input_path
 from SudCore.format import format_size
 from SudMedia.utils.progress import Progress
@@ -620,9 +620,4 @@ def analyze_folder_weights(args):
 
 
 if __name__ == "__main__":
-    try:
-        cli_args = parse_cli_args()
-        analyze_folder_weights(cli_args)
-    except KeyboardInterrupt:
-        print("\n\n[Interruption] Analyse annulée par l'utilisateur.")
-        sys.exit(0)
+    sys.exit(run_cli(lambda: analyze_folder_weights(parse_cli_args())))

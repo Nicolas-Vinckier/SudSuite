@@ -2,7 +2,7 @@ import os
 import io
 import sys
 
-from SudCore.console import ask_path, print_banner
+from SudCore.console import ask_path, print_banner, run_cli
 from SudCore.console import configure_console_output
 from SudCore.format import format_size
 from SudMedia.utils.filesystem import collect_target_files
@@ -327,7 +327,4 @@ def main():
 
 
 if __name__ == "__main__":
-    try:
-        main()
-    except KeyboardInterrupt:
-        print("\n\n⚠️  Interruption par l'utilisateur. Arrêt du traitement...")
+    sys.exit(run_cli(main))

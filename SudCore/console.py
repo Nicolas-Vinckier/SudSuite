@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import sys
+from collections.abc import Callable
 
 
 def configure_console_output() -> None:
@@ -114,3 +115,13 @@ def banner(text: str, subtitle: str = "", font: str = "standard") -> str:
 def print_banner(text: str, subtitle: str = "") -> None:
     """Affiche le bandeau ASCII d'un outil."""
     safe_print(banner(text, subtitle))
+
+
+def run_cli(main: Callable[[], int | None]) -> int:
+    """Exécute ``main`` et gère Ctrl+C proprement ; renvoie le code de sortie."""
+    try:
+        result = main()
+    except KeyboardInterrupt:
+        safe_print("\n⏹️  Interrompu (Ctrl+C).")
+        return 130
+    return result if isinstance(result, int) else 0

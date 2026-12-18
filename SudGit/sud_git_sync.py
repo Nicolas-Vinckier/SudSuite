@@ -3,7 +3,7 @@ import sys
 import threading
 import time
 
-from SudCore.console import ask_path, safe_print, print_banner
+from SudCore.console import ask_path, safe_print, print_banner, run_cli
 
 from .git_sync.config import load_config, save_config
 from .git_sync.emojis import E, refresh_emojis
@@ -397,4 +397,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(run_cli(main))

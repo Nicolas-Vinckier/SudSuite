@@ -7,7 +7,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from SudCore.console import configure_console_output, print_banner
+from SudCore.console import configure_console_output, print_banner, run_cli
 from SudMedia.utils.filesystem import unique_available_path
 from SudMedia.utils.image import configure_pillow
 
@@ -583,4 +583,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(run_cli(main))

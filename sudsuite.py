@@ -11,7 +11,7 @@ from __future__ import annotations
 import sys
 from collections.abc import Sequence
 
-from SudCore.console import banner
+from SudCore.console import banner, run_cli
 from SudCore.launcher import Entry, launch
 from SudGit import launcher as git
 from SudMedia import launcher as media
@@ -38,4 +38,4 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(run_cli(main))

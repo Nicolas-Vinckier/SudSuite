@@ -1,3 +1,4 @@
+import sys
 import os
 import shutil
 import datetime
@@ -7,7 +8,7 @@ import random
 from pathlib import Path
 
 from SudCore.files import atomic_write_json
-from SudCore.console import configure_console_output
+from SudCore.console import configure_console_output, run_cli
 from SudCore.files import clean_input_path, paths_overlap
 from SudMedia.utils.filesystem import collect_target_files, unique_available_path, walk_filtered
 from SudMedia.utils.image import MEDIA_EXTENSIONS
@@ -523,4 +524,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(run_cli(main))

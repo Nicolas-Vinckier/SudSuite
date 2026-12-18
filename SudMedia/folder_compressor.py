@@ -24,7 +24,7 @@ from SudMedia.utils.folder_archive import (
     verify_archive,
 )
 from SudMedia.utils.folder_archive.toolchain import safe_unlink
-from SudCore.console import configure_console_output
+from SudCore.console import configure_console_output, run_cli
 from SudCore.files import clean_input_path, resolve_input_paths
 from SudMedia.utils.filesystem import (
     detect_archive_format,
@@ -933,4 +933,4 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(run_cli(main))

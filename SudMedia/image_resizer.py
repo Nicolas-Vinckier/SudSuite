@@ -2,7 +2,7 @@ import os
 import sys
 from datetime import datetime
 
-from SudCore.console import ask_path, print_banner
+from SudCore.console import ask_path, print_banner, run_cli
 from SudCore.console import configure_console_output
 from SudMedia.utils.filesystem import reserve_output_path
 from SudMedia.utils.image import (
@@ -215,4 +215,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(run_cli(main))
