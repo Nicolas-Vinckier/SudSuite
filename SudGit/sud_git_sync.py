@@ -3,7 +3,7 @@ import sys
 import threading
 import time
 
-from SudCore.console import ask_path, safe_print
+from SudCore.console import ask_path, safe_print, print_banner
 
 from .git_sync.config import load_config, save_config
 from .git_sync.emojis import E, refresh_emojis
@@ -18,19 +18,6 @@ _TABLE_BORDER_TOP = "┌────┬─────────────�
 _TABLE_HEADER = "│ ID │ Dossier / Chemin                                 │ Branche            │"
 _TABLE_BORDER_MID = "├────┼──────────────────────────────────────────────────┼────────────────────┤"
 _TABLE_BORDER_BOTTOM = "└────┴──────────────────────────────────────────────────┴────────────────────┘"
-
-
-def print_banner():
-    safe_print(
-        r"""
- ____            _  ____ _ _   ____                   
-/ ___| _   _  __| |/ ___(_) |_/ ___| _   _ _ __   ___ 
-\___ \| | | |/ _` | |  _| | __\___ \| | | | '_ \ / __|
- ___) | |_| | (_| | |_| | | |_ ___) | |_| | | | | (__ 
-|____/ \__,_|\__,_|\____|_|\__|____/ \__, |_| |_|\___|
-                                     |___/            
-    """
-    )
 
 
 def _format_path_cell(chemin):
@@ -375,7 +362,7 @@ def main():
     if os.name == "nt":
         os.system("color")
 
-    print_banner()
+    print_banner("SudGitSync")
 
     while True:
         try:

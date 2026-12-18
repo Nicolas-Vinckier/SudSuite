@@ -2,7 +2,7 @@ import os
 import io
 import sys
 
-from SudCore.console import ask_path
+from SudCore.console import ask_path, print_banner
 from SudCore.console import configure_console_output
 from SudCore.format import format_size
 from SudMedia.utils.filesystem import collect_target_files
@@ -277,21 +277,8 @@ def compress_image(input_path, settings=None):
     }
 
 
-def print_banner():
-    print(
-        r"""
- ____            _  ____                                                   
-/ ___| _   _  __| |/ ___|___  _ __ ___  _ __  _ __ ___  ___ ___  ___  _ __ 
-\___ \| | | |/ _` | |   / _ \| '_ ` _ \| '_ \| '__/ _ \/ __/ __|/ _ \| '__|
- ___) | |_| | (_| | |__| (_) | | | | | | |_) | | |  __/\__ \__ \ (_) | |   
-|____/ \__,_|\__,_|\____\___/|_| |_| |_| .__/|_|  \___||___/___/\___/|_|   
-                                       |_|                                 
-    """
-    )
-
-
 def main():
-    print_banner()
+    print_banner("SudCompressor")
     paths = sys.argv[1:]
     if not paths:
         answer = ask_path("Glissez une image ou un dossier (ou entrez le chemin)")

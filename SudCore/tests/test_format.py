@@ -1,6 +1,6 @@
 import unittest
 
-from SudCore.console import get_emojis
+from SudCore.console import banner, get_emojis
 from SudCore.format import format_duration, format_elapsed, format_size, format_size_short
 
 
@@ -24,6 +24,11 @@ class FormatTests(unittest.TestCase):
     def test_emojis_ascii_fallback(self):
         self.assertEqual(get_emojis(False)["SUCCESS"], "[OK]")
         self.assertEqual(get_emojis(True)["SUCCESS"], "✅")
+
+    def test_banner_contains_title_and_subtitle(self):
+        text = banner("SudTest", "Sous-titre")
+        self.assertIn("Sous-titre", text)
+        self.assertGreater(len(text.strip()), 0)
 
 
 if __name__ == "__main__":

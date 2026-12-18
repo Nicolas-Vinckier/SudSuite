@@ -11,19 +11,11 @@ from __future__ import annotations
 import sys
 from collections.abc import Sequence
 
+from SudCore.console import banner
 from SudCore.launcher import Entry, launch
 from SudGit import launcher as git
 from SudMedia import launcher as media
 from SudSecurity import launcher as security
-
-BANNER = r"""
-  ____            _ ____        _ _
- / ___| _   _  __| / ___| _   _(_) |_ ___
- \___ \| | | |/ _` \___ \| | | | | __/ _ \
-  ___) | |_| | (_| |___) | |_| | | ||  __/
- |____/ \__,_|\__,_|____/ \__,_|_|\__\___|
-"""
-
 
 def _package_entry(key: str, module) -> Entry:
     return Entry(
@@ -42,7 +34,7 @@ PACKAGES: tuple[Entry, ...] = (
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    return launch("SudSuite", PACKAGES, argv, banner=BANNER)
+    return launch("SudSuite", PACKAGES, argv, banner=banner("SudSuite"))
 
 
 if __name__ == "__main__":

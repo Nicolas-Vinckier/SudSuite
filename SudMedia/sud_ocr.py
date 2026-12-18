@@ -6,19 +6,9 @@ import argparse
 from datetime import datetime
 from pathlib import Path
 
-from SudCore.console import ask_path
+from SudCore.console import ask_path, print_banner
 from SudCore.console import configure_console_output
 from SudMedia.utils.ocr import TesseractBackend, find_tesseract, process_documents
-
-
-def print_banner() -> None:
-    print(r"""
-  ____            _    ___   ____ ____
- / ___| _   _  __| |  / _ \ / ___|  _ \
- \___ \| | | |/ _` | | | | | |   | |_) |
-  ___) | |_| | (_| | | |_| | |___|  _ <
- |____/ \__,_|\__,_|  \___/ \____|_| \_\
-""")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -33,7 +23,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv=None) -> int:
     configure_console_output()
-    print_banner()
+    print_banner("SudOCR")
     args = build_parser().parse_args(argv)
     paths = args.paths or [ask_path("📂 Image, PDF ou dossier")]
     if paths == [None]:

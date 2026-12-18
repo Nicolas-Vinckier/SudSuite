@@ -2,21 +2,8 @@ import os
 import sys
 import time
 
-from SudCore.console import console_supports_utf8, get_emojis, safe_print
+from SudCore.console import console_supports_utf8, get_emojis, safe_print, print_banner
 from SudCore.format import format_size
-
-
-def print_header():
-    print(
-        r"""
- ____            ___     __          _ _   ____                   
-/ ___| _   _  __| \ \   / /_ _ _   _| | |_/ ___| _   _ _ __   ___ 
-\___ \| | | |/ _` |\ \ / / _` | | | | | __\___ \| | | | '_ \ / __|
- ___) | |_| | (_| | \ V / (_| | |_| | | |_ ___) | |_| | | | | (__ 
-|____/ \__,_|\__,_|  \_/ \__,_|\__,_|_|\__|____/ \__, |_| |_|\___|
-                                                 |___/            
-    """
-    )
 
 
 try:
@@ -24,7 +11,7 @@ try:
     from SudSecurity.vault.sync import decrypt_tree, encrypt_tree, load_state, save_state, sync_step
 except ImportError:
     try:
-        print_header()
+        print_banner("SudVaultSync")
     except UnicodeEncodeError:
         # Fallback if the terminal doesn't support emojis
         print("\n === [SECURE] Sud Vault Sync === \n")
@@ -171,7 +158,7 @@ def mode_sync(fernet):
 
 def main():
     try:
-        print_header()
+        print_banner("SudVaultSync")
     except UnicodeEncodeError:
         pass
     fernet = manage_key()

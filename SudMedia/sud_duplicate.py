@@ -6,21 +6,10 @@ import argparse
 from datetime import datetime
 from pathlib import Path
 
-from SudCore.console import ask_path
+from SudCore.console import ask_path, print_banner
 from SudCore.console import configure_console_output
 from SudCore.format import format_size
 from SudMedia.utils.duplicate import quarantine_duplicates, scan_duplicates
-
-
-def print_banner() -> None:
-    print(r"""
-  ____            _   ____              _ _           _
- / ___| _   _  __| | |  _ \ _   _ _ __ | (_) ___ __ _| |_ ___
- \___ \| | | |/ _` | | | | | | | | '_ \| | |/ __/ _` | __/ _ \
-  ___) | |_| | (_| | | |_| | |_| | |_) | | | (_| (_| | ||  __/
- |____/ \__,_|\__,_| |____/ \__,_| .__/|_|_|\___\__,_|\__\___|
-                                  |_|
-""")
 
 
 def similarity_threshold(value: str) -> int:
@@ -56,7 +45,7 @@ def _print_groups(title, groups) -> None:
 
 def main(argv=None) -> int:
     configure_console_output()
-    print_banner()
+    print_banner("SudDuplicate")
     args = build_parser().parse_args(argv)
     paths = args.paths or [ask_path("📂 Fichier ou dossier à analyser")]
     if paths == [None]:

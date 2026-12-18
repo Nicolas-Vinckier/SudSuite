@@ -4,7 +4,7 @@ import os
 import sys
 from pathlib import Path
 
-from SudCore.console import safe_print
+from SudCore.console import safe_print, print_banner
 from SudGit.folder_sync.engine import run_once
 from SudGit.folder_sync.live import run_live
 from SudGit.folder_sync.models import (
@@ -15,19 +15,6 @@ from SudGit.folder_sync.models import (
 )
 
 DEFAULT_CONFIG_PATH = Path(__file__).resolve().parent / "sud_folder_sync_config.json"
-
-
-def print_banner():
-    safe_print(
-        r"""
- ____            _ _____     _     _            ____                  
-/ ___| _   _  __| |  ___|__ | | __| | ___ _ __ / ___| _   _ _ __   ___ 
-\___ \| | | |/ _` | |_ / _ \| |/ _` |/ _ \ '__|\___ \| | | | '_ \ / __|
- ___) | |_| | (_| |  _| (_) | | (_| |  __/ |    ___) | |_| | | | | (__ 
-|____/ \__,_|\__,_|_|  \___/|_|\__,_|\___|_|   |____/ \__, |_| |_|\___|
-                                                       |___/            
-    """
-    )
 
 
 def normalize_root(path_text):
@@ -274,7 +261,7 @@ def main():
     if os.name == "nt":
         os.system("color")
 
-    print_banner()
+    print_banner("SudFolderSync")
     parser = build_parser()
     args = parser.parse_args()
     if args.trash_retention_days < 1:

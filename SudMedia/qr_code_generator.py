@@ -7,7 +7,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from SudCore.console import configure_console_output
+from SudCore.console import configure_console_output, print_banner
 from SudMedia.utils.filesystem import unique_available_path
 from SudMedia.utils.image import configure_pillow
 
@@ -47,17 +47,6 @@ class QRCodeConfig:
     logo_ratio: float = 0.22
     rounded: bool = False
     allow_overwrite: bool = False
-
-
-def print_banner() -> None:
-    banner = r"""
- ____            _  ___  ____  
-/ ___| _   _  __| |/ _ \|  _ \ 
-\___ \| | | |/ _` | | | | |_) |
- ___) | |_| | (_| | |_| |  _ < 
-|____/ \__,_|\__,_|\__\_\_| \_\
-    """
-    print(banner)
 
 
 def _positive_int(value: str) -> int:
@@ -576,7 +565,7 @@ def generate_qr_code(config: QRCodeConfig) -> Path:
 
 def main(argv: list[str] | None = None) -> int:
     configure_console_output()
-    print_banner()
+    print_banner("SudQR")
     parser = build_parser()
     effective_argv = sys.argv[1:] if argv is None else argv
     args = parser.parse_args(effective_argv)

@@ -6,10 +6,11 @@ requires-python = ">=3.10"
 dependencies = []
 
 [project.optional-dependencies]
+banner = ["pyfiglet"]
 media = ["Pillow", "resvg-py", "PyMuPDF", "qrcode[pil]"]
 security = ["cryptography"]
 dev = ["pytest", "ruff"]
-all = ["Pillow", "resvg-py", "PyMuPDF", "qrcode[pil]", "cryptography"]
+all = ["Pillow", "resvg-py", "PyMuPDF", "qrcode[pil]", "cryptography", "pyfiglet"]
 
 [project.scripts]
 sudsuite = "sudsuite:main"

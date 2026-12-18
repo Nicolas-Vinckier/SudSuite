@@ -6,7 +6,7 @@ import argparse
 from pathlib import Path
 from dataclasses import dataclass, field
 
-from SudCore.console import configure_console_output
+from SudCore.console import configure_console_output, print_banner
 from SudCore.files import clean_input_path
 from SudCore.format import format_size
 from SudMedia.utils.progress import Progress
@@ -515,19 +515,6 @@ def resolve_exclusions(args):
     return EXCLUDE_PATTERNS if use_exclusions else set()
 
 
-def print_banner():
-    print(
-        r"""
- ____            ___        __   _       _     _   
-/ ___| _   _  __| \ \      / /__(_) __ _| |__ | |_ 
-\___ \| | | |/ _` |\ \ /\ / / _ \ |/ _` | '_ \| __|
- ___) | |_| | (_| | \ V  V /  __/ | (_| | | | | |_ 
-|____/ \__,_|\__,_|  \_/\_/ \___|_|\__, |_| |_|\__|
-                                   |___/           
-        """
-    )
-
-
 def print_analysis_settings(target_folder, max_depth, top_files_limit, excluded_names):
     print("\n" + "=" * 70)
     print("🔎 ANALYSE EN COURS")
@@ -590,7 +577,7 @@ def print_summary(target_folder, root_node, errors, elapsed):
 
 
 def analyze_folder_weights(args):
-    print_banner()
+    print_banner("SudWeight")
 
     target_folder = resolve_target_folder(args)
 

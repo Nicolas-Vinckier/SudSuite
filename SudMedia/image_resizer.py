@@ -2,7 +2,7 @@ import os
 import sys
 from datetime import datetime
 
-from SudCore.console import ask_path
+from SudCore.console import ask_path, print_banner
 from SudCore.console import configure_console_output
 from SudMedia.utils.filesystem import reserve_output_path
 from SudMedia.utils.image import (
@@ -29,16 +29,6 @@ except ImportError:
 
 # --- CONFIGURATION & CONSTANTES ---
 VALID_EXTENSIONS = (".png", ".jpeg", ".jpg", ".webp", ".bmp", ".tiff", ".svg")
-def print_banner():
-    """Affiche le bandeau ASCII Art."""
-    banner = r"""
- ____            _ ____           _              
-/ ___| _   _  __| |  _ \ ___  ___(_)_______ _ __ 
-\___ \| | | |/ _` | |_) / _ \/ __| |_  / _ \ '__|
- ___) | |_| | (_| |  _ <  __/\__ \ |/ /  __/ |   
-|____/ \__,_|\__,_|_| \_\___||___/_/___\___|_|   
-    """
-    print(banner)
 
 
 def process_file(
@@ -187,7 +177,7 @@ def _resize_all(files, target_w, target_h, method_choice, output_dir):
 
 
 def main():
-    print_banner()
+    print_banner("SudResizer")
 
     paths = []
     if len(sys.argv) > 1:

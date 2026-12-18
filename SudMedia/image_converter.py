@@ -1,7 +1,7 @@
 import os
 import sys
 
-from SudCore.console import ask_path
+from SudCore.console import ask_path, print_banner
 from SudCore.console import configure_console_output
 from SudMedia.utils.filesystem import collect_target_files, reserve_output_path
 from SudMedia.utils.image import (
@@ -29,18 +29,6 @@ except ImportError:
 # --- CONFIGURATION & CONSTANTES ---
 VALID_EXTENSIONS = (".png", ".jpeg", ".jpg", ".webp", ".bmp", ".tiff", ".svg", ".gif")
 SUPPORTED_OUTPUT_FORMATS = IMAGE_OUTPUT_FORMATS.copy()
-
-
-def print_banner():
-    """Affiche le bandeau ASCII Art."""
-    banner = r"""
- ____            _  ____                          _   _                    
-/ ___| _   _  __| |/ ___|___  _ ____   _____ _ __| |_(_)___ ___  ___  _ __ 
-\___ \| | | |/ _` | |   / _ \| '_ \ \ / / _ \ '__| __| / __/ __|/ _ \| '__|
- ___) | |_| | (_| | |__| (_) | | | \ V /  __/ |  | |_| \__ \__ \ (_) | |   
-|____/ \__,_|\__,_|\____\___/|_| |_|\_/ \___|_|   \__|_|___/___/\___/|_|   
-    """
-    print(banner)
 
 
 def convert_image(
@@ -166,7 +154,7 @@ def _convert_all(files, target_format, target_ext, output_dir):
 
 
 def main():
-    print_banner()
+    print_banner("SudConverter")
 
     paths = sys.argv[1:]
     if not paths:

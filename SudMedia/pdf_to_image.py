@@ -1,7 +1,7 @@
 import os
 import sys
 
-from SudCore.console import ask_path
+from SudCore.console import ask_path, print_banner
 from SudCore.console import configure_console_output
 from SudMedia.utils.filesystem import collect_target_files, reserve_output_path
 from SudMedia.utils.image import configure_pillow, IMAGE_OUTPUT_FORMATS, image_save_options
@@ -33,18 +33,6 @@ SUPPORTED_OUTPUT_FORMATS = {
     key: IMAGE_OUTPUT_FORMATS[key]
     for key in ("1", "2")
 }
-
-
-def print_banner():
-    banner = r"""
- ____            _ ____  ____  _____ ____  ___                 
-/ ___| _   _  __| |  _ \|  _ \|  ___|___ \|_ _|_ __ ___   __ _ 
-\___ \| | | |/ _` | |_) | | | | |_    __) || || '_ ` _ \ / _` |
- ___) | |_| | (_| |  __/| |_| |  _|  / __/ | || | | | | | (_| |
-|____/ \__,_|\__,_|_|   |____/|_|   |_____|___|_| |_| |_|\__, |
-                                                         |___/ 
-    """
-    print(banner)
 
 
 def crop_white_borders(img, padding=10):
@@ -235,7 +223,7 @@ def _convert_all(files, target_format, target_ext, output_dir, dpi, auto_crop):
 
 
 def main():
-    print_banner()
+    print_banner("SudPDF2Img")
 
     paths = [p.strip('"\' ') for p in sys.argv[1:] if p.strip('"\' ')]
     if not paths:

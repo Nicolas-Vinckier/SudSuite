@@ -90,3 +90,27 @@ def safe_print(msg: object = "", end: str = "\n", flush: bool = False) -> None:
     except UnicodeEncodeError:
         clean_msg = str(msg).encode("ascii", "ignore").decode("ascii")
         print(clean_msg, end=end, flush=flush)
+
+
+def banner(text: str, subtitle: str = "", font: str = "standard") -> str:
+    """Génère le bandeau ASCII d'un outil ; texte simple si ``pyfiglet`` est absent."""
+    try:
+        import pyfiglet
+
+        lines = [
+            line.rstrip()
+            for line in pyfiglet.figlet_format(text, font=font, width=200).splitlines()
+        ]
+    except ImportError:
+        lines = [f"=== {text} ==="]
+    while lines and not lines[-1]:
+        lines.pop()
+    if subtitle:
+        width = max(len(line) for line in lines)
+        lines.append(subtitle.center(width).rstrip())
+    return "\n" + "\n".join(lines) + "\n"
+
+
+def print_banner(text: str, subtitle: str = "") -> None:
+    """Affiche le bandeau ASCII d'un outil."""
+    safe_print(banner(text, subtitle))

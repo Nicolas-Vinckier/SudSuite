@@ -1,7 +1,7 @@
 import os
 import sys
 
-from SudCore.console import ask_path
+from SudCore.console import ask_path, print_banner
 from SudCore.console import configure_console_output
 from SudMedia.utils.filesystem import reserve_output_path
 from SudMedia.utils.image import (
@@ -43,18 +43,6 @@ SUPPORTED_OUTPUT_FORMATS = {
     for key, value in IMAGE_OUTPUT_FORMATS.items()
     if value[0] != "GIF"
 }
-
-
-def print_banner():
-    """Affiche le bandeau ASCII Art."""
-    banner = r"""
- ____            _ __  __           _            
-/ ___| _   _  __| |  \/  | __ _ ___| |_ ___ _ __ 
-\___ \| | | |/ _` | |\/| |/ _` / __| __/ _ \ '__|
- ___) | |_| | (_| | |  | | (_| \__ \ ||  __/ |   
-|____/ \__,_|\__,_|_|  |_|\__,_|___/\__\___|_|   
-    """
-    print(banner)
 
 
 def _ask_resize_config(files):
@@ -252,7 +240,7 @@ def _process_all(files, workflow, output_dir):
 
 
 def main():
-    print_banner()
+    print_banner("SudMaster")
 
     paths = []
     if len(sys.argv) > 1:

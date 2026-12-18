@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from SudCore.console import ask_path
+from SudCore.console import ask_path, print_banner
 from SudCore.console import configure_console_output
 from SudCore.format import format_size
 from SudMedia.utils.office import (
@@ -13,17 +13,6 @@ from SudMedia.utils.office import (
     collect_docx,
     optimize_docx,
 )
-
-
-def print_banner() -> None:
-    print(r"""
-  ____            _   ____   ___   ______  __
- / ___| _   _  __| | |  _ \ / _ \ / ___\ \/ /
- \___ \| | | |/ _` | | | | | | | | |    \  /
-  ___) | |_| | (_| | | |_| | |_| | |___ /  \
- |____/ \__,_|\__,_| |____/ \___/ \____/_/\_\
-                 Optimizer
-""")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -108,7 +97,7 @@ def _print_change_summary(result) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     configure_console_output()
-    print_banner()
+    print_banner("SudDOCX", "Optimizer")
     args = build_parser().parse_args(argv)
 
     interactive = not args.paths

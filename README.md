@@ -244,6 +244,7 @@ Crée des QR codes fonctionnels avec un niveau de personnalisation simple ou tr�
     pip install -r requirements.txt
     pip install ".[media]"      # Pillow, PyMuPDF, qrcode
     pip install ".[security]"   # cryptography
+    pip install ".[banner]"     # pyfiglet : bandeaux ASCII générés (sinon texte simple)
     pip install -e .            # requis pour lancer un outil seul (python -m SudMedia.<outil>)
     ```
 3.  `pdf_to_image.py` et l'OCR de PDF nécessitent **PyMuPDF** (inclus dans `.[media]`).

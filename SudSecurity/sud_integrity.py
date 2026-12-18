@@ -6,19 +6,8 @@ import argparse
 from datetime import datetime
 from pathlib import Path
 
-from SudCore.console import ask_path, configure_console_output
+from SudCore.console import ask_path, configure_console_output, print_banner
 from SudSecurity.integrity import create_manifest, verify_manifest
-
-
-def print_banner() -> None:
-    print(r"""
-  ____            _   ___       _                  _ _
- / ___| _   _  __| | |_ _|_ __ | |_ ___  __ _ _ __(_) |_ _   _
- \___ \| | | |/ _` |  | || '_ \| __/ _ \/ _` | '__| | __| | | |
-  ___) | |_| | (_| |  | || | | | ||  __/ (_| | |  | | |_| |_| |
- |____/ \__,_|\__,_| |___|_| |_|\__\___|\__, |_|  |_|\__|\__, |
-                                         |___/             |___/
-""")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -84,7 +73,7 @@ def _verify(args) -> int:
 
 def main(argv=None) -> int:
     configure_console_output()
-    print_banner()
+    print_banner("SudIntegrity")
     parser = build_parser()
     args = parser.parse_args(argv)
     if args.command is None:
