@@ -33,3 +33,5 @@ venv/
 /SudDuplicate_*
 /SudOCR_*
 *.tmp
+
+*.egg-info/

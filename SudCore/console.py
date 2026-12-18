@@ -118,10 +118,10 @@ def print_banner(text: str, subtitle: str = "") -> None:
 
 
 def run_cli(main: Callable[[], int | None]) -> int:
-    """Exécute ``main`` et gère Ctrl+C proprement ; renvoie le code de sortie."""
+    """Exécute ``main`` et gère Ctrl+C / fin de saisie proprement ; renvoie le code de sortie."""
     try:
         result = main()
-    except KeyboardInterrupt:
-        safe_print("\n⏹️  Interrompu (Ctrl+C).")
+    except (KeyboardInterrupt, EOFError):
+        safe_print("\n⏹️  Interrompu.")
         return 130
     return result if isinstance(result, int) else 0
