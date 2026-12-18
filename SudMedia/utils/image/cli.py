@@ -11,11 +11,11 @@ from SudMedia.utils.filesystem import collect_target_files
 from .svg import missing_svg_renderer, open_image
 
 
-def print_image_size(label: str, path: str) -> None:
+def print_image_size(label: str, path: str, *, suffix: str = "") -> None:
     """Affiche les dimensions d'une image, en ignorant les erreurs de lecture."""
     try:
         with open_image(path) as image:
-            print(f"{label}{image.width} × {image.height} px")
+            print(f"{label}{image.width} × {image.height} px{suffix}")
     except Exception:
         pass
 
@@ -23,20 +23,15 @@ def print_image_size(label: str, path: str) -> None:
 def print_original_dimensions(files: list[str]) -> None:
     """Affiche les dimensions d'origine (détail jusqu'à 5 images, sinon un exemple)."""
     print("📐 Dimensions d'origine (en pixels) :")
-    if len(files) == 1:
-        print_image_size(f"   • {os.path.basename(files[0])} : ", files[0])
-    elif len(files) <= 5:
-        for path in files:
-            print_image_size(f"   • {os.path.basename(path)} : ", path)
-    else:
-        try:
-            with open_image(files[0]) as image:
-                print(
-                    f"   • Exemple (1ère image) : {image.width} × {image.height} px "
-                    f"({len(files)} images au total)"
-                )
-        except Exception:
-            pass
+    if len(files) > 5:
+        print_image_size(
+            "   • Exemple (1ère image) : ",
+            files[0],
+            suffix=f" ({len(files)} images au total)",
+        )
+        return
+    for path in files:
+        print_image_size(f"   • {os.path.basename(path)} : ", path)
 
 
 def collect_image_inputs(paths: Iterable[str], extensions: Iterable[str]) -> list[str]:

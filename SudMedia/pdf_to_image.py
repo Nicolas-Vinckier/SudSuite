@@ -1,12 +1,13 @@
 import os
 import sys
 
-from SudCore.console import ask_path, print_banner, run_cli
-from SudCore.console import configure_console_output
+from SudCore.console import configure_console_output, print_banner, run_cli
+from SudMedia.utils.batch import process_batch
+from SudMedia.utils.cli import paths_or_prompt
 from SudMedia.utils.filesystem import collect_target_files, reserve_output_path
 from SudMedia.utils.image import configure_pillow, IMAGE_OUTPUT_FORMATS, image_save_options
-from SudMedia.utils.metrics import print_processing_summary, ProcessingStats
-from SudMedia.utils.progress import Progress
+from SudMedia.utils.image_workflow import ask_output_format, save_image
+from SudMedia.utils.metrics import print_processing_summary
 
 configure_console_output()
 
@@ -65,63 +66,59 @@ def convert_pdf(
     dpi=150,
     auto_crop=False,
     silent=False,
-    global_info=(0, 0),
     reserved_paths=None,
     progress=None,
+    *,
+    index=-1,
 ):
     """Convertit un PDF en une ou plusieurs images."""
-    idx, total = global_info
     try:
         original_size = os.path.getsize(input_path)
         base_name = os.path.splitext(os.path.basename(input_path))[0]
 
-        doc = fitz.open(input_path)
-        num_pages = len(doc)
         total_new_size = 0
-
-        # Le multiplicateur dépend du DPI souhaité (PyMuPDF utilise 72 DPI par défaut)
+        # PyMuPDF utilise 72 DPI par défaut.
         zoom = dpi / 72.0
-        mat = fitz.Matrix(zoom, zoom)
+        matrix = fitz.Matrix(zoom, zoom)
+        save_params = image_save_options(target_format, quality=95)
 
-        for i in range(num_pages):
-            page = doc.load_page(i)
+        with fitz.open(input_path) as document:
+            num_pages = len(document)
+            for i in range(num_pages):
+                page = document.load_page(i)
 
-            if progress:
-                progress.update_item(
-                    idx - 1,
-                    item=input_path,
-                    step=i,
-                    total_steps=max(1, num_pages),
-                    status=f"Page {i + 1}/{num_pages}",
+                if progress:
+                    progress.update_item(
+                        index,
+                        item=input_path,
+                        step=i,
+                        total_steps=max(1, num_pages),
+                        status=f"Page {i + 1}/{num_pages}",
+                    )
+
+                # Rendu de la page
+                pix = page.get_pixmap(matrix=matrix, alpha=False)
+
+                # Conversion vers Pillow Image
+                img = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
+
+                # Redimensionnement sur le contenu si demandé
+                if auto_crop:
+                    img = crop_white_borders(img)
+
+                # Gestion du nom de fichier : s'il y a plusieurs pages, on ajoute le numéro
+                page_filename = (
+                    f"{base_name}_page_{i+1}{target_ext}"
+                    if num_pages > 1
+                    else f"{base_name}{target_ext}"
+                )
+                output_path = reserve_output_path(
+                    os.path.join(output_dir, page_filename),
+                    reserved_paths,
                 )
 
-            # Rendu de la page
-            pix = page.get_pixmap(matrix=mat, alpha=False)
-
-            # Conversion vers Pillow Image
-            img = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
-
-            # Redimensionnement sur le contenu si demandé
-            if auto_crop:
-                img = crop_white_borders(img)
-
-            # Gestion du nom de fichier : s'il y a plusieurs pages, on ajoute le numéro
-            page_filename = (
-                f"{base_name}_page_{i+1}{target_ext}"
-                if num_pages > 1
-                else f"{base_name}{target_ext}"
-            )
-            output_path = reserve_output_path(
-                os.path.join(output_dir, page_filename),
-                reserved_paths,
-            )
-
-            save_params = image_save_options(target_format, quality=95)
-
-            img.save(output_path, format=target_format, **save_params)
-            total_new_size += os.path.getsize(output_path)
-
-        doc.close()
+                save_image(img, output_path, target_format, **save_params)
+                total_new_size += os.path.getsize(output_path)
 
         return True, original_size, total_new_size
     except Exception as e:
@@ -148,19 +145,11 @@ def _ask_conversion_settings():
     )
     auto_crop = crop_input == "o"
 
-    for k, v in SUPPORTED_OUTPUT_FORMATS.items():
-        print(f"{k}. {v[0]}")
-    choix = input(
-        "Choisissez le format d'image cible (numéro) [1 par défaut] : "
-    ).strip()
-    if not choix:
-        choix = "1"
-
-    if choix not in SUPPORTED_OUTPUT_FORMATS:
-        print("❌ Choix invalide.")
-        sys.exit(1)
-
-    target_format, target_ext = SUPPORTED_OUTPUT_FORMATS[choix]
+    target_format, target_ext = ask_output_format(
+        SUPPORTED_OUTPUT_FORMATS,
+        "Choisissez le format d'image cible (numéro) [1 par défaut] : ",
+        default="1",
+    )
     return dpi, auto_crop, target_format, target_ext
 
 
@@ -190,47 +179,36 @@ def _ask_output_dir(paths, files):
 
 def _convert_all(files, target_format, target_ext, output_dir, dpi, auto_crop):
     """Convertit tous les PDF avec progression et statistiques."""
-    total_files = len(files)
-    stats = ProcessingStats(total_files)
-    reserved_paths = set()
-    progress = Progress(total_files, label="PDF vers image").start()
+    def convert(path, index, *, reserved_paths, progress):
+        return convert_pdf(
+            path,
+            target_format,
+            target_ext,
+            output_dir,
+            dpi=dpi,
+            auto_crop=auto_crop,
+            silent=True,
+            reserved_paths=reserved_paths,
+            progress=progress,
+            index=index,
+        )
 
-    try:
-        for i, f in enumerate(files, 1):
-            res = convert_pdf(
-                f,
-                target_format,
-                target_ext,
-                output_dir,
-                dpi=dpi,
-                auto_crop=auto_crop,
-                silent=True,
-                global_info=(i, total_files),
-                reserved_paths=reserved_paths,
-                progress=progress,
-            )
-            if res[0] is True:
-                stats.add_success(res[1], res[2])
-                progress.complete_file(item=f, status="Converti")
-            else:
-                stats.add_error()
-                progress.complete_file(item=f, status="Erreur")
-        progress.finish()
-    except KeyboardInterrupt:
-        progress.abort()
-        print("\n\n⚠️  Interruption par l'utilisateur. Arrêt du traitement...")
-    return stats
+    return process_batch(
+        files,
+        convert,
+        label="PDF vers image",
+        success_status="Converti",
+        interrupt_message="\n\n⚠️  Interruption par l'utilisateur. Arrêt du traitement...",
+    )
 
 
 def main():
     print_banner("SudPDF2Img")
 
     paths = [p.strip('"\' ') for p in sys.argv[1:] if p.strip('"\' ')]
+    paths = paths_or_prompt(paths, "Entrez le chemin du PDF ou du dossier")
     if not paths:
-        path_input = ask_path("Entrez le chemin du PDF ou du dossier")
-        if path_input is None:
-            return
-        paths = [path_input]
+        return
 
     print("🔍 Analyse des fichiers...")
     files = collect_target_files(paths, VALID_EXTENSIONS, item_label="un PDF")

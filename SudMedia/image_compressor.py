@@ -2,9 +2,10 @@ import os
 import io
 import sys
 
-from SudCore.console import ask_path, print_banner, run_cli
-from SudCore.console import configure_console_output
+from SudCore.console import configure_console_output, print_banner, run_cli
+from SudCore.files import atomic_write_bytes
 from SudCore.format import format_size
+from SudMedia.utils.cli import paths_or_prompt
 from SudMedia.utils.filesystem import collect_target_files
 from SudMedia.utils.image import (
     configure_pillow,
@@ -197,8 +198,7 @@ def _write_compressed(input_path, buffer, save_format):
     # Éviter d'écraser l'original en ajoutant "_min"
     output_path = f"{filename}_min{output_ext}"
 
-    with open(output_path, "wb") as f:
-        f.write(buffer.getvalue())
+    atomic_write_bytes(output_path, lambda stream: stream.write(buffer.getbuffer()))
     return output_path
 
 
@@ -279,12 +279,9 @@ def compress_image(input_path, settings=None):
 
 def main():
     print_banner("SudCompressor")
-    paths = sys.argv[1:]
+    paths = paths_or_prompt(sys.argv[1:], "Glissez une image ou un dossier (ou entrez le chemin)")
     if not paths:
-        answer = ask_path("Glissez une image ou un dossier (ou entrez le chemin)")
-        if answer is None:
-            return
-        paths = [answer]
+        return
 
     target_files = collect_target_files(
         paths,

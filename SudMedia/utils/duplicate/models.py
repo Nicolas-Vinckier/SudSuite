@@ -23,8 +23,6 @@ class DuplicateGroup:
 
     @property
     def recoverable_bytes(self) -> int:
-        if len(self.files) <= 1:
-            return 0
         return sum(item.size for item in self.files[1:])
 
 
@@ -38,7 +36,3 @@ class DuplicateReport:
     @property
     def recoverable_bytes(self) -> int:
         return sum(group.recoverable_bytes for group in self.exact_groups)
-
-    @property
-    def exact_recoverable_bytes(self) -> int:
-        return self.recoverable_bytes

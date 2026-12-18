@@ -25,8 +25,7 @@ def _normalized_name_patterns(patterns: Iterable[str] | None) -> set[str]:
         value = os.fspath(pattern).strip().strip("\"'")
         if not value:
             continue
-        value = value.replace("\\", "/").strip("/")
-        normalized.add(value.casefold())
+        normalized.add(_relative_pattern(value))
     return normalized
 
 
@@ -70,8 +69,8 @@ def scan_folder(
     total_size = 0
     skipped: list[tuple[str, str]] = []
     excluded = _normalized_name_patterns(exclude_patterns)
-    excluded_folders = _normalized_name_patterns(exclude_folders)
-    excluded_files = _normalized_name_patterns(exclude_files)
+    excluded_folders = excluded | _normalized_name_patterns(exclude_folders)
+    excluded_files = excluded | _normalized_name_patterns(exclude_files)
     excluded_extensions = frozenset(normalize_extensions(exclude_extensions) or ())
 
     for root, dirs, files in os.walk(folder_path, followlinks=False):
@@ -82,14 +81,14 @@ def scan_folder(
             and not _matches_named_exclusion(
                 directory,
                 os.path.relpath(os.path.join(root, directory), folder_path),
-                excluded | excluded_folders,
+                excluded_folders,
             )
         ]
         for filename in files:
             full_path = os.path.join(root, filename)
             arcname = os.path.relpath(full_path, folder_path)
             if (
-                _matches_named_exclusion(filename, arcname, excluded | excluded_files)
+                _matches_named_exclusion(filename, arcname, excluded_files)
                 or os.path.splitext(filename)[1].casefold() in excluded_extensions
             ):
                 continue

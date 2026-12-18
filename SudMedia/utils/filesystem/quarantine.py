@@ -8,8 +8,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from SudCore.files import atomic_write_json
-from .paths import unique_path
+from SudCore.files import atomic_write_json, unique_path
 
 
 @dataclass(frozen=True)
@@ -42,11 +41,17 @@ def quarantine_files(
             keeper = group.get("keeper")
             group_dir = dest_path / f"groupe_{group_idx:04d}"
             duplicates = group.get("duplicates", [])
+            default_kind = group.get("type", "duplicate")
 
             for item in duplicates:
-                source_path = Path(item["path"] if isinstance(item, dict) else getattr(item, "path"))
-                size = int(item["size"] if isinstance(item, dict) else getattr(item, "size", 0))
-                kind = str(item.get("kind", group.get("type", "duplicate")) if isinstance(item, dict) else getattr(item, "kind", group.get("type", "duplicate")))
+                if isinstance(item, dict):
+                    source_path = Path(item["path"])
+                    size = int(item["size"])
+                    kind = str(item.get("kind", default_kind))
+                else:
+                    source_path = Path(item.path)
+                    size = int(getattr(item, "size", 0))
+                    kind = str(getattr(item, "kind", default_kind))
 
                 if keeper and source_path.resolve() == Path(keeper).resolve():
                     continue

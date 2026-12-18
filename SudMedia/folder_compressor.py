@@ -331,7 +331,7 @@ def _collect_folder_archives(input_path, cli_args, recursive):
     return archives
 
 
-def _ask_extraction_destination(cli_args, prompt):
+def _ask_output_path(cli_args, prompt):
     if cli_args and cli_args.output is not None:
         return clean_input_path(cli_args.output)
     return clean_input_path(input(prompt))
@@ -363,7 +363,7 @@ def _decompress_archives_folder(input_path, tools, cli_args, quiet):
 
     if not quiet:
         print(f"[Analyse] {len(archives)} archive(s) detectee(s) dans le dossier.")
-    destination_input = _ask_extraction_destination(
+    destination_input = _ask_output_path(
         cli_args,
         "Dossier parent de destination (Entree = dans le dossier des archives) : ",
     )
@@ -387,7 +387,7 @@ def _decompress_archive_file(input_path, tools, cli_args, quiet):
         print(f"[Erreur] {exc}")
         return 2
 
-    destination_input = _ask_extraction_destination(
+    destination_input = _ask_output_path(
         cli_args,
         "Dossier parent de destination (Entree = a cote de l'archive) : ",
     )
@@ -764,23 +764,19 @@ def _ask_batch_mode(cli_args, target_folders):
         print("\nPlusieurs dossiers detectes :")
         print("1. Une seule archive contenant tous les dossiers")
         print("2. Une archive par dossier")
-        batch_mode = {"1": "single", "2": "separate"}.get(
+        return {"1": "single", "2": "separate"}.get(
             input("\nVotre choix (1 ou 2) : ").strip()
         )
-        if batch_mode is None:
-            return None
     return batch_mode or "single"
 
 
 def _ask_compression_output(cli_args, batch_mode):
-    if cli_args and cli_args.output is not None:
-        return clean_input_path(cli_args.output)
     output_prompt = (
         "Dossier de sortie (Entree = archives a cote de chaque dossier source) : "
         if batch_mode == "separate"
         else "Chemin de sortie (Entree = archive a cote du dossier source) : "
     )
-    return clean_input_path(input(output_prompt))
+    return _ask_output_path(cli_args, output_prompt)
 
 
 def compress_folder(cli_args=None):

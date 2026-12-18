@@ -7,9 +7,9 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from SudCore.console import ask_path, print_banner, run_cli
-from SudCore.console import configure_console_output
+from SudCore.console import configure_console_output, print_banner, run_cli
 from SudCore.format import format_size
+from SudMedia.utils.cli import paths_or_prompt
 from SudMedia.utils.duplicate import quarantine_duplicates, scan_duplicates
 
 
@@ -48,8 +48,8 @@ def main(argv=None) -> int:
     configure_console_output()
     print_banner("SudDuplicate")
     args = build_parser().parse_args(argv)
-    paths = args.paths or [ask_path("📂 Fichier ou dossier à analyser")]
-    if paths == [None]:
+    paths = paths_or_prompt(args.paths, "📂 Fichier ou dossier à analyser")
+    if not paths:
         return 0
     if not any(Path(path).exists() for path in paths):
         print("❌ Aucun chemin valide à analyser.")

@@ -7,9 +7,9 @@ import json
 import random
 from pathlib import Path
 
-from SudCore.files import atomic_write_json
 from SudCore.console import configure_console_output, run_cli
-from SudCore.files import clean_input_path, paths_overlap
+from SudCore.files import atomic_write_json, clean_input_path, paths_overlap
+from SudMedia.utils.cli import ask_menu_choice
 from SudMedia.utils.filesystem import collect_target_files, unique_available_path, walk_filtered
 from SudMedia.utils.image import MEDIA_EXTENSIONS
 from SudMedia.utils.progress import Progress
@@ -83,7 +83,7 @@ def detect_name_format(source):
     if not os.path.exists(source):
         return None
 
-    for root, dirs, files in walk_filtered(source):
+    for _, _, files in walk_filtered(source):
         for f in files:
             if f.lower().endswith(MEDIA_EXTENSIONS):
                 all_files.append(f)
@@ -128,7 +128,7 @@ def a_des_fichiers_media(source):
     """Vérifie si le dossier contient au moins un fichier média."""
     if not os.path.exists(source):
         return False
-    for root, dirs, files in walk_filtered(source):
+    for _, _, files in walk_filtered(source):
         for f in files:
             if f.lower().endswith(MEDIA_EXTENSIONS):
                 return True
@@ -158,9 +158,7 @@ def ask_name_format(source):
         print("1) AAAAMMDD (ex: 20231231)")
         print("2) DDMMAAAA (ex: 31122023)")
         print("3) MMDDAAAA (ex: 12312023)")
-        choix_fmt = ""
-        while choix_fmt not in ["1", "2", "3"]:
-            choix_fmt = input("Votre choix (1, 2 ou 3) : ").strip()
+        choix_fmt = ask_menu_choice("Votre choix (1, 2 ou 3) : ", ("1", "2", "3"))
         format_nom = {"1": "AAAAMMDD", "2": "DDMMAAAA", "3": "MMDDAAAA"}[choix_fmt]
 
     return format_nom
@@ -189,9 +187,7 @@ def configure():
         "3) Par le nom du fichier (Idéal pour photos de téléphone, ex: IMG_20230101_120000.jpg)"
     )
 
-    choix_tri = ""
-    while choix_tri not in ["1", "2", "3"]:
-        choix_tri = input("Votre choix (1, 2 ou 3) : ").strip()
+    choix_tri = ask_menu_choice("Votre choix (1, 2 ou 3) : ", ("1", "2", "3"))
 
     mode_tri = {"1": "modification", "2": "creation", "3": "nom"}[choix_tri]
     format_nom = None
@@ -496,9 +492,7 @@ def main():
         print("3) Trie inverse (Deplacer Destination -> Source)")
         print("4) Full cleaning (TOUT SUPPRIMER : Photos + Config)")
 
-        choix = ""
-        while choix not in ["1", "2", "3", "4"]:
-            choix = input("Votre choix (1, 2, 3 ou 4) : ").strip()
+        choix = ask_menu_choice("Votre choix (1, 2, 3 ou 4) : ", ("1", "2", "3", "4"))
 
         if choix == "2":
             config = configure()
@@ -513,11 +507,13 @@ def main():
         config = configure()
 
     # Si on est en mode nom et que le format n'est pas encore défini (ex: dossier était vide au départ)
-    if config.get("mode_tri") == "nom" and config.get("format_nom") is None:
-        if a_des_fichiers_media(config["source"]):
-            config["format_nom"] = ask_name_format(config["source"])
-            # On met à jour le fichier de config avec le format maintenant connu
-            save_config(config)
+    if (
+        config.get("mode_tri") == "nom"
+        and config.get("format_nom") is None
+        and a_des_fichiers_media(config["source"])
+    ):
+        config["format_nom"] = ask_name_format(config["source"])
+        save_config(config)
 
     print("\n--- Lancement du tri ---")
     copy_media(config)

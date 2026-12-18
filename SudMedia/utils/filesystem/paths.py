@@ -9,10 +9,12 @@ from pathlib import Path
 
 from SudCore.files import unique_path
 
+TAR_XZ_SUFFIXES = (".tar.xz", ".txz")
+ARCHIVE_SUFFIXES = (".zip", *TAR_XZ_SUFFIXES)
+
 
 class ExtractionBackendError(RuntimeError):
     """Erreur levée lors d'anomalies de chemin ou de décompression."""
-    pass
 
 
 def unique_available_path(output_path: str | os.PathLike[str]) -> str:
@@ -33,23 +35,14 @@ def reserve_output_path(
     if reserved_paths is None:
         return str(candidate)
 
-    def identity(path: Path) -> str:
-        return os.path.normcase(os.path.abspath(path))
-
-    candidate_identity = identity(candidate)
-    if candidate_identity not in reserved_paths:
-        reserved_paths.add(candidate_identity)
-        return str(candidate)
-
+    available = candidate
     counter = 2
     while True:
-        numbered = candidate.with_name(
-            f"{candidate.stem}_{counter}{candidate.suffix}"
-        )
-        numbered_identity = identity(numbered)
-        if numbered_identity not in reserved_paths:
-            reserved_paths.add(numbered_identity)
-            return str(numbered)
+        identity = os.path.normcase(os.path.abspath(available))
+        if identity not in reserved_paths:
+            reserved_paths.add(identity)
+            return str(available)
+        available = candidate.with_name(f"{candidate.stem}_{counter}{candidate.suffix}")
         counter += 1
 
 
@@ -143,7 +136,7 @@ def detect_archive_format(archive_path: str | Path) -> str:
     name = str(archive_path).lower()
     if name.endswith(".zip"):
         return "zip"
-    if name.endswith(".tar.xz") or name.endswith(".txz"):
+    if name.endswith(TAR_XZ_SUFFIXES):
         return "tar.xz"
     raise ValueError("Format non pris en charge. Utilisez une archive .zip, .tar.xz ou .txz.")
 

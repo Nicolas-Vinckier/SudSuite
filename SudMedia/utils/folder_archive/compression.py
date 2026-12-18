@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import subprocess
 import tarfile
 import zipfile
@@ -18,6 +17,7 @@ from .toolchain import (
     safe_unlink,
     thread_switch_7zip,
     thread_switch_xz,
+    xz_environment,
 )
 
 
@@ -41,14 +41,13 @@ def compress_zip_7zip(entries, total_size, target_folder, output_path, mode, sev
 
 
 def copy_with_progress(source, destination, progress):
+    """Copie un flux par blocs et renvoie le nombre d'octets copiés."""
     copied = 0
-    while True:
-        chunk = source.read(BUFFER_SIZE)
-        if not chunk:
-            return copied
+    while chunk := source.read(BUFFER_SIZE):
         destination.write(chunk)
         copied += len(chunk)
         progress.update_bytes(len(chunk))
+    return copied
 
 
 def compress_zip_python(entries, total_size, output_path, mode, quiet=False):
@@ -117,11 +116,12 @@ def stream_tar_to_process(entries, total_size, process, quiet=False):
 
 def compress_tar_xz_external_xz(entries, total_size, output_path, xz_path, requested_threads, quiet=False):
     safe_unlink(output_path)
-    env = os.environ.copy()
-    env.pop("XZ_DEFAULTS", None)
     command = [xz_path, "-c", "-6", thread_switch_xz(requested_threads)]
     with open(output_path, "wb", buffering=BUFFER_SIZE) as output_handle:
-        process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=output_handle, stderr=subprocess.PIPE, env=env)
+        process = subprocess.Popen(
+            command, stdin=subprocess.PIPE, stdout=output_handle,
+            stderr=subprocess.PIPE, env=xz_environment(),
+        )
         stream_tar_to_process(entries, total_size, process, quiet=quiet)
 
 

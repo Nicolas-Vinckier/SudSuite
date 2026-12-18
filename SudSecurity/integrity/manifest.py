@@ -17,7 +17,7 @@ ALGORITHM = "sha256"
 
 
 def _relative_path(path: Path, root: Path) -> str:
-    return path.resolve().relative_to(root.resolve()).as_posix()
+    return path.resolve().relative_to(root).as_posix()
 
 
 def _safe_manifest_path(root: Path, relative: str) -> Path:
@@ -25,7 +25,7 @@ def _safe_manifest_path(root: Path, relative: str) -> Path:
     if portable.is_absolute() or ".." in portable.parts or not portable.parts:
         raise ValueError(f"Chemin non sûr dans le manifeste : {relative!r}")
     candidate = root.joinpath(*portable.parts).resolve()
-    if root.resolve() != candidate and root.resolve() not in candidate.parents:
+    if not candidate.is_relative_to(root):
         raise ValueError(f"Chemin hors du dossier contrôlé : {relative!r}")
     return candidate
 
@@ -65,6 +65,7 @@ def create_manifest(
 
 
 def load_manifest(path: str | os.PathLike[str]) -> dict:
+    """Lit le manifeste et valide son format et son algorithme."""
     with open(path, "r", encoding="utf-8") as stream:
         manifest = json.load(stream)
     if manifest.get("format") != FORMAT:
@@ -72,6 +73,22 @@ def load_manifest(path: str | os.PathLike[str]) -> dict:
     if manifest.get("algorithm") != ALGORITHM or not isinstance(manifest.get("files"), list):
         raise ValueError("Manifeste incomplet ou algorithme non pris en charge.")
     return manifest
+
+
+def _check_file(target: Path, relative: str, entry: dict) -> IntegrityIssue | None:
+    if not target.is_file():
+        return IntegrityIssue(relative, "missing", "Fichier absent")
+    try:
+        size = target.stat().st_size
+        expected_size = entry.get("size")
+        if size != expected_size:
+            return IntegrityIssue(relative, "modified", f"Taille attendue {expected_size}, obtenue {size}")
+        actual_hash = hash_file(target, ALGORITHM)
+    except OSError as error:
+        return IntegrityIssue(relative, "error", str(error))
+    if actual_hash != entry.get("sha256"):
+        return IntegrityIssue(relative, "modified", "Empreinte SHA-256 différente")
+    return None
 
 
 def verify_manifest(
@@ -96,23 +113,11 @@ def verify_manifest(
         expected_paths.add(relative)
         target = _safe_manifest_path(root_path, relative)
         report.checked_files += 1
-        if not target.is_file():
-            report.issues.append(IntegrityIssue(relative, "missing", "Fichier absent"))
-            continue
-        try:
-            stat = target.stat()
-            if stat.st_size != entry.get("size"):
-                detail = f"Taille attendue {entry.get('size')}, obtenue {stat.st_size}"
-                report.issues.append(IntegrityIssue(relative, "modified", detail))
-                continue
-            actual_hash = hash_file(target, ALGORITHM)
-        except OSError as error:
-            report.issues.append(IntegrityIssue(relative, "error", str(error)))
-            continue
-        if actual_hash != entry.get("sha256"):
-            report.issues.append(IntegrityIssue(relative, "modified", "Empreinte SHA-256 différente"))
-        else:
+        issue = _check_file(target, relative, entry)
+        if issue is None:
             report.unchanged_files += 1
+        else:
+            report.issues.append(issue)
 
     if detect_unexpected:
         for path in collect_files([root_path]):

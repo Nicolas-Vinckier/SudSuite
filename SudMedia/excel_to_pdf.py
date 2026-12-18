@@ -7,8 +7,8 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from SudCore.console import ask_path, run_cli
-from SudCore.console import configure_console_output
+from SudCore.console import configure_console_output, run_cli
+from SudMedia.utils.cli import paths_or_prompt, print_summary
 from SudMedia.utils.office import (
     OfficeConversionError,
     collect_spreadsheets,
@@ -45,8 +45,8 @@ def _default_output_dir(first_source: Path) -> Path:
 def main(argv: list[str] | None = None) -> int:
     configure_console_output()
     args = build_parser().parse_args(argv)
-    raw_paths = args.paths or [ask_path("Tableur Excel ou dossier")]
-    if raw_paths == [None]:
+    raw_paths = paths_or_prompt(args.paths, "Tableur Excel ou dossier")
+    if not raw_paths:
         return 0
     sources = collect_spreadsheets(raw_paths)
     if not sources:
@@ -56,7 +56,7 @@ def main(argv: list[str] | None = None) -> int:
     output_dir = Path(args.output) if args.output else _default_output_dir(sources[0])
     timeout = max(1, args.timeout)
     converted = 0
-    errors: list[str] = []
+    errors = 0
     print(f"Conversion de {len(sources)} tableur(s) vers : {output_dir.resolve()}")
 
     for source in sources:
@@ -69,18 +69,18 @@ def main(argv: list[str] | None = None) -> int:
                 timeout=timeout,
             )
         except OfficeConversionError as error:
-            errors.append(str(error))
+            errors += 1
             print(f"Erreur : {error}")
         else:
             converted += 1
             print(f"OK : {result.source.name} -> {result.output.name}")
 
-    print("\n" + "=" * 52)
-    print(f"PDF crees : {converted}")
-    print(f"Erreurs : {len(errors)}")
-    print(f"Sortie : {output_dir.resolve()}")
-    print(f"Termine : {datetime.now():%Y-%m-%d %H:%M:%S}")
-    print("=" * 52)
+    print_summary((
+        f"PDF crees : {converted}",
+        f"Erreurs : {errors}",
+        f"Sortie : {output_dir.resolve()}",
+        f"Termine : {datetime.now():%Y-%m-%d %H:%M:%S}",
+    ))
     return 0 if converted and not errors else 1
 
 

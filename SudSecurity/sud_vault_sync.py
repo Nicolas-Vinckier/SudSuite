@@ -31,8 +31,8 @@ def manage_key():
         return fernet
 
     safe_print(f"{E['WARN']} Clé de chiffrement introuvable : {key_path}")
-    rep = input("Voulez-vous générer une nouvelle clé ? (O/N) : ").strip().upper()
-    if rep != "O":
+    answer = input("Voulez-vous générer une nouvelle clé ? (O/N) : ").strip().upper()
+    if answer != "O":
         safe_print(f"{E['ERROR']} Opération annulée, aucune clé disponible.")
         sys.exit(1)
 
@@ -75,6 +75,19 @@ def print_summary(start_time, files_processed, total_size, size_label):
     safe_print(f"{E['BOX']} {size_label} : {format_size(total_size)}\n")
 
 
+def _copy_tree(fernet, source, destination, transfer, *, emoji, operation, size_label):
+    """Lance une copie complète et affiche sa progression puis son bilan."""
+    os.makedirs(destination, exist_ok=True)
+    start_time = time.time()
+    safe_print(f"\n{E['ROCKET']} Début du {operation.lower()}...")
+
+    def on_start(rel_path):
+        safe_print(f"{E[emoji]} {operation} : {rel_path} ...", end=" ")
+
+    count, size = transfer(fernet, source, destination, on_start, print_error)
+    print_summary(start_time, count, size, size_label)
+
+
 def mode_encryption(fernet):
     safe_print(f"\n--- {E['LOCK']} Mode Chiffrement (Local -> Cloud) ---")
     local_dir = input(
@@ -88,15 +101,10 @@ def mode_encryption(fernet):
         safe_print(f"{E['ERROR']} Dossier local introuvable.")
         return
 
-    os.makedirs(cloud_dir, exist_ok=True)
-    start_time = time.time()
-    safe_print(f"\n{E['ROCKET']} Début du chiffrement...")
-
-    def on_start(rel_path):
-        safe_print(f"{E['LOCK']} Chiffrement : {rel_path} ...", end=" ")
-
-    count, size = encrypt_tree(fernet, local_dir, cloud_dir, on_start, print_error)
-    print_summary(start_time, count, size, "Taille totale traitée")
+    _copy_tree(
+        fernet, local_dir, cloud_dir, encrypt_tree,
+        emoji="LOCK", operation="Chiffrement", size_label="Taille totale traitée",
+    )
 
 
 def mode_decryption(fernet):
@@ -112,15 +120,10 @@ def mode_decryption(fernet):
         safe_print(f"{E['ERROR']} Dossier distant introuvable.")
         return
 
-    os.makedirs(local_dir, exist_ok=True)
-    start_time = time.time()
-    safe_print(f"\n{E['ROCKET']} Début du déchiffrement...")
-
-    def on_start(rel_path):
-        safe_print(f"{E['UNLOCK']} Déchiffrement : {rel_path} ...", end=" ")
-
-    count, size = decrypt_tree(fernet, cloud_dir, local_dir, on_start, print_error)
-    print_summary(start_time, count, size, "Taille totale restaurée")
+    _copy_tree(
+        fernet, cloud_dir, local_dir, decrypt_tree,
+        emoji="UNLOCK", operation="Déchiffrement", size_label="Taille totale restaurée",
+    )
 
 
 def mode_sync(fernet):
@@ -179,15 +182,15 @@ def main():
         safe_print(f"0. {E['ERROR']} Quitter")
         safe_print("=" * 40)
 
-        choix = input(f"\n{E['POINTER']} Votre choix : ").strip()
+        choice = input(f"\n{E['POINTER']} Votre choix : ").strip()
 
-        if choix == "1":
+        if choice == "1":
             mode_encryption(fernet)
-        elif choix == "2":
+        elif choice == "2":
             mode_decryption(fernet)
-        elif choix == "3":
+        elif choice == "3":
             mode_sync(fernet)
-        elif choix == "0":
+        elif choice == "0":
             safe_print(f"{E['BYE']} Au revoir !")
             break
         else:

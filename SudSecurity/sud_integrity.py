@@ -54,6 +54,11 @@ def _verify(args) -> int:
         return 0
     print("🔎 Vérification des fichiers...")
     report = verify_manifest(manifest, raw_root, detect_unexpected=not args.ignore_new)
+    _print_report(report)
+    return 0 if report.valid else 1
+
+
+def _print_report(report):
     print("\n" + "=" * 52)
     print(f"✅ Fichiers intacts : {report.unchanged_files}/{report.checked_files}")
     for kind, label in (
@@ -69,7 +74,6 @@ def _verify(args) -> int:
                 print(f"    • {issue.path} — {issue.detail}")
     print("=" * 52)
     print("✅ Intégrité confirmée." if report.valid else "❌ Des différences ont été détectées.")
-    return 0 if report.valid else 1
 
 
 def main(argv=None) -> int:

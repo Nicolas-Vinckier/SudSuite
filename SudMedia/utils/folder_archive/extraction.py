@@ -13,6 +13,7 @@ from pathlib import Path
 
 from ..filesystem.paths import safe_member_path
 from ..progress.bar import Progress
+from .compression import copy_with_progress
 from .constants import BUFFER_SIZE
 from .models import ExtractionBackendError
 from .toolchain import (
@@ -22,6 +23,7 @@ from .toolchain import (
     run_command,
     thread_switch_7zip,
     thread_switch_xz,
+    xz_environment,
 )
 
 
@@ -48,15 +50,8 @@ def extract_zip_python(archive_path, destination, file_infos, total_size, worker
     def extract_one(archive, info):
         target = safe_member_path(destination, info.filename)
         target.parent.mkdir(parents=True, exist_ok=True)
-        copied = 0
         with archive.open(info, "r") as source, open(target, "wb", buffering=BUFFER_SIZE) as output:
-            while True:
-                chunk = source.read(BUFFER_SIZE)
-                if not chunk:
-                    break
-                output.write(chunk)
-                copied += len(chunk)
-                progress.update_bytes(len(chunk))
+            copied = copy_with_progress(source, output, progress)
         mode = (info.external_attr >> 16) & 0o777
         if mode:
             try:
@@ -146,13 +141,11 @@ def extract_tar_xz_external_xz(archive_path, destination, xz_path, requested_thr
     Path(destination).mkdir(parents=True, exist_ok=False)
     if not quiet:
         print("[Décompression] XZ multithread + extraction TAR en flux...")
-    env = os.environ.copy()
-    env.pop("XZ_DEFAULTS", None)
     process = subprocess.Popen(
         [xz_path, "-dc", thread_switch_xz(requested_threads), str(archive_path)],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
-        env=env,
+        env=xz_environment(),
     )
     try:
         with tarfile.open(fileobj=process.stdout, mode="r|") as archive:

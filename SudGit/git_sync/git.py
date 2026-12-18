@@ -7,16 +7,16 @@ import uuid
 PREFERRED_BRANCHES = ["SudBranch", "main", "master", "dev", "develop"]
 
 
-def run_git_command(repo_path, commande):
+def run_git_command(repo_path, command):
     """
     Exécute une commande git dans le dépôt spécifié et retourne (succès, sortie)
     """
     try:
-        if isinstance(commande, str):
-            commande = commande.split()
+        if isinstance(command, str):
+            command = command.split()
 
         result = subprocess.run(
-            ["git"] + commande,
+            ["git"] + command,
             cwd=repo_path,
             capture_output=True,
             text=True,
@@ -31,7 +31,7 @@ def run_git_command(repo_path, commande):
 
 def is_git_repo(path):
     """Indique si le chemin est un dossier contenant un dossier .git."""
-    return os.path.exists(path) and os.path.isdir(os.path.join(path, ".git"))
+    return os.path.isdir(os.path.join(path, ".git"))
 
 
 def _strip_origin(ref):
@@ -43,12 +43,12 @@ def _remote_head_branch(repo_path):
     ok, out = run_git_command(
         repo_path, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]
     )
-    if ok and out and out.strip():
-        return _strip_origin(out.strip())
+    if ok and out:
+        return _strip_origin(out)
 
     ok, out = run_git_command(repo_path, ["rev-parse", "--abbrev-ref", "origin/HEAD"])
-    if ok and out and out.strip() and out.strip() != "origin/HEAD":
-        return _strip_origin(out.strip())
+    if ok and out and out != "origin/HEAD":
+        return _strip_origin(out)
     return None
 
 
@@ -62,7 +62,7 @@ def _first_preferred(branches):
 def _remote_preferred_branch(repo_path):
     """Première branche distante standard trouvée, ou None."""
     ok, out = run_git_command(repo_path, ["branch", "-r"])
-    if ok and out and out.strip():
+    if ok and out:
         r_branches = [
             line.strip().split("/")[-1]
             for line in out.splitlines()
@@ -75,7 +75,7 @@ def _remote_preferred_branch(repo_path):
 def _local_preferred_branch(repo_path):
     """Première branche locale standard trouvée, ou None."""
     ok, out = run_git_command(repo_path, ["branch", "--format=%(refname:short)"])
-    if ok and out and out.strip():
+    if ok and out:
         l_branches = [b.strip() for b in out.splitlines() if b.strip()]
         return _first_preferred(l_branches)
     return None
@@ -84,9 +84,7 @@ def _local_preferred_branch(repo_path):
 def _checked_out_branch(repo_path):
     """Branche courante, ou None."""
     ok, out = run_git_command(repo_path, ["branch", "--show-current"])
-    if ok and out and out.strip():
-        return out.strip()
-    return None
+    return out if ok and out else None
 
 
 def detect_repo_branch(repo_path):
@@ -109,9 +107,9 @@ def detect_repo_branch(repo_path):
 
 
 def detect_current_branch(repo_path):
-    """Retourne la branche extraite, ou "HEAD" si la tête est détachée."""
-    ok, branch = run_git_command(repo_path, ["branch", "--show-current"])
-    if ok and branch:
+    """Retourne la branche courante, ou « HEAD » si la tête est détachée."""
+    branch = _checked_out_branch(repo_path)
+    if branch:
         return branch
     ok_head, out_head = run_git_command(repo_path, ["rev-parse", "--abbrev-ref", "HEAD"])
     return out_head if (ok_head and out_head != "HEAD") else "HEAD"

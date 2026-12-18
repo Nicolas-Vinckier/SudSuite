@@ -18,13 +18,13 @@ def _walk_files(root, excluded_dirs):
 
 
 def scan_folder(root, excluded_dirs):
+    """Indexe les métadonnées des fichiers par chemin relatif au dossier."""
     files = {}
     for absolute_path in _walk_files(root, excluded_dirs):
         stat = absolute_path.stat()
         relative_path = absolute_path.relative_to(root)
         files[relative_path] = FileInfo(
             relative_path=relative_path,
-            absolute_path=absolute_path,
             size=stat.st_size,
             created_ns=stat.st_ctime_ns,
             modified_ns=stat.st_mtime_ns,
@@ -38,7 +38,8 @@ def ensure_root_available(root):
 
 
 def quick_signature(root, excluded_dirs):
-    files_count = 0
+    """Résume les métadonnées pour éviter une passe complète en mode live."""
+    file_count = 0
     total_size = 0
     newest_mtime = 0
     newest_ctime = 0
@@ -46,9 +47,9 @@ def quick_signature(root, excluded_dirs):
     ensure_root_available(root)
     for path in _walk_files(root, excluded_dirs):
         stat = path.stat()
-        files_count += 1
+        file_count += 1
         total_size += stat.st_size
         newest_mtime = max(newest_mtime, stat.st_mtime_ns)
         newest_ctime = max(newest_ctime, stat.st_ctime_ns)
 
-    return (files_count, total_size, newest_mtime, newest_ctime)
+    return file_count, total_size, newest_mtime, newest_ctime

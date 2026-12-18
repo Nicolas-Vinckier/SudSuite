@@ -8,16 +8,20 @@ import re
 import shutil
 import subprocess
 import tempfile
+from collections.abc import Iterable
 from pathlib import Path
+
+from SudCore.files import atomic_write_bytes
 
 from .models import CompressionBackendError, Toolchain
 
 
-def find_executable(candidates):
+def find_executable(candidates: Iterable[str | os.PathLike[str]]) -> str | None:
+    """Cherche chaque candidat dans le PATH, puis comme chemin de fichier."""
     for candidate in candidates:
         if not candidate:
             continue
-        resolved = shutil.which(candidate)
+        resolved = shutil.which(os.fspath(candidate))
         if resolved:
             return resolved
         path = Path(candidate).expanduser()
@@ -82,15 +86,17 @@ def thread_switch_xz(requested_threads):
     return "-T0" if requested_threads == 0 else f"-T{requested_threads}"
 
 
+def xz_environment() -> dict[str, str]:
+    """Isole XZ des options définies dans l'environnement utilisateur."""
+    env = os.environ.copy()
+    env.pop("XZ_DEFAULTS", None)
+    return env
+
+
 def safe_unlink(path):
+    """Supprime un fichier temporaire au mieux."""
     try:
         Path(path).unlink(missing_ok=True)
-    except TypeError:
-        try:
-            if Path(path).exists():
-                Path(path).unlink()
-        except OSError:
-            pass
     except OSError:
         pass
 
@@ -111,19 +117,21 @@ def decode_external_output(data):
 
 
 def build_7zip_listfile(entries):
+    """Écrit la liste UTF-8 des entrées à transmettre à 7-Zip."""
+    def write_entries(stream):
+        for entry in entries:
+            if "\n" in entry.arcname or "\r" in entry.arcname:
+                raise CompressionBackendError(
+                    "7-Zip via listfile ne peut pas traiter un nom contenant un retour ligne."
+                )
+            stream.write((entry.arcname + "\n").encode("utf-8"))
+
     fd, temp_path = tempfile.mkstemp(prefix="sudmedia_7z_", suffix=".txt")
     os.close(fd)
     try:
-        with open(temp_path, "w", encoding="utf-8", newline="\n") as handle:
-            for entry in entries:
-                if "\n" in entry.arcname or "\r" in entry.arcname:
-                    raise CompressionBackendError(
-                        "7-Zip via listfile ne peut pas traiter un nom contenant un retour ligne."
-                    )
-                handle.write(entry.arcname)
-                handle.write("\n")
+        atomic_write_bytes(temp_path, write_entries)
         return temp_path
-    except Exception:
+    except BaseException:
         safe_unlink(temp_path)
         raise
 

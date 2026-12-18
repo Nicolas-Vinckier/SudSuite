@@ -2,19 +2,19 @@ import os
 import sys
 from datetime import datetime
 
-from SudCore.console import ask_path, print_banner, run_cli
-from SudCore.console import configure_console_output
+from SudCore.console import configure_console_output, print_banner, run_cli
+from SudMedia.utils.batch import process_batch
+from SudMedia.utils.cli import paths_or_prompt
 from SudMedia.utils.filesystem import reserve_output_path
 from SudMedia.utils.image import (
     collect_image_inputs,
     configure_pillow,
     open_image,
-    print_original_dimensions,
     resize_image,
     RESIZE_METHODS,
 )
-from SudMedia.utils.metrics import print_processing_summary, ProcessingStats
-from SudMedia.utils.progress import Progress
+from SudMedia.utils.image_workflow import ask_dimensions, save_image
+from SudMedia.utils.metrics import print_processing_summary
 
 configure_console_output()
 
@@ -37,12 +37,10 @@ def process_file(
     target_h,
     method_choice,
     output_dir,
-    global_info,
     override_name=None,
     reserved_paths=None,
     progress=None,
 ):
-    idx, total = global_info
     try:
         original_size = os.path.getsize(file_path)
         base_name = os.path.splitext(os.path.basename(file_path))[0]
@@ -69,39 +67,13 @@ def process_file(
         # Preserve alpha if JPEG input but we save as PNG anyway
         if progress:
             progress.set_item(file_path, "Sauvegarde")
-        img.save(output_path, "PNG", optimize=True)
+        save_image(img, output_path, "PNG", optimize=True)
 
         new_size = os.path.getsize(output_path)
         return True, original_size, new_size
     except Exception as e:
         print(f"\n❌ Erreur sur {file_path}: {e}")
         return False, 0, 0
-
-
-def _ask_dimensions(files):
-    """Demande les dimensions cibles (quitte si invalides)."""
-    try:
-        print("\n--- 📏 DIMENSIONS CIBLES ---")
-        if files:
-            print_original_dimensions(files)
-        print("💡 Laissez une dimension vide (Entrée) pour un calcul automatique du ratio.")
-        w_input = input("Largeur (laisser vide si auto) : ").strip()
-        h_input = input("Hauteur (laisser vide si auto) : ").strip()
-
-        target_w = int(w_input) if w_input else None
-        target_h = int(h_input) if h_input else None
-
-        if target_w is None and target_h is None:
-            print("❌ Au moins une dimension (largeur ou hauteur) doit être spécifiée.")
-            sys.exit(1)
-
-        if (target_w is not None and target_w <= 0) or (target_h is not None and target_h <= 0):
-            print("❌ Les dimensions doivent être supérieures à 0.")
-            sys.exit(1)
-    except ValueError:
-        print("❌ Dimensions invalides. Veuillez entrer des nombres entiers.")
-        sys.exit(1)
-    return target_w, target_h
 
 
 def _ask_method(target_w, target_h):
@@ -140,59 +112,47 @@ def _prepare_output_dir(files, first_arg):
 
 def _resize_all(files, target_w, target_h, method_choice, output_dir):
     """Redimensionne toutes les images avec progression et statistiques."""
-    is_single_file = len(files) == 1
-    stats = ProcessingStats(len(files))
-    reserved_paths = set()
-    progress = Progress(len(files), label="Redimensionnement").start()
+    override_name = None
+    if len(files) == 1:
+        base_name = os.path.splitext(os.path.basename(files[0]))[0]
+        override_name = f"{base_name}_resized.png"
 
-    try:
-        for i, f in enumerate(files, 1):
-            override_name = None
-            if is_single_file:
-                base = os.path.splitext(os.path.basename(f))[0]
-                override_name = f"{base}_resized.png"
+    def resize(path, _index, *, reserved_paths, progress):
+        return process_file(
+            path,
+            target_w,
+            target_h,
+            method_choice,
+            output_dir,
+            override_name=override_name,
+            reserved_paths=reserved_paths,
+            progress=progress,
+        )
 
-            res, orig, new = process_file(
-                f,
-                target_w,
-                target_h,
-                method_choice,
-                output_dir,
-                (i, len(files)),
-                override_name,
-                reserved_paths,
-                progress,
-            )
-            if res:
-                stats.add_success(orig, new)
-                progress.complete_file(item=f, status="Redimensionné")
-            else:
-                stats.add_error()
-                progress.complete_file(item=f, status="Erreur")
-        progress.finish()
-    except KeyboardInterrupt:
-        progress.abort()
-        print("\n⚠️ Interruption utilisateur.")
-    return stats
+    return process_batch(
+        files,
+        resize,
+        label="Redimensionnement",
+        success_status="Redimensionné",
+        interrupt_message="\n⚠️ Interruption utilisateur.",
+    )
 
 
 def main():
     print_banner("SudResizer")
 
-    paths = []
-    if len(sys.argv) > 1:
-        paths = sys.argv[1:]
-    else:
-        path_input = ask_path("Glissez un fichier ou dossier (ou entrez le chemin)")
-        if path_input:
-            paths = [path_input]
+    paths = paths_or_prompt(sys.argv[1:], "Glissez un fichier ou dossier (ou entrez le chemin)")
 
     if not paths:
         print("❌ Aucun chemin spécifié.")
         sys.exit(0)
 
     files = collect_image_inputs(paths, VALID_EXTENSIONS)
-    target_w, target_h = _ask_dimensions(files)
+    target_w, target_h = ask_dimensions(
+        files,
+        title="\n--- 📏 DIMENSIONS CIBLES ---",
+        invalid_message="❌ Dimensions invalides. Veuillez entrer des nombres entiers.",
+    )
     method_choice = _ask_method(target_w, target_h)
     output_dir = _prepare_output_dir(files, paths[0])
 

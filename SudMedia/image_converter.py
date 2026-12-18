@@ -1,8 +1,9 @@
 import os
 import sys
 
-from SudCore.console import ask_path, print_banner, run_cli
-from SudCore.console import configure_console_output
+from SudCore.console import configure_console_output, print_banner, run_cli
+from SudMedia.utils.batch import process_batch
+from SudMedia.utils.cli import paths_or_prompt
 from SudMedia.utils.filesystem import collect_target_files, reserve_output_path
 from SudMedia.utils.image import (
     configure_pillow,
@@ -12,8 +13,8 @@ from SudMedia.utils.image import (
     open_image,
     prepare_image_for_format,
 )
-from SudMedia.utils.metrics import print_processing_summary, ProcessingStats
-from SudMedia.utils.progress import Progress
+from SudMedia.utils.image_workflow import ask_output_format, save_image
+from SudMedia.utils.metrics import print_processing_summary
 
 configure_console_output()
 
@@ -28,7 +29,6 @@ except ImportError:
 
 # --- CONFIGURATION & CONSTANTES ---
 VALID_EXTENSIONS = (".png", ".jpeg", ".jpg", ".webp", ".bmp", ".tiff", ".svg", ".gif")
-SUPPORTED_OUTPUT_FORMATS = IMAGE_OUTPUT_FORMATS.copy()
 
 
 def convert_image(
@@ -37,12 +37,10 @@ def convert_image(
     target_ext,
     output_dir,
     silent=False,
-    global_info=(0, 0),
     reserved_paths=None,
     progress=None,
 ):
     """Convertit une image unique ou l'ignore si elle existe déjà."""
-    idx, total = global_info
     try:
         original_size = os.path.getsize(input_path)
 
@@ -74,7 +72,7 @@ def convert_image(
 
         if progress:
             progress.set_item(input_path, "Sauvegarde")
-        img.save(output_path, format=target_format, **save_params)
+        save_image(img, output_path, target_format, **save_params)
 
         new_size = os.path.getsize(output_path)
         return True, original_size, new_size
@@ -108,60 +106,38 @@ def _collect_images(paths):
 def _ask_target_format():
     """Demande le format cible et retourne (format, extension)."""
     print("\n--- 🎯 SÉLECTION DU FORMAT CIBLE ---")
-    for k, v in SUPPORTED_OUTPUT_FORMATS.items():
-        print(f"{k}. {v[0]}")
-
-    choix = input("\nChoisissez le format cible (numéro) : ").strip()
-    if choix not in SUPPORTED_OUTPUT_FORMATS:
-        print("❌ Choix invalide.")
-        sys.exit(1)
-    return SUPPORTED_OUTPUT_FORMATS[choix]
+    return ask_output_format(
+        IMAGE_OUTPUT_FORMATS, "\nChoisissez le format cible (numéro) : "
+    )
 
 
 def _convert_all(files, target_format, target_ext, output_dir):
-    """Convertit toutes les images avec progression et statistiques."""
-    total_files = len(files)
-    stats = ProcessingStats(total_files)
-    reserved_paths = set()
-    progress = Progress(total_files, label="Conversion").start()
+    def convert(path, _index, *, reserved_paths, progress):
+        return convert_image(
+            path,
+            target_format,
+            target_ext,
+            output_dir,
+            silent=True,
+            reserved_paths=reserved_paths,
+            progress=progress,
+        )
 
-    try:
-        for i, f in enumerate(files, 1):
-            res = convert_image(
-                f,
-                target_format,
-                target_ext,
-                output_dir,
-                silent=True,
-                global_info=(i, total_files),
-                reserved_paths=reserved_paths,
-                progress=progress,
-            )
-            if res == "skipped":
-                stats.add_skipped()
-                progress.complete_file(item=f, status="Ignoré")
-            elif res[0] is True:
-                stats.add_success(res[1], res[2])
-                progress.complete_file(item=f, status="Converti")
-            else:
-                stats.add_error()
-                progress.complete_file(item=f, status="Erreur")
-        progress.finish()
-    except KeyboardInterrupt:
-        progress.abort()
-        print("\n\n⚠️  Interruption par l'utilisateur. Arrêt du traitement...")
-    return stats
+    return process_batch(
+        files,
+        convert,
+        label="Conversion",
+        success_status="Converti",
+        interrupt_message="\n\n⚠️  Interruption par l'utilisateur. Arrêt du traitement...",
+    )
 
 
 def main():
     print_banner("SudConverter")
 
-    paths = sys.argv[1:]
+    paths = paths_or_prompt(sys.argv[1:], "Glissez une image ou un dossier (ou entrez le chemin)")
     if not paths:
-        answer = ask_path("Glissez une image ou un dossier (ou entrez le chemin)")
-        if answer is None:
-            return
-        paths = [answer]
+        return
 
     files = _collect_images(paths)
     target_format, target_ext = _ask_target_format()

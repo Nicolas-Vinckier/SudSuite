@@ -8,21 +8,25 @@ import time
 import zipfile
 
 from .constants import BUFFER_SIZE, XZ_MAGIC
-from .toolchain import run_command, thread_switch_xz
+from .toolchain import run_command, thread_switch_xz, xz_environment
+
+
+def _check_zip_count(archive: zipfile.ZipFile, expected_count: int) -> None:
+    count = sum(1 for item in archive.infolist() if not item.is_dir())
+    if count != expected_count:
+        raise RuntimeError(f"ZIP incomplet : {count} fichier(s), {expected_count} attendu(s).")
 
 
 def quick_verify_zip(output_path, expected_count):
+    """Vérifie le nombre de fichiers dans le ZIP."""
     with zipfile.ZipFile(output_path, "r", allowZip64=True) as archive:
-        count = sum(1 for item in archive.infolist() if not item.is_dir())
-        if count != expected_count:
-            raise RuntimeError(f"ZIP incomplet : {count} fichier(s), {expected_count} attendu(s).")
+        _check_zip_count(archive, expected_count)
 
 
 def full_verify_zip(output_path, expected_count):
+    """Vérifie le nombre de fichiers et leurs sommes de contrôle."""
     with zipfile.ZipFile(output_path, "r", allowZip64=True) as archive:
-        count = sum(1 for item in archive.infolist() if not item.is_dir())
-        if count != expected_count:
-            raise RuntimeError(f"ZIP incomplet : {count} fichier(s), {expected_count} attendu(s).")
+        _check_zip_count(archive, expected_count)
         bad_file = archive.testzip()
         if bad_file:
             raise RuntimeError(f"Archive ZIP corrompue au fichier : {bad_file}")
@@ -40,9 +44,8 @@ def quick_verify_xz(output_path):
 
 def full_verify_xz(output_path, xz_path=None, requested_threads=0):
     if xz_path:
-        env = os.environ.copy()
-        env.pop("XZ_DEFAULTS", None)
-        run_command([xz_path, "-t", thread_switch_xz(requested_threads), str(output_path)], env=env)
+        command = [xz_path, "-t", thread_switch_xz(requested_threads), str(output_path)]
+        run_command(command, env=xz_environment())
         return
     with lzma.open(output_path, "rb") as handle:
         while handle.read(BUFFER_SIZE):

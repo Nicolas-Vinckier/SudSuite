@@ -16,29 +16,28 @@ def check_archive_already_extracted(
     archive_path: Path, destination_folder: Path
 ) -> tuple[bool, int, int]:
     """Vérifie si tous les fichiers de l'archive sont déjà présents avec un CRC32 identique."""
-    if not destination_folder.exists() or not destination_folder.is_dir():
+    if not destination_folder.is_dir():
         return False, 0, 0
     try:
-        format_name = detect_archive_format(archive_path)
-        if format_name == "zip":
-            with zipfile.ZipFile(archive_path, "r", allowZip64=True) as archive:
-                infolist = [info for info in archive.infolist() if not info.is_dir()]
-                if not infolist:
+        if detect_archive_format(archive_path) != "zip":
+            return False, 0, 0
+        with zipfile.ZipFile(archive_path, "r", allowZip64=True) as archive:
+            files = [info for info in archive.infolist() if not info.is_dir()]
+            if not files:
+                return False, 0, 0
+            total_size = 0
+            for info in files:
+                target = safe_member_path(destination_folder, info.filename)
+                if (
+                    not target.is_file()
+                    or target.stat().st_size != info.file_size
+                    or file_crc32(target) != info.CRC
+                ):
                     return False, 0, 0
-                total_size = 0
-                for info in infolist:
-                    target = safe_member_path(destination_folder, info.filename)
-                    if not target.is_file():
-                        return False, 0, 0
-                    if target.stat().st_size != info.file_size:
-                        return False, 0, 0
-                    if file_crc32(target) != info.CRC:
-                        return False, 0, 0
-                    total_size += info.file_size
-                return True, len(infolist), total_size
+                total_size += info.file_size
+            return True, len(files), total_size
     except Exception:
         return False, 0, 0
-    return False, 0, 0
 
 
 def _files_are_identical(first: Path, second: Path) -> bool:

@@ -71,36 +71,25 @@ def image_save_options(
     if compression_mode not in {"standard", "lossless", "lossy"}:
         raise ValueError(f"Mode de compression inconnu : {compression_mode}")
 
-    if compression_mode == "lossy":
-        normalized_quality = normalize_quality(quality, 75)
-        if normalized_format == "JPEG":
-            return {"optimize": True, "quality": normalized_quality}
-        if normalized_format == "WEBP":
-            return {"quality": normalized_quality, "method": 4}
-        if normalized_format == "PNG":
-            return {"optimize": True}
-        return {}
-
-    if compression_mode == "lossless":
-        if normalized_format == "JPEG":
-            preserved_quality = normalize_quality(original_quality, 100)
+    lossy = compression_mode == "lossy"
+    lossless = compression_mode == "lossless"
+    if lossy:
+        quality = normalize_quality(quality, 75)
+    if normalized_format == "JPEG":
+        if lossy:
+            return {"optimize": True, "quality": quality}
+        if lossless:
             return {
                 "optimize": True,
-                "quality": preserved_quality,
+                "quality": normalize_quality(original_quality, 100),
                 "subsampling": 0,
             }
-        if normalized_format == "WEBP":
-            return {"lossless": True, "quality": 100, "method": 6}
-        if normalized_format == "PNG":
-            return {"optimize": True}
-        return {}
-
-    if normalized_format == "JPEG":
-        return {
-            "quality": normalize_quality(quality, 95),
-            "subsampling": 0,
-        }
+        return {"quality": normalize_quality(quality, 95), "subsampling": 0}
     if normalized_format == "WEBP":
+        if lossy:
+            return {"quality": quality, "method": 4}
+        if lossless:
+            return {"lossless": True, "quality": 100, "method": 6}
         return {"lossless": True, "quality": 100}
     if normalized_format == "PNG":
         return {"optimize": True}

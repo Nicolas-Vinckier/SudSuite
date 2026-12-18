@@ -8,7 +8,7 @@ from pathlib import Path
 
 from SudCore.files import IGNORED_DIRECTORY_NAMES, clean_input_path, normalize_extensions
 
-from .paths import detect_archive_format
+from .paths import ARCHIVE_SUFFIXES
 from .scanner import walk_filtered
 
 
@@ -25,9 +25,7 @@ def collect_target_files(
     Les chemins retournés conservent leur forme d'origine afin que les dossiers
     de sortie calculés par les scripts restent inchangés.
     """
-    accepted = normalize_extensions(extensions)
-    if accepted is None:
-        accepted = ()
+    accepted = normalize_extensions(extensions) or ()
     collected: list[str] = []
     seen: set[str] = set()
 
@@ -74,37 +72,23 @@ def find_archive_files(
         return []
     path = Path(cleaned).expanduser().resolve()
     if path.is_file():
-        try:
-            detect_archive_format(path)
-            return [path]
-        except ValueError:
-            return []
+        return [path] if path.name.lower().endswith(ARCHIVE_SUFFIXES) else []
     if not path.is_dir():
         return []
 
-    accepted_suffixes = (".zip", ".tar.xz", ".txz")
-    archives: list[Path] = []
-    ignored = set(ignored_directories)
-
     if recursive:
-        for root, directories, filenames in os.walk(path, followlinks=False):
-            directories[:] = sorted(
-                name
-                for name in directories
-                if name not in ignored and not name.startswith((".", "__"))
-            )
-            for filename in sorted(filenames):
-                lower = filename.lower()
-                if any(lower.endswith(ext) for ext in accepted_suffixes):
-                    archives.append((Path(root) / filename).resolve())
-    else:
-        try:
-            for item in sorted(path.iterdir()):
-                if item.is_file():
-                    lower = item.name.lower()
-                    if any(lower.endswith(ext) for ext in accepted_suffixes):
-                        archives.append(item.resolve())
-        except OSError:
-            pass
+        return [
+            (Path(root) / filename).resolve()
+            for root, _, filenames in walk_filtered(path, ignored_directories)
+            for filename in filenames
+            if filename.lower().endswith(ARCHIVE_SUFFIXES)
+        ]
 
+    archives: list[Path] = []
+    try:
+        for item in sorted(path.iterdir()):
+            if item.is_file() and item.name.lower().endswith(ARCHIVE_SUFFIXES):
+                archives.append(item.resolve())
+    except OSError:
+        pass
     return archives

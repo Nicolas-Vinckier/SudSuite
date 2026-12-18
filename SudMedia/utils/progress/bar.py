@@ -97,11 +97,15 @@ class Progress:
     def set_item(self, item=None, status=None) -> None:
         """Met à jour le fichier et l'étape affichés sans avancer le compteur."""
         with self.lock:
-            if item is not None:
-                self.current_item = Path(item).name
-            if status is not None:
-                self.status = str(status)
+            self._set_item_details(item, status)
         self._render(force=True)
+
+    def _set_item_details(self, item, status) -> None:
+        """Met à jour les libellés sous le verrou de l'appelant."""
+        if item is not None:
+            self.current_item = Path(item).name
+        if status is not None:
+            self.status = str(status)
 
     def update_item(
         self,
@@ -117,10 +121,7 @@ class Progress:
             if completed_files is not None:
                 value = max(0, int(completed_files))
                 self.completed_files = min(self.total_files, value) if self.total_files else value
-            if item is not None:
-                self.current_item = Path(item).name
-            if status is not None:
-                self.status = str(status)
+            self._set_item_details(item, status)
             if step is not None and self.total_files:
                 step_ratio = min(1.0, max(0.0, float(step) / float(total_steps or 1)))
                 self.manual_ratio = min(
@@ -143,10 +144,7 @@ class Progress:
     def advance(self, count: int = 1, *, item=None, status=None, byte_count: int = 0) -> None:
         """Avance un traitement connu ou indéterminé."""
         with self.lock:
-            if item is not None:
-                self.current_item = Path(item).name
-            if status is not None:
-                self.status = str(status)
+            self._set_item_details(item, status)
             self.completed_files = (
                 min(self.total_files, self.completed_files + count)
                 if self.total_files
@@ -160,8 +158,6 @@ class Progress:
 
     def complete_file(self, missing_bytes=0, *, item=None, status=None) -> None:
         self.advance(1, item=item, status=status, byte_count=max(0, missing_bytes))
-
-    complete_item = complete_file
 
     def update_external(self, percent: int | float) -> None:
         with self.lock:

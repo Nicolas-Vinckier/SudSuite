@@ -42,10 +42,10 @@ def load_labels(config_path=None):
 
 
 def validate_roots(left_root, right_root, labels=DEFAULT_LABELS):
-    if not left_root.exists() or not left_root.is_dir():
-        raise ValueError(f"Le dossier {labels[0]} n'existe pas : {left_root}")
-    if not right_root.exists() or not right_root.is_dir():
-        raise ValueError(f"Le dossier {labels[1]} n'existe pas : {right_root}")
+    """Vérifie que les dossiers existent, sont distincts et ne sont pas imbriqués."""
+    for root, label in zip((left_root, right_root), labels):
+        if not root.is_dir():
+            raise ValueError(f"Le dossier {label} n'existe pas : {root}")
     if left_root == right_root:
         raise ValueError("Les deux dossiers doivent être différents.")
     if left_root in right_root.parents or right_root in left_root.parents:

@@ -17,7 +17,9 @@ from urllib.parse import quote, unquote, urlsplit, urlunsplit
 import xml.etree.ElementTree as ET
 
 from SudCore.files import unique_path
+
 from ..filesystem import collect_target_files
+from ..metrics.size import analyze_size_change
 
 try:
     from PIL import Image
@@ -28,7 +30,6 @@ DOCX_EXTENSIONS = (".docx",)
 RELATIONSHIPS_NS = "http://schemas.openxmlformats.org/package/2006/relationships"
 CONTENT_TYPES_NS = "http://schemas.openxmlformats.org/package/2006/content-types"
 JPEG_CONTENT_TYPE = "image/jpeg"
-PNG_CONTENT_TYPE = "image/png"
 
 
 class DocxOptimizationError(RuntimeError):
@@ -217,14 +218,12 @@ def _encode_jpeg(image, quality: int) -> bytes:
     return buffer.getvalue()
 
 
-def _gain_percent(original_size: int, new_size: int) -> float:
-    if original_size <= 0:
-        return 0.0
-    return ((original_size - new_size) / original_size) * 100.0
+def _meets_minimum_gain(original: bytes, candidate: bytes, minimum: float) -> bool:
+    analysis = analyze_size_change(len(original), len(candidate))
+    return analysis.saved_bytes > 0 and analysis.reduction_percent >= minimum
 
 
 def _candidate_png(
-    name: str,
     data: bytes,
     *,
     mode: str,
@@ -253,7 +252,7 @@ def _candidate_png(
         jpeg_data = _encode_jpeg(image, jpeg_quality)
         if (
             len(jpeg_data) < len(best_data)
-            and _gain_percent(len(data), len(jpeg_data)) >= min_savings_percent
+            and _meets_minimum_gain(data, jpeg_data, min_savings_percent)
         ):
             best_data = jpeg_data
             best_action = "png_to_jpeg"
@@ -276,10 +275,7 @@ def _candidate_jpeg(
         image = source.copy()
         image.info.update(source.info)
     candidate = _encode_jpeg(image, jpeg_quality)
-    if (
-        len(candidate) < len(data)
-        and _gain_percent(len(data), len(candidate)) >= min_savings_percent
-    ):
+    if _meets_minimum_gain(data, candidate, min_savings_percent):
         return candidate
     return None
 
@@ -511,9 +507,9 @@ def _analyze_media(
             continue
         data = archive.read(name)
         try:
+            output_name = name
             if suffix == ".png":
                 candidate = _candidate_png(
-                    name,
                     data,
                     mode=mode,
                     jpeg_quality=jpeg_quality,
@@ -525,37 +521,30 @@ def _analyze_media(
                 if action == "png_to_jpeg":
                     output_name = _choose_media_name(name, used_names)
                     rename_map[name] = output_name
-                else:
-                    output_name = name
-                replacements[name] = (output_name, optimized)
-                changes.append(
-                    DocxMediaChange(
-                        source_name=name,
-                        output_name=output_name,
-                        action=action,
-                        original_size=len(data),
-                        optimized_size=len(optimized),
-                        transparent=transparent,
-                        photographic=photographic,
-                    )
-                )
             elif mode == "aggressive":
-                candidate = _candidate_jpeg(
+                optimized = _candidate_jpeg(
                     data,
                     jpeg_quality=jpeg_quality,
                     min_savings_percent=min_savings_percent,
                 )
-                if candidate is not None:
-                    replacements[name] = (name, candidate)
-                    changes.append(
-                        DocxMediaChange(
-                            source_name=name,
-                            output_name=name,
-                            action="jpeg_recompressed",
-                            original_size=len(data),
-                            optimized_size=len(candidate),
-                        )
-                    )
+                if optimized is None:
+                    continue
+                action, transparent, photographic = "jpeg_recompressed", False, None
+            else:
+                continue
+
+            replacements[name] = (output_name, optimized)
+            changes.append(
+                DocxMediaChange(
+                    source_name=name,
+                    output_name=output_name,
+                    action=action,
+                    original_size=len(data),
+                    optimized_size=len(optimized),
+                    transparent=transparent,
+                    photographic=photographic,
+                )
+            )
         except Exception as error:
             raise DocxOptimizationError(
                 f"Impossible d'analyser le média {name} : {error}"
@@ -604,20 +593,14 @@ def _write_optimized_package(
             allowZip64=True,
         ) as output_archive:
             for info in infos:
-                name = info.filename
-                if name in replacements:
-                    output_name, data = replacements[name]
-                    target_info = _clone_zip_info(info, output_name)
-                    _write_entry(output_archive, target_info, data)
-                    continue
-                data = xml_replacements.get(name)
-                if data is None:
-                    data = archive.read(name)
-                _write_entry(
-                    output_archive,
-                    _clone_zip_info(info, name),
-                    data,
-                )
+                output_name = info.filename
+                if output_name in replacements:
+                    output_name, data = replacements[output_name]
+                else:
+                    data = xml_replacements.get(output_name)
+                    if data is None:
+                        data = archive.read(output_name)
+                _write_entry(output_archive, _clone_zip_info(info, output_name), data)
         verify_docx_package(temporary_path)
         os.replace(temporary_path, output_path)
     finally:

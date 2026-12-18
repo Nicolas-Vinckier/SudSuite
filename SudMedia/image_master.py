@@ -1,8 +1,9 @@
 import os
 import sys
 
-from SudCore.console import ask_path, print_banner, run_cli
-from SudCore.console import configure_console_output
+from SudCore.console import configure_console_output, print_banner, run_cli
+from SudMedia.utils.batch import process_batch
+from SudMedia.utils.cli import paths_or_prompt
 from SudMedia.utils.filesystem import reserve_output_path
 from SudMedia.utils.image import (
     collect_image_inputs,
@@ -13,17 +14,15 @@ from SudMedia.utils.image import (
     is_svg,
     open_image,
     prepare_image_for_quality,
-    print_original_dimensions,
     resize_image,
     RESIZE_METHODS,
 )
+from SudMedia.utils.image_workflow import ask_dimensions, ask_output_format, save_image
 from SudMedia.utils.metrics import (
     analyze_quality,
     print_processing_summary,
     print_quality_analysis,
-    ProcessingStats,
 )
-from SudMedia.utils.progress import Progress
 
 configure_console_output()
 
@@ -47,55 +46,30 @@ SUPPORTED_OUTPUT_FORMATS = {
 
 def _ask_resize_config(files):
     """Demande la configuration du redimensionnement."""
-    resize_config = {}
-    print("\n--- 📏 CONFIGURATION REDIMENSIONNEMENT ---")
-    if files:
-        print_original_dimensions(files)
-    print("💡 Laissez une dimension vide (Entrée) pour un calcul automatique du ratio.")
-    try:
-        w_input = input("Largeur cible (laisser vide si auto) : ").strip()
-        h_input = input("Hauteur cible (laisser vide si auto) : ").strip()
-
-        target_w = int(w_input) if w_input else None
-        target_h = int(h_input) if h_input else None
-
-        if target_w is None and target_h is None:
-            print("❌ Au moins une dimension (largeur ou hauteur) doit être spécifiée.")
-            sys.exit(1)
-
-        if (target_w is not None and target_w <= 0) or (target_h is not None and target_h <= 0):
-            print("❌ Les dimensions doivent être supérieures à 0.")
-            sys.exit(1)
-
-        resize_config["w"] = target_w
-        resize_config["h"] = target_h
-
-        if target_w is not None and target_h is not None:
-            print("Méthodes :")
-            for k, v in RESIZE_METHODS.items():
-                print(f"  {k}. {v}")
-            resize_config["method"] = input("Méthode (par défaut 1) : ").strip() or "1"
-        else:
-            resize_config["method"] = "auto"
-    except ValueError:
-        print("❌ Dimensions invalides. Veuillez saisir un nombre entier.")
-        sys.exit(1)
-    return resize_config
+    width, height = ask_dimensions(
+        files,
+        title="\n--- 📏 CONFIGURATION REDIMENSIONNEMENT ---",
+        qualifier=" cible",
+        invalid_message="❌ Dimensions invalides. Veuillez saisir un nombre entier.",
+    )
+    method = "auto"
+    if width is not None and height is not None:
+        print("Méthodes :")
+        for key, label in RESIZE_METHODS.items():
+            print(f"  {key}. {label}")
+        method = input("Méthode (par défaut 1) : ").strip() or "1"
+    return {"w": width, "h": height, "method": method}
 
 
 def _ask_convert_config():
-    """Demande le format de conversion."""
-    convert_config = {}
     print("\n--- 🔄 CONFIGURATION CONVERSION ---")
-    for k, v in SUPPORTED_OUTPUT_FORMATS.items():
-        print(f"  {k}. {v[0]}")
-    choix = input("Format cible (numéro) : ").strip()
-    if choix in SUPPORTED_OUTPUT_FORMATS:
-        convert_config["format"], convert_config["ext"] = SUPPORTED_OUTPUT_FORMATS[choix]
-    else:
-        print("❌ Format invalide.")
-        sys.exit(1)
-    return convert_config
+    image_format, extension = ask_output_format(
+        SUPPORTED_OUTPUT_FORMATS,
+        "Format cible (numéro) : ",
+        indent="  ",
+        invalid_message="❌ Format invalide.",
+    )
+    return {"format": image_format, "ext": extension}
 
 
 def _ask_compress_config():
@@ -144,7 +118,7 @@ def _process_image(f_path, index, workflow, output_dir, reserved_paths, progress
     convert_config = workflow["convert"]
     compress_config = workflow["compress"]
 
-    progress.update_item(index - 1, item=f_path, step=0, status="Ouverture")
+    progress.update_item(index, item=f_path, step=0, status="Ouverture")
     with open_image(
         f_path, resize_config.get("w"), resize_config.get("h")
     ) as source_image:
@@ -153,7 +127,7 @@ def _process_image(f_path, index, workflow, output_dir, reserved_paths, progress
         img = source_image.copy()
 
     if do_resize:
-        progress.update_item(index - 1, item=f_path, step=30, status="Redimensionnement")
+        progress.update_item(index, item=f_path, step=30, status="Redimensionnement")
         img = resize_image(
             img,
             resize_config["w"],
@@ -161,7 +135,7 @@ def _process_image(f_path, index, workflow, output_dir, reserved_paths, progress
             resize_config["method"],
         )
 
-    progress.update_item(index - 1, item=f_path, step=70, status="Optimisation")
+    progress.update_item(index, item=f_path, step=70, status="Optimisation")
 
     save_fmt = source_format
     ext = os.path.splitext(f_path)[1]
@@ -208,47 +182,34 @@ def _process_image(f_path, index, workflow, output_dir, reserved_paths, progress
     if os.path.abspath(out_path) == os.path.abspath(f_path):
         out_path = os.path.join(output_dir, f"{base_name}_final{ext}")
 
-    img.save(out_path, format=save_fmt, **save_params)
+    save_image(img, out_path, save_fmt, **save_params)
     return out_path
 
 
 def _process_all(files, workflow, output_dir):
     """Traite toutes les images avec barre de progression et statistiques."""
-    stats = ProcessingStats(len(files))
-    reserved_paths = set()
-    progress = Progress(len(files), label="Image Master").start()
+    def process(path, index, *, reserved_paths, progress):
+        original_size = os.path.getsize(path)
+        output_path = _process_image(path, index, workflow, output_dir, reserved_paths, progress)
+        return True, original_size, os.path.getsize(output_path)
 
-    try:
-        for i, f_path in enumerate(files, 1):
-            try:
-                orig_size = os.path.getsize(f_path)
-                out_path = _process_image(
-                    f_path, i, workflow, output_dir, reserved_paths, progress
-                )
-                stats.add_success(orig_size, os.path.getsize(out_path))
-                progress.complete_file(item=f_path, status="Terminé")
-            except Exception as e:
-                stats.add_error()
-                progress.complete_file(item=f_path, status="Erreur")
-                print(f"\n❌ Erreur sur {os.path.basename(f_path)}: {e}")
+    def report_error(path, error):
+        print(f"\n❌ Erreur sur {os.path.basename(path)}: {error}")
 
-        progress.finish()
-    except KeyboardInterrupt:
-        progress.abort()
-        print("\n\n⚠️ Interruption utilisateur.")
-    return stats
+    return process_batch(
+        files,
+        process,
+        label="Image Master",
+        success_status="Terminé",
+        interrupt_message="\n\n⚠️ Interruption utilisateur.",
+        report_error=report_error,
+    )
 
 
 def main():
     print_banner("SudMaster")
 
-    paths = []
-    if len(sys.argv) > 1:
-        paths = sys.argv[1:]
-    else:
-        path_input = ask_path("Glissez un fichier ou dossier (ou entrez le chemin)")
-        if path_input:
-            paths = [path_input]
+    paths = paths_or_prompt(sys.argv[1:], "Glissez un fichier ou dossier (ou entrez le chemin)")
 
     if not paths:
         print("❌ Aucun chemin spécifié.")

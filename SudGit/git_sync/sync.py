@@ -14,62 +14,56 @@ from .git import (
 )
 
 
-def _is_up_to_date(chemin, branche_cible):
+def _is_up_to_date(repo_path, target_branch):
     """True si la branche cible locale est identique à origin/<branche>."""
-    ok_local, rev_local = run_git_command(chemin, ["rev-parse", branche_cible])
+    ok_local, rev_local = run_git_command(repo_path, ["rev-parse", target_branch])
     ok_remote, rev_remote = run_git_command(
-        chemin, ["rev-parse", f"origin/{branche_cible}"]
+        repo_path, ["rev-parse", f"origin/{target_branch}"]
     )
     return ok_local and ok_remote and rev_local == rev_remote
 
 
-def _checkout_target(chemin, branche_courante, branche_cible, stash_tag, logs):
-    """Bascule sur la branche cible. Retourne (succès, checkout_effectué)."""
-    if branche_courante == branche_cible:
-        return True, False
-
+def _checkout_target(repo_path, target_branch, logs):
+    """Bascule sur la branche cible et signale tout échec du checkout."""
     logs.append(
-        f"  {E['SHUFFLE']} Passage sur la branche \033[96m{branche_cible}\033[0m..."
+        f"  {E['SHUFFLE']} Passage sur la branche \033[96m{target_branch}\033[0m..."
     )
-    co_ok, co_out = run_git_command(chemin, ["checkout", branche_cible])
+    co_ok, co_out = run_git_command(repo_path, ["checkout", target_branch])
     if not co_ok:
         logs.append(
-            f"  {E['ERROR']} \033[91mErreur lors du checkout vers {branche_cible} : {co_out}\033[0m"
+            f"  {E['ERROR']} \033[91mErreur lors du checkout vers {target_branch} : {co_out}\033[0m"
         )
-        if stash_tag:
-            pop_custom_stash(chemin, stash_tag)
-        return False, False
-    return True, True
+    return co_ok
 
 
-def _pull_target(chemin, branche_cible, logs):
-    logs.append(f"  {E['SYNC']} Synchronisation (git pull origin {branche_cible})...")
-    pull_ok, pull_out = run_git_command(chemin, ["pull", "origin", branche_cible])
+def _pull_target(repo_path, target_branch, logs):
+    logs.append(f"  {E['SYNC']} Synchronisation (git pull origin {target_branch})...")
+    pull_ok, pull_out = run_git_command(repo_path, ["pull", "origin", target_branch])
     if pull_ok:
         logs.append(
-            f"  {E['SUCCESS']} \033[92mBranche \033[96m{branche_cible}\033[92m mise à jour avec succès.\033[0m"
+            f"  {E['SUCCESS']} \033[92mBranche \033[96m{target_branch}\033[92m mise à jour avec succès.\033[0m"
         )
     else:
         logs.append(
-            f"  {E['ERROR']} \033[91mErreur lors du pull de {branche_cible} : {pull_out}\033[0m"
+            f"  {E['ERROR']} \033[91mErreur lors du pull de {target_branch} : {pull_out}\033[0m"
         )
     return pull_ok
 
 
-def _checkout_back(chemin, branche_courante, logs):
+def _checkout_back(repo_path, current_branch, logs):
     logs.append(
-        f"  {E['SHUFFLE']} Retour sur la branche initiale (\033[96m{branche_courante}\033[0m)..."
+        f"  {E['SHUFFLE']} Retour sur la branche initiale (\033[96m{current_branch}\033[0m)..."
     )
-    co_back_ok, co_back_out = run_git_command(chemin, ["checkout", branche_courante])
+    co_back_ok, co_back_out = run_git_command(repo_path, ["checkout", current_branch])
     if not co_back_ok:
         logs.append(
-            f"  {E['WARN']}  \033[93mAvertissement lors du retour sur {branche_courante} : {co_back_out}\033[0m"
+            f"  {E['WARN']}  \033[93mAvertissement lors du retour sur {current_branch} : {co_back_out}\033[0m"
         )
 
 
-def _restore_stash(chemin, stash_tag, logs):
+def _restore_stash(repo_path, stash_tag, logs):
     logs.append(f"  {E['OUTBOX']} \033[93mRestauration du stash {stash_tag}...\033[0m")
-    pop_ok, pop_msg = pop_custom_stash(chemin, stash_tag)
+    pop_ok, pop_msg = pop_custom_stash(repo_path, stash_tag)
     if pop_ok:
         logs.append(
             f"  {E['SUCCESS']} \033[92mModifications locales restaurées avec succès.\033[0m"
@@ -80,9 +74,9 @@ def _restore_stash(chemin, stash_tag, logs):
         )
 
 
-def _update_target_branch(chemin, branche_courante, branche_cible, logs):
+def _update_target_branch(repo_path, current_branch, target_branch, logs):
     """Stash, checkout, pull, retour et restauration. Retourne le succès du pull."""
-    stash_ok, stash_tag = push_custom_stash(chemin)
+    stash_ok, stash_tag = push_custom_stash(repo_path)
     if not stash_ok:
         logs.append(
             f"  {E['ERROR']} \033[91mErreur lors du stash des modifications locales.\033[0m"
@@ -94,22 +88,22 @@ def _update_target_branch(chemin, branche_courante, branche_cible, logs):
             f"  {E['BOX']} \033[93mModifications locales sauvegardées (Stash ID: {stash_tag})...\033[0m"
         )
 
-    co_ok, checkout_effectue = _checkout_target(
-        chemin, branche_courante, branche_cible, stash_tag, logs
-    )
-    if not co_ok:
+    switch_branch = current_branch != target_branch
+    if switch_branch and not _checkout_target(repo_path, target_branch, logs):
+        if stash_tag:
+            pop_custom_stash(repo_path, stash_tag)
         return False
 
-    resultat_ok = _pull_target(chemin, branche_cible, logs)
+    pull_ok = _pull_target(repo_path, target_branch, logs)
 
-    if checkout_effectue:
-        _checkout_back(chemin, branche_courante, logs)
+    if switch_branch:
+        _checkout_back(repo_path, current_branch, logs)
     if stash_tag:
-        _restore_stash(chemin, stash_tag, logs)
-    return resultat_ok
+        _restore_stash(repo_path, stash_tag, logs)
+    return pull_ok
 
 
-def sync_repo(d):
+def sync_repo(repo):
     """
     Synchronise un dépôt git avec sa branche cible (par défaut ou configurée) :
     1. Détecte la branche courante et la branche cible.
@@ -120,58 +114,58 @@ def sync_repo(d):
     Retourne (succès, logs).
     """
     logs = []
-    chemin = d["chemin"]
-    logs.append(f"\n{E['FOLDER']} \033[1mTraitement de : {chemin}\033[0m")
+    repo_path = repo["chemin"]
+    logs.append(f"\n{E['FOLDER']} \033[1mTraitement de : {repo_path}\033[0m")
 
-    if not is_git_repo(chemin):
+    if not is_git_repo(repo_path):
         logs.append(
             f"  {E['ERROR']} \033[91mErreur : Dossier non-Git ou inexistant.\033[0m"
         )
         return False, logs
 
-    branche_courante = detect_current_branch(chemin)
-    branche_cible = d.get("branche") or detect_repo_branch(chemin)
+    current_branch = detect_current_branch(repo_path)
+    target_branch = repo.get("branche") or detect_repo_branch(repo_path)
     logs.append(
-        f"  {E['TARGET']} Branche de travail : \033[96m{branche_courante}\033[0m | Branche cible : \033[96m{branche_cible}\033[0m"
+        f"  {E['TARGET']} Branche de travail : \033[96m{current_branch}\033[0m | Branche cible : \033[96m{target_branch}\033[0m"
     )
 
     logs.append(
         f"  {E['HOURGLASS']} Récupération de l'état distant (git fetch --prune)..."
     )
-    f_succes, f_out = run_git_command(chemin, ["fetch", "--prune"])
-    if not f_succes:
-        logs.append(f"  {E['ERROR']} \033[91mErreur de fetch : {f_out}\033[0m")
+    fetch_ok, fetch_output = run_git_command(repo_path, ["fetch", "--prune"])
+    if not fetch_ok:
+        logs.append(f"  {E['ERROR']} \033[91mErreur de fetch : {fetch_output}\033[0m")
         return False, logs
 
-    if _is_up_to_date(chemin, branche_cible):
+    if _is_up_to_date(repo_path, target_branch):
         logs.append(
-            f"  {E['SUCCESS']} \033[92mBranche \033[96m{branche_cible}\033[92m déjà à jour.\033[0m"
+            f"  {E['SUCCESS']} \033[92mBranche \033[96m{target_branch}\033[92m déjà à jour.\033[0m"
         )
         return True, logs
 
     logs.append(
-        f"  {E['INBOX']} \033[93mMises à jour distantes détectées sur \033[96m{branche_cible}\033[0m..."
+        f"  {E['INBOX']} \033[93mMises à jour distantes détectées sur \033[96m{target_branch}\033[0m..."
     )
-    return _update_target_branch(chemin, branche_courante, branche_cible, logs), logs
+    return _update_target_branch(repo_path, current_branch, target_branch, logs), logs
 
 
-def sync_all(depots, workers, on_result):
+def sync_all(repos, workers, on_result):
     """
     Synchronise les dépôts en parallèle ; appelle on_result(ok, logs) à chaque fin.
     Retourne (succès, échecs, durée en secondes).
     """
-    succes = 0
-    echecs = 0
-    debut = time.time()
+    succeeded = 0
+    failed = 0
+    started = time.time()
 
     with ThreadPoolExecutor(max_workers=workers) as executor:
-        futures = {executor.submit(sync_repo, d): d for d in depots}
+        futures = [executor.submit(sync_repo, repo) for repo in repos]
         for future in as_completed(futures):
             ok, logs = future.result()
             on_result(ok, logs)
             if ok:
-                succes += 1
+                succeeded += 1
             else:
-                echecs += 1
+                failed += 1
 
-    return succes, echecs, time.time() - debut
+    return succeeded, failed, time.time() - started

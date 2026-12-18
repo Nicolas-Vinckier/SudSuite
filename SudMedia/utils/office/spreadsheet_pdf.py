@@ -12,7 +12,9 @@ from pathlib import Path
 from typing import Iterable
 
 from SudCore.files import unique_path
+
 from ..filesystem import collect_target_files
+from ..folder_archive.toolchain import find_executable
 
 SPREADSHEET_EXTENSIONS = (".xls", ".xlsx", ".xlsm", ".ods")
 PDF_EXPORT_FILTER = "calc_pdf_Export"
@@ -31,7 +33,7 @@ class SpreadsheetPdfResult:
 
 
 def find_soffice(custom_path: str | os.PathLike[str] | None = None) -> str | None:
-    """Localise l'executable LibreOffice utilisable pour la conversion."""
+    """Localise l'exécutable LibreOffice utilisable pour la conversion."""
     candidates: list[str | os.PathLike[str]] = []
     if custom_path:
         candidates.append(custom_path)
@@ -43,14 +45,7 @@ def find_soffice(custom_path: str | os.PathLike[str] | None = None) -> str | Non
             if base:
                 candidates.append(Path(base) / "LibreOffice" / "program" / "soffice.exe")
 
-    for candidate in candidates:
-        resolved = shutil.which(os.fspath(candidate))
-        if resolved:
-            return resolved
-        path = Path(candidate).expanduser()
-        if path.is_file():
-            return str(path.resolve())
-    return None
+    return find_executable(candidates)
 
 
 def find_excel() -> str | None:
@@ -73,13 +68,9 @@ def collect_spreadsheets(paths: Iterable[str | os.PathLike[str]]) -> list[Path]:
 
 
 def _pdf_export_filter() -> str:
-    """Construit le filtre Calc qui ajuste chaque feuille a une page PDF."""
+    """Construit le filtre Calc qui ajuste chaque feuille à une page PDF."""
     options = {"SinglePageSheets": {"type": "boolean", "value": "true"}}
     return f"pdf:{PDF_EXPORT_FILTER}:{json.dumps(options, separators=(',', ':'))}"
-
-
-def _office_profile_url(profile_dir: Path) -> str:
-    return profile_dir.resolve().as_uri()
 
 
 def _powershell_literal(value: Path) -> str:
@@ -119,6 +110,42 @@ finally {{
 """
 
 
+def _run_pdf_export(
+    command: list[str],
+    source: Path,
+    generated: Path,
+    *,
+    application: str,
+    timeout: int,
+) -> None:
+    """Lance l'export et vérifie que le moteur a produit le PDF attendu."""
+    try:
+        completed = subprocess.run(
+            command,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as error:
+        raise OfficeConversionError(
+            f"Conversion {application} expirée après {timeout} secondes : {source.name}"
+        ) from error
+    except OSError as error:
+        raise OfficeConversionError(f"Impossible de lancer {application} : {error}") from error
+
+    if completed.returncode != 0 or not generated.is_file():
+        detail = (completed.stderr or completed.stdout or "").strip()
+        message = f"Echec de conversion {application} de {source.name}"
+        if completed.returncode != 0:
+            message += f" (code {completed.returncode})"
+        if detail:
+            message += f" : {detail[-1000:]}"
+        raise OfficeConversionError(message)
+
+
 def _convert_with_excel(
     source: Path,
     output: Path,
@@ -129,31 +156,11 @@ def _convert_with_excel(
     if executable is None:
         raise OfficeConversionError("Microsoft Excel n'est pas disponible pour l'export PDF.")
 
-    try:
-        completed = subprocess.run(
-            [executable, "-NoProfile", "-NonInteractive", "-Command", _excel_export_command(source, output)],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=timeout,
-            check=False,
-        )
-    except subprocess.TimeoutExpired as error:
-        raise OfficeConversionError(
-            f"Conversion Excel expirée après {timeout} secondes : {source.name}"
-        ) from error
-    except OSError as error:
-        raise OfficeConversionError(f"Impossible de lancer Excel : {error}") from error
-
-    if completed.returncode != 0 or not output.is_file():
-        detail = (completed.stderr or completed.stdout or "").strip()
-        message = f"Echec de conversion Excel de {source.name}"
-        if completed.returncode != 0:
-            message += f" (code {completed.returncode})"
-        if detail:
-            message += f" : {detail[-1000:]}"
-        raise OfficeConversionError(message)
+    command = [
+        executable, "-NoProfile", "-NonInteractive", "-Command",
+        _excel_export_command(source, output),
+    ]
+    _run_pdf_export(command, source, output, application="Excel", timeout=timeout)
     return SpreadsheetPdfResult(source=source, output=output)
 
 
@@ -182,42 +189,15 @@ def _convert_with_libreoffice(
             "--nologo",
             "--nodefault",
             "--norestore",
-            f"-env:UserInstallation={_office_profile_url(profile_dir)}",
+            f"-env:UserInstallation={profile_dir.resolve().as_uri()}",
             "--convert-to",
             _pdf_export_filter(),
             "--outdir",
             str(export_dir),
             str(source),
         ]
-        try:
-            completed = subprocess.run(
-                command,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=timeout,
-                check=False,
-            )
-        except subprocess.TimeoutExpired as error:
-            raise OfficeConversionError(
-                f"Conversion LibreOffice expirée après {timeout} secondes : {source.name}"
-            ) from error
-        except OSError as error:
-            raise OfficeConversionError(
-                f"Impossible de lancer LibreOffice : {error}"
-            ) from error
-
         generated = export_dir / f"{source.stem}.pdf"
-        if completed.returncode != 0 or not generated.is_file():
-            detail = (completed.stderr or completed.stdout or "").strip()
-            message = f"Echec de conversion LibreOffice de {source.name}"
-            if completed.returncode != 0:
-                message += f" (code {completed.returncode})"
-            if detail:
-                message += f" : {detail[-1000:]}"
-            raise OfficeConversionError(message)
-
+        _run_pdf_export(command, source, generated, application="LibreOffice", timeout=timeout)
         shutil.move(str(generated), str(output))
     return SpreadsheetPdfResult(source=source, output=output)
 

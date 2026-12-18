@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from SudCore.console import configure_console_output, print_banner, run_cli
 from SudCore.files import clean_input_path
 from SudCore.format import format_size
+from SudMedia.utils.cli import ask_yes_no
 from SudMedia.utils.progress import Progress
 
 configure_console_output()
@@ -209,24 +210,6 @@ def ask_optional_int(prompt, min_value=0):
 
         except ValueError:
             print("[Erreur] Veuillez entrer un nombre entier valide.")
-
-
-def ask_yes_no(prompt, default=True):
-    suffix = "(O/n)" if default else "(o/N)"
-
-    while True:
-        value = input(f"{prompt} {suffix} : ").strip().lower()
-
-        if value == "":
-            return default
-
-        if value in ["o", "oui", "y", "yes"]:
-            return True
-
-        if value in ["n", "non", "no"]:
-            return False
-
-        print("[Erreur] Répondez par oui ou non.")
 
 
 def safe_relative_path(path, root_path):
@@ -510,6 +493,7 @@ def resolve_exclusions(args):
             "Ignorer les dossiers/fichiers techniques "
             f"({', '.join(list(EXCLUDE_PATTERNS)[:4])}...)",
             default=False,
+            invalid_message="[Erreur] Répondez par oui ou non.",
         )
 
     return EXCLUDE_PATTERNS if use_exclusions else set()

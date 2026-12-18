@@ -33,12 +33,20 @@ def is_temporary(filename: str) -> bool:
     return filename.startswith(".") and filename.endswith(".tmp")
 
 
-def _walk_files(root: str) -> Iterator[tuple[str, str]]:
-    """Parcourt ``root`` en ignorant IGNORED_DIRS ; produit (dossier, fichier)."""
-    for current, dirs, files in os.walk(root):
-        dirs[:] = [d for d in dirs if d not in IGNORED_DIRS]
-        for file in files:
-            yield current, file
+def _walk_files(root: str, *, encrypted: bool) -> Iterator[tuple[str, str]]:
+    """Produit les chemins relatifs et complets des fichiers à traiter."""
+    for current, directories, filenames in os.walk(root):
+        directories[:] = [name for name in directories if name not in IGNORED_DIRS]
+        for filename in filenames:
+            if is_temporary(filename):
+                continue
+            if encrypted:
+                if not filename.endswith(EXTENSION):
+                    continue
+            elif filename == STATE_FILE:
+                continue
+            full_path = os.path.join(current, filename)
+            yield os.path.relpath(full_path, root), full_path
 
 
 # --- Chiffrement / déchiffrement de dossiers complets ---
@@ -46,21 +54,13 @@ def _walk_files(root: str) -> Iterator[tuple[str, str]]:
 
 def iter_encrypt_jobs(local_dir: str, cloud_dir: str) -> Iterator[tuple[str, str, str]]:
     """Produit (chemin relatif affiché, source claire, destination chiffrée)."""
-    for root, file in _walk_files(local_dir):
-        if file == STATE_FILE or is_temporary(file):
-            continue
-        src_path = os.path.join(root, file)
-        rel_path = os.path.relpath(src_path, local_dir)
+    for rel_path, src_path in _walk_files(local_dir, encrypted=False):
         yield rel_path, src_path, os.path.join(cloud_dir, rel_path + EXTENSION)
 
 
 def iter_decrypt_jobs(cloud_dir: str, local_dir: str) -> Iterator[tuple[str, str, str]]:
     """Produit (chemin relatif chiffré affiché, source chiffrée, destination claire)."""
-    for root, file in _walk_files(cloud_dir):
-        if not file.endswith(EXTENSION) or is_temporary(file):
-            continue
-        src_path = os.path.join(root, file)
-        rel_path_with_ext = os.path.relpath(src_path, cloud_dir)
+    for rel_path_with_ext, src_path in _walk_files(cloud_dir, encrypted=True):
         dst_path = os.path.join(local_dir, rel_path_with_ext[: -len(EXTENSION)])
         yield rel_path_with_ext, src_path, dst_path
 
@@ -110,30 +110,22 @@ def save_state(local_dir: str, state: dict) -> None:
 
 def scan_local_files(local_dir: str) -> dict[str, float]:
     """Fichiers clairs : chemin relatif (``/``) -> date de modification."""
-    files: dict[str, float] = {}
     if not os.path.exists(local_dir):
-        return files
-    for root, file in _walk_files(local_dir):
-        if file == STATE_FILE or is_temporary(file):
-            continue
-        full_path = os.path.join(root, file)
-        rel_path = os.path.relpath(full_path, local_dir).replace("\\", "/")
-        files[rel_path] = os.path.getmtime(full_path)
-    return files
+        return {}
+    return {
+        rel_path.replace("\\", "/"): os.path.getmtime(full_path)
+        for rel_path, full_path in _walk_files(local_dir, encrypted=False)
+    }
 
 
 def scan_cloud_files(cloud_dir: str) -> dict[str, float]:
     """Fichiers chiffrés : chemin relatif clair (``/``) -> date de modification."""
-    files: dict[str, float] = {}
     if not os.path.exists(cloud_dir):
-        return files
-    for root, file in _walk_files(cloud_dir):
-        if not file.endswith(EXTENSION) or is_temporary(file):
-            continue
-        full_path = os.path.join(root, file)
-        rel_path = os.path.relpath(full_path, cloud_dir)[: -len(EXTENSION)].replace("\\", "/")
-        files[rel_path] = os.path.getmtime(full_path)
-    return files
+        return {}
+    return {
+        rel_path[: -len(EXTENSION)].replace("\\", "/"): os.path.getmtime(full_path)
+        for rel_path, full_path in _walk_files(cloud_dir, encrypted=True)
+    }
 
 
 def _record(state, rel_path, local_target, cloud_target) -> None:
@@ -143,26 +135,26 @@ def _record(state, rel_path, local_target, cloud_target) -> None:
     }
 
 
-def _sync_local_only(fernet, rel_path, local_target, cloud_target, state, report) -> bool:
-    if rel_path in state and state.get(rel_path, {}).get("cloud_mtime") is not None:
-        report(DELETE_LOCAL, rel_path)
-        os.remove(local_target)
+def _sync_one_side(fernet, rel_path, local_target, cloud_target, state, report, *, is_local) -> bool:
+    """Propage la suppression d'une copie connue ou transfère le nouveau fichier."""
+    if is_local:
+        source, destination = local_target, cloud_target
+        missing_key = "cloud_mtime"
+        delete_event, add_event = DELETE_LOCAL, ADD_ENCRYPTED
+        transfer = encrypt_file
+    else:
+        source, destination = cloud_target, local_target
+        missing_key = "local_mtime"
+        delete_event, add_event = DELETE_CLOUD, ADD_DECRYPTED
+        transfer = decrypt_file
+
+    if state.get(rel_path, {}).get(missing_key) is not None:
+        report(delete_event, rel_path)
+        os.remove(source)
         state.pop(rel_path, None)
         return True
-    report(ADD_ENCRYPTED, rel_path)
-    encrypt_file(fernet, local_target, cloud_target)
-    _record(state, rel_path, local_target, cloud_target)
-    return True
-
-
-def _sync_cloud_only(fernet, rel_path, local_target, cloud_target, state, report) -> bool:
-    if rel_path in state and state.get(rel_path, {}).get("local_mtime") is not None:
-        report(DELETE_CLOUD, rel_path)
-        os.remove(cloud_target)
-        state.pop(rel_path, None)
-        return True
-    report(ADD_DECRYPTED, rel_path)
-    decrypt_file(fernet, cloud_target, local_target)
+    report(add_event, rel_path)
+    transfer(fernet, source, destination)
     _record(state, rel_path, local_target, cloud_target)
     return True
 
@@ -187,14 +179,15 @@ def _sync_both(fernet, rel_path, local_mtime, cloud_mtime, local_target, cloud_t
 
 
 def _sync_path(fernet, rel_path, local_mtime, cloud_mtime, local_dir, cloud_dir, state, report) -> bool:
-    local_target = os.path.join(local_dir, os.path.normpath(rel_path))
-    cloud_target = os.path.join(cloud_dir, os.path.normpath(rel_path) + EXTENSION)
-    if local_mtime and not cloud_mtime:
-        return _sync_local_only(fernet, rel_path, local_target, cloud_target, state, report)
-    if cloud_mtime and not local_mtime:
-        return _sync_cloud_only(fernet, rel_path, local_target, cloud_target, state, report)
+    native_path = os.path.normpath(rel_path)
+    local_target = os.path.join(local_dir, native_path)
+    cloud_target = os.path.join(cloud_dir, native_path + EXTENSION)
     if local_mtime and cloud_mtime:
         return _sync_both(fernet, rel_path, local_mtime, cloud_mtime, local_target, cloud_target, state, report)
+    if local_mtime or cloud_mtime:
+        return _sync_one_side(
+            fernet, rel_path, local_target, cloud_target, state, report, is_local=bool(local_mtime)
+        )
     return False
 
 
@@ -204,8 +197,8 @@ def sync_step(fernet, local_dir: str, cloud_dir: str, state: dict, report: Repor
     local_files = scan_local_files(local_dir)
     cloud_files = scan_cloud_files(cloud_dir)
 
-    all_known_paths = set(state.keys())
     current_paths = set(local_files) | set(cloud_files)
+    removed_paths = state.keys() - current_paths
 
     for rel_path in current_paths:
         try:
@@ -223,10 +216,7 @@ def sync_step(fernet, local_dir: str, cloud_dir: str, state: dict, report: Repor
         except (OSError, VaultError) as e:
             report(SYNC_ERROR, rel_path, e)
 
-    # Nettoyage des fichiers supprimés des deux côtés a priori
-    for rel_path in all_known_paths:
-        if rel_path not in current_paths:
-            state.pop(rel_path, None)
-            changed = True
+    for rel_path in removed_paths:
+        state.pop(rel_path, None)
 
-    return changed
+    return changed or bool(removed_paths)

@@ -7,8 +7,8 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from SudCore.console import ask_path, print_banner, run_cli
-from SudCore.console import configure_console_output
+from SudCore.console import configure_console_output, print_banner, run_cli
+from SudMedia.utils.cli import paths_or_prompt, print_summary
 from SudMedia.utils.ocr import TesseractBackend, find_tesseract, process_documents
 
 
@@ -26,8 +26,8 @@ def main(argv=None) -> int:
     configure_console_output()
     print_banner("SudOCR")
     args = build_parser().parse_args(argv)
-    paths = args.paths or [ask_path("📂 Image, PDF ou dossier")]
-    if paths == [None]:
+    paths = paths_or_prompt(args.paths, "📂 Image, PDF ou dossier")
+    if not paths:
         return 0
     output = Path(args.output) if args.output else Path.cwd() / (
         f"SudOCR_{datetime.now():%Y%m%d_%H%M%S}"
@@ -47,15 +47,15 @@ def main(argv=None) -> int:
         language=args.language,
         dpi=max(72, min(600, args.dpi)),
     )
-    print("\n" + "=" * 52)
-    print(f"✅ Documents traités : {len(result.documents)}")
-    print(f"📄 Fichiers texte créés : {len(result.outputs)}")
-    print(f"📂 Sortie : {output.resolve()}")
+    summary = [
+        f"✅ Documents traités : {len(result.documents)}",
+        f"📄 Fichiers texte créés : {len(result.outputs)}",
+        f"📂 Sortie : {output.resolve()}",
+    ]
     if result.errors:
-        print(f"⚠️  Erreurs : {len(result.errors)}")
-        for error in result.errors:
-            print(f"    • {error}")
-    print("=" * 52)
+        summary.append(f"⚠️  Erreurs : {len(result.errors)}")
+        summary.extend(f"    • {error}" for error in result.errors)
+    print_summary(summary)
     return 0 if result.documents else 1
 
 

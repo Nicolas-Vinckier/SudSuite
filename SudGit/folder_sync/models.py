@@ -26,14 +26,9 @@ DEFAULT_EXCLUDED_DIRS = {
 @dataclass(frozen=True)
 class FileInfo:
     relative_path: Path
-    absolute_path: Path
     size: int
     created_ns: int
     modified_ns: int
-
-    @property
-    def sync_key(self):
-        return (self.created_ns, self.modified_ns, self.size)
 
 
 @dataclass

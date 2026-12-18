@@ -4,7 +4,7 @@ import sys
 import shutil
 
 from SudCore.console import configure_console_output, run_cli
-from SudCore.files import clean_input_path
+from SudCore.files import atomic_write_bytes, clean_input_path
 from SudMedia.utils.image import MEDIA_EXTENSIONS
 from SudMedia.utils.progress import Progress
 
@@ -70,10 +70,8 @@ def get_unique_filename(directory, base_name, extension):
 def _ask_source_folder():
     """Demande un dossier valide à l'utilisateur."""
     while True:
-        folder_path = (
-            clean_input_path(
-                input("\n📂 Chemin du dossier à traiter (ou glissez-déposez) : ")
-            )
+        folder_path = clean_input_path(
+            input("\n📂 Chemin du dossier à traiter (ou glissez-déposez) : ")
         )
         if os.path.isdir(folder_path):
             return folder_path
@@ -130,7 +128,9 @@ def _copy_renamed(files, folder_path, dest_folder, rename_format):
             new_path = os.path.join(dest_folder, f"{final_name}{extension}")
 
             try:
-                shutil.copy2(old_path, new_path)
+                with open(old_path, "rb") as source:
+                    atomic_write_bytes(new_path, lambda target: shutil.copyfileobj(source, target))
+                shutil.copystat(old_path, new_path)
                 renamed_count += 1
                 status = "Copié"
             except OSError:

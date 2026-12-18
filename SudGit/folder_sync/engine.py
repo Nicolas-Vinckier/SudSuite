@@ -47,10 +47,8 @@ class _RunContext:
 
 
 def choose_source(left_info, right_info, prefer):
-    if left_info.sync_key == right_info.sync_key:
-        return None
-
-    # shutil.copy2 preserve la date de modification, mais Windows ne permet pas
+    """Choisit la source selon les métadonnées et le sens de copie demandé."""
+    # shutil.copy2 préserve la date de modification, mais Windows ne permet pas
     # de restaurer simplement la date de création. Sans cette tolérance, un
     # fichier fraîchement copié pourrait être recopié en boucle au passage suivant.
     if (
@@ -62,14 +60,9 @@ def choose_source(left_info, right_info, prefer):
     if prefer in {"left", "right"}:
         return prefer
 
-    left_score = (left_info.modified_ns, left_info.created_ns, left_info.size)
-    right_score = (right_info.modified_ns, right_info.created_ns, right_info.size)
-
-    if left_score > right_score:
-        return "left"
-    if right_score > left_score:
-        return "right"
-    return "conflict"
+    left_order = (left_info.modified_ns, left_info.created_ns, left_info.size)
+    right_order = (right_info.modified_ns, right_info.created_ns, right_info.size)
+    return "left" if left_order > right_order else "right"
 
 
 def copy_file(source, destination, dry_run=False):
@@ -115,24 +108,18 @@ def _sync_both_sides(ctx, stats, left_info, right_info):
     source_side = choose_source(left_info, right_info, ctx.source or ctx.prefer)
     if source_side is None:
         stats.unchanged += 1
-    elif source_side in _OTHER_SIDE:
-        _transfer(ctx, stats, source_side, left_info.relative_path, "SYNC")
     else:
-        ctx.log(
-            f"{E['WARN']}  Conflit ignoré (dates identiques, contenu metadata différent) : "
-            f"{left_info.relative_path}"
-        )
-        stats.conflicts += 1
+        _transfer(ctx, stats, source_side, left_info.relative_path, "SYNC")
 
 
 def _sync_path(ctx, stats, relative_path, left_info, right_info):
     try:
-        if left_info and not right_info:
-            _sync_single_side(ctx, stats, "left", left_info)
-        elif right_info and not left_info:
-            _sync_single_side(ctx, stats, "right", right_info)
-        elif left_info and right_info:
+        if left_info and right_info:
             _sync_both_sides(ctx, stats, left_info, right_info)
+        elif left_info:
+            _sync_single_side(ctx, stats, "left", left_info)
+        elif right_info:
+            _sync_single_side(ctx, stats, "right", right_info)
     except OSError as exc:
         ctx.log(f"{E['ERROR']} Erreur sur {relative_path} : {exc}")
         stats.errors += 1

@@ -3,6 +3,8 @@ import shutil
 import uuid
 from datetime import datetime, timedelta, timezone
 
+from SudCore.files import atomic_write_bytes
+
 from SudGit.folder_sync import state
 from SudGit.folder_sync.models import DEFAULT_LABELS
 
@@ -29,16 +31,23 @@ def write_deletion_manifest(left_root, right_root, planned, dry_run, labels=DEFA
     trash_dir = state.STATE_DIR / "trash" / pair_id / run_id
     if dry_run:
         return manifest_path, trash_dir
-    manifest_dir.mkdir(parents=True, exist_ok=True)
     timestamp = datetime.now().strftime("%Y-%m-%d-%H-%M-%S")
-    with manifest_path.open("x", encoding="utf-8") as handle:
-        handle.write(f"# Suppressions prévues : {timestamp}\n")
-        handle.write(f"# {labels[0]} : {left_root}\n# {labels[1]} : {right_root}\n")
-        handle.write(f"# Tampon : {trash_dir}\n")
+    if manifest_path.exists():
+        raise FileExistsError(manifest_path)
+
+    def write_manifest(stream):
+        lines = (
+            f"# Suppressions prévues : {timestamp}",
+            f"# {labels[0]} : {left_root}",
+            f"# {labels[1]} : {right_root}",
+            f"# Tampon : {trash_dir}",
+        )
+        for line in lines:
+            stream.write((line + os.linesep).encode("utf-8"))
         for side, info in planned:
-            handle.write(f"{side} | {info.relative_path} | {timestamp}\n")
-        handle.flush()
-        os.fsync(handle.fileno())
+            stream.write(f"{side} | {info.relative_path} | {timestamp}{os.linesep}".encode("utf-8"))
+
+    atomic_write_bytes(manifest_path, write_manifest)
     return manifest_path, trash_dir
 
 

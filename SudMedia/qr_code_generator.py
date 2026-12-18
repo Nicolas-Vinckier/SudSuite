@@ -8,8 +8,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from SudCore.console import configure_console_output, print_banner, run_cli
+from SudMedia.utils.cli import ask_yes_no
 from SudMedia.utils.filesystem import unique_available_path
 from SudMedia.utils.image import configure_pillow
+from SudMedia.utils.image_workflow import save_image
 
 
 ERROR_CORRECTION_LEVELS = {
@@ -71,45 +73,20 @@ def _logo_ratio(value: str) -> float:
 
 
 def _yes_no(prompt: str, default: bool = False) -> bool:
-    suffix = "O/n" if default else "o/N"
-    while True:
-        answer = input(f"{prompt} ({suffix}) : ").strip().lower()
-        if not answer:
-            return default
-        if answer in {"o", "oui", "y", "yes", "1"}:
-            return True
-        if answer in {"n", "non", "no", "0", "2"}:
-            return False
-        print("Repondez par o/oui ou n/non.")
+    return ask_yes_no(
+        prompt, default, invalid_message="Repondez par o/oui ou n/non.", numeric=True
+    )
 
 
-def _choice(prompt: str, choices: tuple[str, ...], default: str) -> str:
-    normalized_choices = {choice.lower(): choice for choice in choices}
-    default_index = choices.index(default) + 1
-    for index, choice in enumerate(choices, 1):
-        print(f"{index}. {choice}")
-    while True:
-        answer = input(f"{prompt} [{default_index}] : ").strip().lower()
-        if not answer:
-            return default
-        if answer.isdigit():
-            index = int(answer)
-            if 1 <= index <= len(choices):
-                return choices[index - 1]
-        if answer in normalized_choices:
-            return normalized_choices[answer]
-        print(f"Choix invalide. Tapez un nombre entre 1 et {len(choices)}.")
-
-
-def _described_choice(
-    prompt: str,
-    choices: tuple[tuple[str, str], ...],
-    default: str,
+def _ask_choice(
+    prompt: str, choices: dict[str, str | None], default: str
 ) -> str:
-    values = tuple(value for value, _description in choices)
+    values = tuple(choices)
     default_index = values.index(default) + 1
-    for index, (value, description) in enumerate(choices, 1):
-        print(f"{index}. {value} - {description}")
+    normalized_choices = {value.lower(): value for value in values}
+    for index, (value, description) in enumerate(choices.items(), 1):
+        label = f"{value} - {description}" if description is not None else value
+        print(f"{index}. {label}")
     while True:
         answer = input(f"{prompt} [{default_index}] : ").strip().lower()
         if not answer:
@@ -118,9 +95,8 @@ def _described_choice(
             index = int(answer)
             if 1 <= index <= len(values):
                 return values[index - 1]
-        for value in values:
-            if answer == value.lower():
-                return value
+        if answer in normalized_choices:
+            return normalized_choices[answer]
         print(f"Choix invalide. Tapez un nombre entre 1 et {len(values)}.")
 
 
@@ -284,7 +260,9 @@ def default_output_path(output_format: str, name: str = "qr_code") -> Path:
 def _ask_render_options(options: dict[str, object]) -> None:
     """Demande format, couleurs, taille, marge et correction d'erreur."""
     print("\n--- Rendu ---")
-    output_format = _choice("Format", ("png", "webp", "jpeg"), str(options["output_format"]))
+    output_format = _ask_choice(
+        "Format", dict.fromkeys(("png", "webp", "jpeg")), str(options["output_format"])
+    )
     options["output_format"] = output_format
     fill_color = str(options["fill_color"])
     back_color = str(options["back_color"])
@@ -306,9 +284,9 @@ def _ask_render_options(options: dict[str, object]) -> None:
     )
 
     print("\n--- Fiabilite ---")
-    options["error_correction"] = _described_choice(
+    options["error_correction"] = _ask_choice(
         "Correction d'erreur",
-        tuple(ERROR_CORRECTION_LEVELS.items()),
+        ERROR_CORRECTION_LEVELS,
         str(options["error_correction"]),
     )
 
@@ -350,13 +328,13 @@ def interactive_config() -> QRCodeConfig:
         raise ValueError("Aucun contenu a encoder.")
 
     print("\n--- Niveau de personnalisation ---")
-    preset = _described_choice(
+    preset = _ask_choice(
         "Niveau",
-        (
-            ("simple", "QR classique, juste le contenu et la sortie"),
-            ("standard", "couleurs, taille, format et correction d'erreur"),
-            ("advanced", "version QR, logo, transparence, modules arrondis"),
-        ),
+        {
+            "simple": "QR classique, juste le contenu et la sortie",
+            "standard": "couleurs, taille, format et correction d'erreur",
+            "advanced": "version QR, logo, transparence, modules arrondis",
+        },
         "standard",
     )
     options: dict[str, object] = {
@@ -559,7 +537,7 @@ def generate_qr_code(config: QRCodeConfig) -> Path:
     image_format = IMAGE_FORMATS[config.output_format]
     if image_format == "JPEG":
         image = image.convert("RGB")
-    image.save(output, format=image_format)
+    save_image(image, output, image_format)
     return output
 
 

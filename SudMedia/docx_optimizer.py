@@ -6,9 +6,10 @@ import argparse
 import sys
 from pathlib import Path
 
-from SudCore.console import ask_path, print_banner, run_cli
-from SudCore.console import configure_console_output
+from SudCore.console import configure_console_output, print_banner, run_cli
 from SudCore.format import format_size
+from SudMedia.utils.cli import paths_or_prompt, print_summary
+from SudMedia.utils.metrics import ProcessingStats
 from SudMedia.utils.office import (
     DocxOptimizationError,
     collect_docx,
@@ -102,8 +103,8 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
 
     interactive = not args.paths
-    raw_paths = args.paths or [ask_path("📄 DOCX ou dossier à optimiser")]
-    if raw_paths == [None]:
+    raw_paths = paths_or_prompt(args.paths, "📄 DOCX ou dossier à optimiser")
+    if not raw_paths:
         return 0
     sources = collect_docx(raw_paths)
     if not sources:
@@ -117,10 +118,7 @@ def main(argv: list[str] | None = None) -> int:
     print("\n🔒 L'original ne sera jamais modifié.")
     print(f"⚙️  Mode : {mode} | qualité JPEG : {quality} | gain min. : {min_gain:g} %")
 
-    successes = 0
-    errors = 0
-    total_before = 0
-    total_after = 0
+    stats = ProcessingStats(len(sources))
     multiple = len(sources) > 1
 
     for source in sources:
@@ -135,30 +133,31 @@ def main(argv: list[str] | None = None) -> int:
                 min_savings_percent=min_gain,
             )
         except DocxOptimizationError as error:
-            errors += 1
+            stats.add_error()
             print(f"❌ {error}")
             continue
 
-        successes += 1
-        total_before += result.original_size
-        total_after += result.optimized_size
+        stats.add_success(result.original_size, result.optimized_size)
         _print_change_summary(result)
         print(f"   📂 Sortie              : {result.output}")
         print("   🔎 Intégrité DOCX      : vérifiée")
 
-    print(f"\n{'=' * 60}")
-    print("📊 BILAN SUD DOCX OPTIMIZER")
-    print(f"   Documents réussis     : {successes}")
-    print(f"   Erreurs               : {errors}")
-    if successes:
-        print(f"   Taille totale avant   : {format_size(total_before)}")
-        print(f"   Taille totale après   : {format_size(total_after)}")
-        if total_before > total_after:
-            saved = total_before - total_after
-            percent = (saved / total_before) * 100 if total_before else 0.0
-            print(f"   ✅ Gain total          : {format_size(saved)} ({percent:.2f} %)")
-    print("=" * 60)
-    return 0 if successes and not errors else 1
+    summary = [
+        "📊 BILAN SUD DOCX OPTIMIZER",
+        f"   Documents réussis     : {stats.success_count}",
+        f"   Erreurs               : {stats.error_count}",
+    ]
+    if stats.success_count:
+        summary.extend((
+            f"   Taille totale avant   : {format_size(stats.original_size)}",
+            f"   Taille totale après   : {format_size(stats.final_size)}",
+        ))
+        if stats.original_size > stats.final_size:
+            saved = stats.original_size - stats.final_size
+            percent = (saved / stats.original_size) * 100
+            summary.append(f"   ✅ Gain total          : {format_size(saved)} ({percent:.2f} %)")
+    print_summary(summary, width=60)
+    return 0 if stats.success_count and not stats.error_count else 1
 
 
 if __name__ == "__main__":

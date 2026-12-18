@@ -1,6 +1,7 @@
 import shutil
 import time
 from dataclasses import dataclass, field
+from functools import partial
 
 from SudCore.console import safe_print
 from SudCore.format import format_elapsed
@@ -82,22 +83,21 @@ def _signature(left_root, right_root, excluded_dirs):
     )
 
 
-def _live_pass(state, compact, sync_args):
+def _live_pass(state, compact, read_signature, synchronize):
     """Un passage : synchronise uniquement si la signature des dossiers a changé."""
-    left_root, right_root, excluded_dirs = sync_args[:3]
     if not compact:
         safe_print(f"\n--- {E['SYNC']} Passage n°{state.iteration} ---")
-    current_signature = _signature(left_root, right_root, excluded_dirs)
+    current_signature = read_signature()
     if state.previous_signature == current_signature:
         state.last_stats = SyncStats()
         state.last_status = "Aucun changement metadata détecté"
         if not compact:
             safe_print(f"{E['SUCCESS']} Aucun changement metadata détecté, synchro ignorée.")
         return
-    state.last_stats = run_once(*sync_args[:6], verbose=not compact, **sync_args[6])
+    state.last_stats = synchronize()
     add_stats(state.total_stats, state.last_stats)
     state.last_status = _status_for(state.last_stats)
-    state.previous_signature = _signature(left_root, right_root, excluded_dirs)
+    state.previous_signature = read_signature()
 
 
 def _wait(state, compact, renderer, interval, labels):
@@ -142,15 +142,25 @@ def run_live(
 
     state = _LiveState()
     renderer = CompactRenderer() if compact else None
-    sync_args = (
-        left_root, right_root, excluded_dirs, prefer, dry_run, propagate_deletes,
-        {"trash_retention_days": trash_retention_days, "direction": direction, "labels": labels},
+    read_signature = partial(_signature, left_root, right_root, excluded_dirs)
+    synchronize = partial(
+        run_once,
+        left_root,
+        right_root,
+        excluded_dirs,
+        prefer,
+        dry_run,
+        propagate_deletes,
+        verbose=not compact,
+        trash_retention_days=trash_retention_days,
+        direction=direction,
+        labels=labels,
     )
 
     try:
         while True:
             started = time.time()
-            _live_pass(state, compact, sync_args)
+            _live_pass(state, compact, read_signature, synchronize)
             state.last_duration = time.time() - started
             state.iteration += 1
             _wait(state, compact, renderer, interval, labels)
