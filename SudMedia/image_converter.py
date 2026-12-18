@@ -19,7 +19,7 @@ from SudMedia.utils.metrics import print_processing_summary
 configure_console_output()
 
 try:
-    from PIL import Image
+    from PIL import Image, ImageOps
     configure_pillow(Image)
 except ImportError:
     print("❌ La bibliothèque 'Pillow' n'est pas installée.")
@@ -61,7 +61,7 @@ def convert_image(
         if progress:
             progress.set_item(input_path, "Ouverture")
         with open_image(input_path) as source_image:
-            img = source_image.copy()
+            img = ImageOps.exif_transpose(source_image)
 
         if progress:
             progress.set_item(input_path, "Conversion")

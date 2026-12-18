@@ -97,7 +97,7 @@ def _live_pass(state, compact, read_signature, synchronize):
     state.last_stats = synchronize()
     add_stats(state.total_stats, state.last_stats)
     state.last_status = _status_for(state.last_stats)
-    state.previous_signature = read_signature()
+    state.previous_signature = None if state.last_stats.errors else read_signature()
 
 
 def _wait(state, compact, renderer, interval, labels):

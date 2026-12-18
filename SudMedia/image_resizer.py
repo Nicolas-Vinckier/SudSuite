@@ -3,6 +3,7 @@ import sys
 from datetime import datetime
 
 from SudCore.console import configure_console_output, print_banner, run_cli
+from SudCore.files import unique_path
 from SudMedia.utils.batch import process_batch
 from SudMedia.utils.cli import paths_or_prompt
 from SudMedia.utils.filesystem import reserve_output_path
@@ -10,6 +11,7 @@ from SudMedia.utils.image import (
     collect_image_inputs,
     configure_pillow,
     open_image,
+    prepare_image_for_format,
     resize_image,
     RESIZE_METHODS,
 )
@@ -19,7 +21,7 @@ from SudMedia.utils.metrics import print_processing_summary
 configure_console_output()
 
 try:
-    from PIL import Image
+    from PIL import Image, ImageOps
     configure_pillow(Image)
 except ImportError:
     print("❌ La bibliothèque 'Pillow' n'est pas installée.")
@@ -46,7 +48,7 @@ def process_file(
         base_name = os.path.splitext(os.path.basename(file_path))[0]
 
         with open_image(file_path, target_w, target_h) as source_image:
-            img = source_image.copy()
+            img = ImageOps.exif_transpose(source_image)
 
         if progress:
             progress.set_item(file_path, "Redimensionnement")
@@ -64,10 +66,9 @@ def process_file(
             reserved_paths,
         )
 
-        # Preserve alpha if JPEG input but we save as PNG anyway
         if progress:
             progress.set_item(file_path, "Sauvegarde")
-        save_image(img, output_path, "PNG", optimize=True)
+        save_image(prepare_image_for_format(img, "PNG"), unique_path(output_path), "PNG", optimize=True)
 
         new_size = os.path.getsize(output_path)
         return True, original_size, new_size
@@ -91,7 +92,7 @@ def _ask_method(target_w, target_h):
 
 
 def _prepare_output_dir(files, first_arg):
-    """Détermine et crée le dossier de sortie."""
+    """Détermine et affiche le dossier de sortie."""
     if len(files) == 1:
         output_dir = os.path.dirname(os.path.abspath(files[0]))
         output_msg = f"L'image sera sauvegardée dans : {output_dir}"
@@ -104,8 +105,6 @@ def _prepare_output_dir(files, first_arg):
         )
         output_msg = f"Dossier de sortie : {output_dir}"
 
-    if not os.path.exists(output_dir):
-        os.makedirs(output_dir)
     print(f"\n📂 {output_msg}")
     return output_dir
 
@@ -161,6 +160,7 @@ def main():
         print("🚫 Opération annulée.")
         sys.exit(0)
 
+    os.makedirs(output_dir, exist_ok=True)
     print("\n--- 🚀 TRAITEMENT ---")
     stats = _resize_all(files, target_w, target_h, method_choice, output_dir)
 

@@ -1,5 +1,6 @@
 import os
 import shutil
+import stat
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -76,7 +77,16 @@ def cleanup_empty_parents(path, root):
 
 def archive_file(info, root, side, trash_dir):
     source = root / info.relative_path
-    if not source.is_file() or source.stat().st_size != info.size:
+    try:
+        metadata = source.stat()
+    except OSError as exc:
+        raise OSError(f"Fichier modifié ou inaccessible depuis le scan : {source}") from exc
+    if (
+        not stat.S_ISREG(metadata.st_mode)
+        or metadata.st_size != info.size
+        or metadata.st_ctime_ns != info.created_ns
+        or metadata.st_mtime_ns != info.modified_ns
+    ):
         raise OSError(f"Fichier modifié ou inaccessible depuis le scan : {source}")
     destination = trash_dir / side / info.relative_path
     destination.parent.mkdir(parents=True, exist_ok=True)

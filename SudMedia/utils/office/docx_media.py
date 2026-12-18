@@ -16,7 +16,7 @@ from typing import Iterable
 from urllib.parse import quote, unquote, urlsplit, urlunsplit
 import xml.etree.ElementTree as ET
 
-from SudCore.files import unique_path
+from SudCore.files import atomic_write_bytes, unique_path
 
 from ..filesystem import collect_target_files
 from ..metrics.size import analyze_size_change
@@ -652,7 +652,11 @@ def optimize_docx(
             xml_replacements = _build_xml_replacements(archive, names, rename_map)
 
             if not replacements:
-                shutil.copy2(source_path, output_path)
+                verify_docx_package(source_path)
+                with source_path.open("rb") as source_stream:
+                    atomic_write_bytes(
+                        output_path, lambda output_stream: shutil.copyfileobj(source_stream, output_stream)
+                    )
             else:
                 _write_optimized_package(
                     archive, infos, replacements, xml_replacements, output_path
@@ -660,7 +664,6 @@ def optimize_docx(
     except zipfile.BadZipFile as error:
         raise DocxOptimizationError(f"Archive DOCX invalide : {source_path}") from error
 
-    verify_docx_package(output_path)
     return DocxOptimizationResult(
         source=source_path,
         output=output_path,

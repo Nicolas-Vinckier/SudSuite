@@ -122,7 +122,11 @@ def decrypt_file(fernet: Fernet, source: str | os.PathLike[str], destination: st
                     plain = fernet.decrypt(_read_exact(reader, length))
                 except InvalidToken as error:
                     raise VaultError("Clé incorrecte ou fichier altéré.") from error
-                index, final = _BLOCK_HEADER.unpack(plain[: _BLOCK_HEADER.size])
+                if len(plain) < _BLOCK_HEADER.size:
+                    raise VaultError("En-tête de bloc invalide.")
+                index, final = _BLOCK_HEADER.unpack_from(plain)
+                if final not in (0, 1):
+                    raise VaultError("En-tête de bloc invalide.")
                 if index != expected:
                     raise VaultError("Blocs chiffrés manquants ou réordonnés.")
                 output.write(plain[_BLOCK_HEADER.size :])

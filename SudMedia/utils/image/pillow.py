@@ -23,7 +23,9 @@ def prepare_image_for_format(image, target_format: str):
     from PIL import Image
 
     normalized_format = target_format.upper()
-    if normalized_format in {"JPG", "JPEG"} and image.mode in {"RGBA", "LA", "P"}:
+    if normalized_format in {"JPG", "JPEG"} and (
+        image.mode in {"RGBA", "LA", "P"} or "transparency" in image.info
+    ):
         rgba_image = image.convert("RGBA")
         background = Image.new("RGB", rgba_image.size, "white")
         background.paste(rgba_image, mask=rgba_image.getchannel("A"))
@@ -35,6 +37,9 @@ def prepare_image_for_format(image, target_format: str):
     if normalized_format == "WEBP" and image.mode not in {"RGB", "RGBA"}:
         target_mode = "RGBA" if "A" in image.getbands() else "RGB"
         return image.convert(target_mode)
+
+    if normalized_format == "PNG" and image.mode == "CMYK":
+        return image.convert("RGB")
 
     return image
 

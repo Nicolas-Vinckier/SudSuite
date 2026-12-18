@@ -375,6 +375,8 @@ def main():
                 f"\n\n{E['WARN']}  \033[93mInterruption détectée (Ctrl+C). Fermeture de SudGit Sync.\033[0m\n"
             )
             sys.exit(0)
+        except EOFError:
+            raise
         except Exception as e:
             safe_print(
                 f"\n{E['ERROR']} \033[91mUne erreur inattendue s'est produite : {e}\033[0m\n"

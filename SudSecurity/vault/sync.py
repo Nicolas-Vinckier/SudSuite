@@ -163,10 +163,10 @@ def _sync_both(fernet, rel_path, local_mtime, cloud_mtime, local_target, cloud_t
     known = state.get(rel_path, {})
     known_local_mtime = known.get("local_mtime")
     known_cloud_mtime = known.get("cloud_mtime")
-    if known_local_mtime and local_mtime > known_local_mtime:
+    if known_local_mtime is not None and local_mtime > known_local_mtime:
         report(UPDATE_ENCRYPTED, rel_path)
         encrypt_file(fernet, local_target, cloud_target)
-    elif known_cloud_mtime and cloud_mtime > known_cloud_mtime:
+    elif known_cloud_mtime is not None and cloud_mtime > known_cloud_mtime:
         report(UPDATE_DECRYPTED, rel_path)
         decrypt_file(fernet, cloud_target, local_target)
     elif rel_path not in state:
@@ -182,13 +182,11 @@ def _sync_path(fernet, rel_path, local_mtime, cloud_mtime, local_dir, cloud_dir,
     native_path = os.path.normpath(rel_path)
     local_target = os.path.join(local_dir, native_path)
     cloud_target = os.path.join(cloud_dir, native_path + EXTENSION)
-    if local_mtime and cloud_mtime:
+    if local_mtime is not None and cloud_mtime is not None:
         return _sync_both(fernet, rel_path, local_mtime, cloud_mtime, local_target, cloud_target, state, report)
-    if local_mtime or cloud_mtime:
-        return _sync_one_side(
-            fernet, rel_path, local_target, cloud_target, state, report, is_local=bool(local_mtime)
-        )
-    return False
+    return _sync_one_side(
+        fernet, rel_path, local_target, cloud_target, state, report, is_local=local_mtime is not None
+    )
 
 
 def sync_step(fernet, local_dir: str, cloud_dir: str, state: dict, report: Report) -> bool:

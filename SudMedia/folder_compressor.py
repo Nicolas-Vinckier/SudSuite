@@ -8,6 +8,7 @@ import datetime
 import os
 import shutil
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -23,7 +24,6 @@ from SudMedia.utils.folder_archive import (
     smart_merge_extracted,
     verify_archive,
 )
-from SudMedia.utils.folder_archive.toolchain import safe_unlink
 from SudCore.console import configure_console_output, run_cli
 from SudCore.files import clean_input_path, resolve_input_paths
 from SudMedia.utils.filesystem import (
@@ -168,7 +168,7 @@ def decompress_single_archive(
                 extracted_sz, final_folder,
             )
         return used_backend, new_cnt + renamed_cnt, extracted_sz, final_folder
-    except Exception:
+    except BaseException:
         shutil.rmtree(staging_folder, ignore_errors=True)
         raise
 
@@ -583,23 +583,26 @@ def _run_compression(
     print(f"[Verification] {verify_mode}")
     global_start = time.perf_counter()
     try:
-        compression_start = time.perf_counter()
-        used_backend = execute_compression(
-            mode,
-            backends,
-            entries,
-            total_size,
-            target_folder,
-            output_path,
-            tools,
-            requested_threads,
-            quiet=quiet,
-        )
-        compression_elapsed = time.perf_counter() - compression_start
-        if not os.path.isfile(output_path):
-            raise RuntimeError("Le moteur n'a produit aucun fichier d'archive.")
-        verify_archive(output_path, mode, verify_mode, len(entries), tools, requested_threads)
-        final_size = os.path.getsize(output_path)
+        with tempfile.TemporaryDirectory(prefix="SudMedia_archive_", dir=Path(output_path).parent) as work_dir:
+            staged_archive = Path(work_dir) / Path(output_path).name
+            compression_start = time.perf_counter()
+            used_backend = execute_compression(
+                mode,
+                backends,
+                entries,
+                total_size,
+                target_folder,
+                staged_archive,
+                tools,
+                requested_threads,
+                quiet=quiet,
+            )
+            compression_elapsed = time.perf_counter() - compression_start
+            if not staged_archive.is_file():
+                raise RuntimeError("Le moteur n'a produit aucun fichier d'archive.")
+            verify_archive(staged_archive, mode, verify_mode, len(entries), tools, requested_threads)
+            final_size = staged_archive.stat().st_size
+            os.replace(staged_archive, output_path)
         size_analysis = analyze_size_change(total_size, final_size)
         throughput = total_size / compression_elapsed if compression_elapsed > 0 else 0
         print("\n" + "=" * 60)
@@ -618,11 +621,9 @@ def _run_compression(
         print("=" * 60)
         return 0
     except KeyboardInterrupt:
-        safe_unlink(output_path)
         print("\n[Interruption] Operation annulee. Archive partielle supprimee.")
         return 130
     except Exception as exc:
-        safe_unlink(output_path)
         print(f"\n[Erreur Fatale] {exc}")
         return 1
 

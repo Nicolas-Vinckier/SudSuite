@@ -156,11 +156,14 @@ def _convert_with_excel(
     if executable is None:
         raise OfficeConversionError("Microsoft Excel n'est pas disponible pour l'export PDF.")
 
-    command = [
-        executable, "-NoProfile", "-NonInteractive", "-Command",
-        _excel_export_command(source, output),
-    ]
-    _run_pdf_export(command, source, output, application="Excel", timeout=timeout)
+    with tempfile.TemporaryDirectory(prefix="sudmedia_excel_", dir=output.parent) as temp_dir:
+        generated = Path(temp_dir) / output.name
+        command = [
+            executable, "-NoProfile", "-NonInteractive", "-Command",
+            _excel_export_command(source, generated),
+        ]
+        _run_pdf_export(command, source, generated, application="Excel", timeout=timeout)
+        shutil.move(str(generated), str(output))
     return SpreadsheetPdfResult(source=source, output=output)
 
 

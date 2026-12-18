@@ -15,7 +15,10 @@ def print_image_size(label: str, path: str, *, suffix: str = "") -> None:
     """Affiche les dimensions d'une image, en ignorant les erreurs de lecture."""
     try:
         with open_image(path) as image:
-            print(f"{label}{image.width} × {image.height} px{suffix}")
+            width, height = image.size
+            if image.getexif().get(274) in {5, 6, 7, 8}:
+                width, height = height, width
+            print(f"{label}{width} × {height} px{suffix}")
     except Exception:
         pass
 

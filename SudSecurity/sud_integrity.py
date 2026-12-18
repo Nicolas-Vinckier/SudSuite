@@ -36,7 +36,11 @@ def _create(args) -> int:
         f"{root.name}_Integrity_{datetime.now():%Y%m%d_%H%M%S}.json"
     )
     print("🔐 Calcul des empreintes SHA-256...")
-    manifest = create_manifest(root, output)
+    try:
+        manifest = create_manifest(root, output)
+    except OSError:
+        print("❌ Impossible de créer le manifeste.")
+        return 2
     print(f"✅ {manifest['file_count']} fichier(s) enregistrés dans {output.resolve()}")
     return 0
 
@@ -53,7 +57,18 @@ def _verify(args) -> int:
     if raw_root is None:
         return 0
     print("🔎 Vérification des fichiers...")
-    report = verify_manifest(manifest, raw_root, detect_unexpected=not args.ignore_new)
+    root = Path(raw_root).expanduser().resolve()
+    if not root.is_dir():
+        print("❌ Dossier invalide.")
+        return 2
+    try:
+        report = verify_manifest(manifest, root, detect_unexpected=not args.ignore_new)
+    except ValueError as error:
+        print(f"❌ {error}")
+        return 2
+    except OSError:
+        print("❌ Impossible de vérifier le manifeste.")
+        return 2
     _print_report(report)
     return 0 if report.valid else 1
 

@@ -59,6 +59,7 @@ def _checkout_back(repo_path, current_branch, logs):
         logs.append(
             f"  {E['WARN']}  \033[93mAvertissement lors du retour sur {current_branch} : {co_back_out}\033[0m"
         )
+    return co_back_ok
 
 
 def _restore_stash(repo_path, stash_tag, logs):
@@ -72,10 +73,18 @@ def _restore_stash(repo_path, stash_tag, logs):
         logs.append(
             f"  {E['WARN']}  \033[93mAvertissement lors du stash pop : {pop_msg}\033[0m"
         )
+    return pop_ok
 
 
 def _update_target_branch(repo_path, current_branch, target_branch, logs):
-    """Stash, checkout, pull, retour et restauration. Retourne le succès du pull."""
+    """Met à jour la cible puis restaure le dépôt dans son état de travail initial."""
+    original_ref = current_branch
+    if current_branch == "HEAD":
+        ok, original_ref = run_git_command(repo_path, ["rev-parse", "HEAD"])
+        if not ok:
+            logs.append(f"  {E['ERROR']} Impossible de retrouver le commit initial : {original_ref}")
+            return False
+
     stash_ok, stash_tag = push_custom_stash(repo_path)
     if not stash_ok:
         logs.append(
@@ -91,15 +100,17 @@ def _update_target_branch(repo_path, current_branch, target_branch, logs):
     switch_branch = current_branch != target_branch
     if switch_branch and not _checkout_target(repo_path, target_branch, logs):
         if stash_tag:
-            pop_custom_stash(repo_path, stash_tag)
+            _restore_stash(repo_path, stash_tag, logs)
         return False
 
     pull_ok = _pull_target(repo_path, target_branch, logs)
 
-    if switch_branch:
-        _checkout_back(repo_path, current_branch, logs)
+    if switch_branch and not _checkout_back(repo_path, original_ref, logs):
+        if stash_tag:
+            logs.append(f"  {E['WARN']} Modifications locales conservées dans le stash {stash_tag}.")
+        return False
     if stash_tag:
-        _restore_stash(repo_path, stash_tag, logs)
+        return _restore_stash(repo_path, stash_tag, logs) and pull_ok
     return pull_ok
 
 

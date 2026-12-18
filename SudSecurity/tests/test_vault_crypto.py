@@ -4,7 +4,12 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from cryptography.fernet import Fernet
+try:
+    from cryptography.fernet import Fernet
+except ModuleNotFoundError as error:
+    if error.name != "cryptography":
+        raise
+    raise unittest.SkipTest("cryptography indisponible") from error
 
 from SudSecurity.vault import (
     MAGIC,

@@ -73,5 +73,7 @@ def open_image(
     ]
     scale = max(scales, default=1)
     if scale > 1:
-        return _render(path, math.ceil(image.width * scale))
+        width = math.ceil(image.width * scale)
+        image.close()
+        return _render(path, width)
     return image

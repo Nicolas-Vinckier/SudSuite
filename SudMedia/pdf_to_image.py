@@ -134,7 +134,11 @@ def _ask_conversion_settings():
     dpi_input = input(
         "Qualité (DPI) souhaitée (ex: 150 = Standard, 300 = Haute Qualité) [150 par défaut] : "
     ).strip()
-    dpi = int(dpi_input) if dpi_input.isdigit() else 150
+    try:
+        requested_dpi = int(dpi_input)
+    except ValueError:
+        requested_dpi = 0
+    dpi = requested_dpi if requested_dpi > 0 else 150
 
     crop_input = (
         input(

@@ -1,21 +1,15 @@
 import shutil
-import sys
 import tempfile
-import types
 import unittest
 from pathlib import Path
 from unittest import mock
 
 try:
-    import cryptography  # noqa: F401
-except ImportError:  # logique de synchronisation testée sans la vraie bibliothèque
-    fernet_stub = types.ModuleType("cryptography.fernet")
-    fernet_stub.Fernet = object
-    fernet_stub.InvalidToken = type("InvalidToken", (Exception,), {})
-    package_stub = types.ModuleType("cryptography")
-    package_stub.fernet = fernet_stub
-    sys.modules.setdefault("cryptography", package_stub)
-    sys.modules.setdefault("cryptography.fernet", fernet_stub)
+    from cryptography.fernet import Fernet  # noqa: F401
+except ModuleNotFoundError as error:
+    if error.name != "cryptography":
+        raise
+    raise unittest.SkipTest("cryptography indisponible") from error
 
 from SudSecurity.vault import sync
 

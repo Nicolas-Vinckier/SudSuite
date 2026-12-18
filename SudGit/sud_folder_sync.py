@@ -136,7 +136,6 @@ def build_parser():
     parser.add_argument(
         "--interval",
         type=int,
-        default=60,
         help="Intervalle du mode live en secondes (minimum 10).",
     )
     parser.add_argument(
@@ -246,8 +245,8 @@ def _run(args):
         "both" if args.left and args.right else ask_direction(labels)
     )
     mode = _resolve_mode(args)
-    interval = max(10, args.interval)
-    if mode == "live" and not (args.mode or args.live):
+    interval = 60 if args.interval is None else max(10, args.interval)
+    if mode == "live" and args.interval is None and not (args.mode or args.live):
         interval = ask_interval()
     dry_run = args.dry_run if args.left and args.right else args.dry_run or ask_dry_run()
     excluded_dirs = DEFAULT_EXCLUDED_DIRS | set(args.exclude_dir)
@@ -271,6 +270,8 @@ def main():
         _run(args)
     except KeyboardInterrupt:
         safe_print(f"\n{E['BYE']} Arrêt demandé. Fermeture de SudFolder Sync.")
+    except EOFError:
+        raise
     except Exception as exc:
         safe_print(f"\n{E['ERROR']} {exc}")
         sys.exit(1)

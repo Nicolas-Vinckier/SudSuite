@@ -77,6 +77,16 @@ def save_config(config):
     atomic_write_json(CONFIG_FILE, config, indent=4)
 
 
+def _date_valide(annee, mois, jour):
+    if not 1900 <= int(annee) <= 2100:
+        return False
+    try:
+        datetime.date(int(annee), int(mois), int(jour))
+    except ValueError:
+        return False
+    return True
+
+
 def detect_name_format(source):
     """Analyse un échantillon de fichiers pour deviner le format de date."""
     all_files = []
@@ -102,20 +112,17 @@ def detect_name_format(source):
         m422 = re.search(r"(?<!\d)(\d{4})(\d{2})(\d{2})(?!\d)", filename)
         if m422:
             y, m, d = m422.groups()
-            if 1900 <= int(y) <= 2100 and 1 <= int(m) <= 12 and 1 <= int(d) <= 31:
+            if _date_valide(y, m, d):
                 scores["AAAAMMDD"] += 1
 
         # Test 2-2-4 (DDMMAAAA ou MMDDAAAA)
         m224 = re.search(r"(?<!\d)(\d{2})(\d{2})(\d{4})(?!\d)", filename)
         if m224:
             g1, g2, y = m224.groups()
-            if 1900 <= int(y) <= 2100:
-                # DDMMAAAA
-                if 1 <= int(g1) <= 31 and 1 <= int(g2) <= 12:
-                    scores["DDMMAAAA"] += 1
-                # MMDDAAAA
-                if 1 <= int(g1) <= 12 and 1 <= int(g2) <= 31:
-                    scores["MMDDAAAA"] += 1
+            if _date_valide(y, g2, g1):
+                scores["DDMMAAAA"] += 1
+            if _date_valide(y, g1, g2):
+                scores["MMDDAAAA"] += 1
 
     # On retourne le format avec le score le plus élevé (ou None si aucune détection n'est fiable)
     best_format = max(scores, key=scores.get)
@@ -220,11 +227,7 @@ def get_date_from_file(filepath, filename, mode, format_nom=None):
             match = re.search(r"(?<!\d)(\d{4})(\d{2})(\d{2})(?!\d)", filename)
             if match:
                 annee, mois, jour = match.groups()
-                if (
-                    1900 <= int(annee) <= 2100
-                    and 1 <= int(mois) <= 12
-                    and 1 <= int(jour) <= 31
-                ):
+                if _date_valide(annee, mois, jour):
                     return annee, mois_fr.get(mois, mois)
 
         # Formats avec l'année à la fin (DDMMAAAA ou MMDDAAAA)
@@ -232,21 +235,16 @@ def get_date_from_file(filepath, filename, mode, format_nom=None):
             match = re.search(r"(?<!\d)(\d{2})(\d{2})(\d{4})(?!\d)", filename)
             if match:
                 g1, g2, annee = match.groups()
-                if 1900 <= int(annee) <= 2100:
-                    if format_nom == "DDMMAAAA":
-                        # g1=jour, g2=mois
-                        if 1 <= int(g1) <= 31 and 1 <= int(g2) <= 12:
-                            return annee, mois_fr.get(g2, g2)
-                    else:  # MMDDAAAA
-                        # g1=mois, g2=jour
-                        if 1 <= int(g1) <= 12 and 1 <= int(g2) <= 31:
-                            return annee, mois_fr.get(g1, g1)
+                mois, jour = (g2, g1) if format_nom == "DDMMAAAA" else (g1, g2)
+                if _date_valide(annee, mois, jour):
+                    return annee, mois_fr[mois]
 
         # Alternative stricte (toujours basée sur AAAAMMDD pour les préfixes standards)
-        match_strict = re.search(r"(IMG|VID|AMBI|PANO)_(\d{4})(\d{2})(\d{2})", filename)
+        match_strict = re.search(r"(?:IMG|VID|AMBI|PANO)_(\d{4})(\d{2})(\d{2})(?!\d)", filename)
         if match_strict:
-            prefix, annee, mois, jour = match_strict.groups()
-            return annee, mois_fr.get(mois, mois)
+            annee, mois, jour = match_strict.groups()
+            if _date_valide(annee, mois, jour):
+                return annee, mois_fr[mois]
 
         print(
             f"[{filename}] Impossible d'extraire la date avec le format {format_nom}. Fichier non classé."
@@ -255,13 +253,11 @@ def get_date_from_file(filepath, filename, mode, format_nom=None):
 
     elif mode == "modification":
         dt = datetime.datetime.fromtimestamp(os.path.getmtime(filepath))
-        mois_str = dt.strftime("%B").capitalize()
-        return str(dt.year), mois_fr.get(mois_str, mois_str)
+        return str(dt.year), mois_fr[dt.month]
 
     elif mode == "creation":
         dt = datetime.datetime.fromtimestamp(os.path.getctime(filepath))
-        mois_str = dt.strftime("%B").capitalize()
-        return str(dt.year), mois_fr.get(mois_str, mois_str)
+        return str(dt.year), mois_fr[dt.month]
 
     return None, None
 

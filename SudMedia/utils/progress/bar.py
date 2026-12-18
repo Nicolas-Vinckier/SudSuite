@@ -121,6 +121,7 @@ class Progress:
             if completed_files is not None:
                 value = max(0, int(completed_files))
                 self.completed_files = min(self.total_files, value) if self.total_files else value
+                self.manual_ratio = None
             self._set_item_details(item, status)
             if step is not None and self.total_files:
                 step_ratio = min(1.0, max(0.0, float(step) / float(total_steps or 1)))

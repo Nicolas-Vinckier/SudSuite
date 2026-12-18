@@ -2,6 +2,7 @@ import os
 import sys
 
 from SudCore.console import configure_console_output, print_banner, run_cli
+from SudCore.files import unique_path
 from SudMedia.utils.batch import process_batch
 from SudMedia.utils.cli import paths_or_prompt
 from SudMedia.utils.filesystem import reserve_output_path
@@ -27,7 +28,7 @@ from SudMedia.utils.metrics import (
 configure_console_output()
 
 try:
-    from PIL import Image
+    from PIL import Image, ImageOps
     configure_pillow(Image)
 except ImportError:
     print("❌ La bibliothèque 'Pillow' n'est pas installée.")
@@ -124,7 +125,7 @@ def _process_image(f_path, index, workflow, output_dir, reserved_paths, progress
     ) as source_image:
         source_format = source_image.format or "PNG"
         original_quality = get_original_image_quality(source_image)
-        img = source_image.copy()
+        img = ImageOps.exif_transpose(source_image)
 
     if do_resize:
         progress.update_item(index, item=f_path, step=30, status="Redimensionnement")
@@ -176,12 +177,11 @@ def _process_image(f_path, index, workflow, output_dir, reserved_paths, progress
             suffix = "_new"
 
     out_path = os.path.join(output_dir, f"{base_name}{suffix}{ext}")
-    out_path = reserve_output_path(out_path, reserved_paths)
-
     # Évite d'écraser le fichier source
-    if os.path.abspath(out_path) == os.path.abspath(f_path):
+    if os.path.normcase(os.path.realpath(out_path)) == os.path.normcase(os.path.realpath(f_path)):
         out_path = os.path.join(output_dir, f"{base_name}_final{ext}")
 
+    out_path = unique_path(reserve_output_path(out_path, reserved_paths))
     save_image(img, out_path, save_fmt, **save_params)
     return out_path
 

@@ -21,10 +21,11 @@ def load_state(left_root, right_root):
     if not state_path.exists():
         return {}
     data = read_json(state_path)
-    if not isinstance(data, dict):
+    files = data.get("files", {}) if isinstance(data, dict) else None
+    if not isinstance(files, dict):
         safe_print(f"{E['WARN']}  État de synchro illisible, ignoré : {state_path}")
         return {}
-    return data.get("files", {})
+    return files
 
 
 def save_state(left_root, right_root, left_files, right_files, dry_run=False):

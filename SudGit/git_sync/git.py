@@ -64,9 +64,9 @@ def _remote_preferred_branch(repo_path):
     ok, out = run_git_command(repo_path, ["branch", "-r"])
     if ok and out:
         r_branches = [
-            line.strip().split("/")[-1]
+            _strip_origin(line.strip())
             for line in out.splitlines()
-            if line.strip() and "->" not in line
+            if line.strip().startswith("origin/") and "->" not in line
         ]
         return _first_preferred(r_branches)
     return None
@@ -122,8 +122,9 @@ def push_custom_stash(repo_path):
     Retourne (succès, stash_tag).
     """
     ok_status, out_status = run_git_command(repo_path, ["status", "--porcelain"])
-    if not ok_status or not out_status.strip():
-        # Rien à stasher
+    if not ok_status:
+        return False, None
+    if not out_status.strip():
         return True, None
 
     stash_tag = f"sudgit-stash-{uuid.uuid4().hex[:8]}"
@@ -132,10 +133,19 @@ def push_custom_stash(repo_path):
         return False, None
 
     ok_list, out_list = run_git_command(repo_path, ["stash", "list"])
-    if ok_list and stash_tag in out_list:
+    if ok_list and _find_stash_ref(out_list, stash_tag):
         return True, stash_tag
 
     return False, None
+
+
+def _find_stash_ref(stash_list, stash_tag):
+    for line in stash_list.splitlines():
+        ref, _, subject = line.partition(": ")
+        _, _, message = subject.partition(": ")
+        if message == stash_tag:
+            return ref
+    return None
 
 
 def pop_custom_stash(repo_path, stash_tag):
@@ -149,14 +159,9 @@ def pop_custom_stash(repo_path, stash_tag):
     if not ok_list or not out_list:
         return False, "Impossible d'obtenir la liste des stashes."
 
-    target_ref = None
-    for line in out_list.splitlines():
-        if stash_tag in line:
-            # Format classique: "stash@{0}: On branch: sudgit-stash-1a2b3c4d"
-            target_ref = line.split(":")[0].strip()
-            break
+    target_ref = _find_stash_ref(out_list, stash_tag)
 
     if not target_ref:
         return False, f"Stash introuvable ({stash_tag})."
 
-    return run_git_command(repo_path, ["stash", "pop", target_ref])
+    return run_git_command(repo_path, ["stash", "pop", "--index", target_ref])

@@ -38,10 +38,7 @@ def resize_image(image, target_width: int | None, target_height: int | None, met
             (target_width - image.width) // 2,
             (target_height - image.height) // 2,
         )
-        if image.mode == "RGBA":
-            canvas.paste(image, offset, image)
-        else:
-            canvas.paste(image, offset)
+        canvas.paste(image.convert("RGBA"), offset)
         return canvas
 
     return image.resize(

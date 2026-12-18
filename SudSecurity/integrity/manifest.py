@@ -66,9 +66,12 @@ def create_manifest(
 
 def load_manifest(path: str | os.PathLike[str]) -> dict:
     """Lit le manifeste et valide son format et son algorithme."""
-    with open(path, "r", encoding="utf-8") as stream:
-        manifest = json.load(stream)
-    if manifest.get("format") != FORMAT:
+    try:
+        with open(path, "r", encoding="utf-8") as stream:
+            manifest = json.load(stream)
+    except (json.JSONDecodeError, UnicodeDecodeError) as error:
+        raise ValueError("Manifeste JSON invalide.") from error
+    if not isinstance(manifest, dict) or manifest.get("format") != FORMAT:
         raise ValueError("Format de manifeste inconnu ou non pris en charge.")
     if manifest.get("algorithm") != ALGORITHM or not isinstance(manifest.get("files"), list):
         raise ValueError("Manifeste incomplet ou algorithme non pris en charge.")
@@ -107,7 +110,7 @@ def verify_manifest(
     expected_paths: set[str] = set()
 
     for entry in manifest["files"]:
-        relative = entry.get("path")
+        relative = entry.get("path") if isinstance(entry, dict) else None
         if not isinstance(relative, str) or relative in expected_paths:
             raise ValueError("Le manifeste contient un chemin invalide ou dupliqué.")
         expected_paths.add(relative)

@@ -67,7 +67,7 @@ def _version(value: str) -> int:
 
 def _logo_ratio(value: str) -> float:
     ratio = float(value)
-    if ratio <= 0 or ratio > 0.35:
+    if not 0 < ratio <= 0.35:
         raise argparse.ArgumentTypeError("Le ratio logo doit etre entre 0 et 0.35.")
     return ratio
 
@@ -179,7 +179,7 @@ def validate_config(config: QRCodeConfig) -> None:
         )
     if config.version is not None and (config.version < 1 or config.version > 40):
         raise ValueError("La version QR doit etre comprise entre 1 et 40.")
-    if config.logo_ratio <= 0 or config.logo_ratio > 0.35:
+    if not 0 < config.logo_ratio <= 0.35:
         raise ValueError("Le ratio logo doit etre entre 0 et 0.35.")
 
 
@@ -439,7 +439,9 @@ def _make_image(qr, config: QRCodeConfig):
         return _make_background_transparent(image, config) if config.transparent else image
 
     try:
+        from PIL import ImageColor
         from qrcode.image.styledpil import StyledPilImage
+        from qrcode.image.styles.colormasks import SolidFillColorMask
         from qrcode.image.styles.moduledrawers.pil import RoundedModuleDrawer
     except ImportError:
         image = qr.make_image(
@@ -451,8 +453,10 @@ def _make_image(qr, config: QRCodeConfig):
     image = qr.make_image(
         image_factory=StyledPilImage,
         module_drawer=RoundedModuleDrawer(),
-        fill_color=config.fill_color,
-        back_color=config.back_color,
+        color_mask=SolidFillColorMask(
+            back_color=ImageColor.getcolor(config.back_color, "RGB"),
+            front_color=ImageColor.getcolor(config.fill_color, "RGB"),
+        ),
     ).convert("RGBA" if config.transparent else "RGB")
     return _make_background_transparent(image, config) if config.transparent else image
 

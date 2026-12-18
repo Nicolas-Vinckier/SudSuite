@@ -20,7 +20,7 @@ from SudMedia.utils.progress import Progress
 configure_console_output()
 
 try:
-    from PIL import Image
+    from PIL import Image, ImageOps
     configure_pillow(Image)
 except ImportError:
     print("[Erreur] La bibliotheque 'Pillow' n'est pas installee.")
@@ -51,7 +51,7 @@ def _load_image(input_path):
         with Image.open(input_path) as source_image:
             fmt = source_image.format.lower() if source_image.format else "inconnu"
             original_quality = get_original_image_quality(source_image)
-            img = source_image.copy()
+            img = ImageOps.exif_transpose(source_image)
     except Exception as e:
         print(f"[Erreur] lors de l'ouverture de l'image : {e}")
         return None

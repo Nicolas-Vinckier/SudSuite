@@ -132,7 +132,7 @@ def main(argv: list[str] | None = None) -> int:
                 jpeg_quality=quality,
                 min_savings_percent=min_gain,
             )
-        except DocxOptimizationError as error:
+        except (DocxOptimizationError, OSError) as error:
             stats.add_error()
             print(f"❌ {error}")
             continue

@@ -15,9 +15,11 @@ def _keeper(group: DuplicateGroup) -> Path:
 def quarantine_duplicates(
     groups: list[DuplicateGroup], destination: str | Path
 ) -> QuarantineResult:
-    """Déplace toutes les copies d'un groupe sauf la plus ancienne et produit un manifeste."""
+    """Déplace les copies exactes sauf la plus ancienne et produit un manifeste."""
     grouped_files = []
     for group in groups:
+        if group.kind != "exact":
+            continue
         keeper = _keeper(group)
         grouped_files.append(
             {

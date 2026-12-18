@@ -27,6 +27,9 @@ def process_batch(
             if succeeded is True:
                 stats.add_success(original_size, final_size)
                 status = success_status
+            elif succeeded == "skipped":
+                stats.add_skipped()
+                status = "Ignoré"
             else:
                 stats.add_error()
                 status = "Erreur"

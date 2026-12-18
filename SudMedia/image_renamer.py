@@ -90,8 +90,11 @@ def _ask_rename_format():
     print("Exemple : YYYYMMDD_HHmmSS_#")
 
     default_format = "YYYYMMDD_HHmmSS_#"
-    rename_format = input(f"Format souhaité (défaut: {default_format}) : ").strip()
-    return rename_format or default_format
+    while True:
+        rename_format = input(f"Format souhaité (défaut: {default_format}) : ").strip()
+        if not any(character in rename_format for character in '/\\:'):
+            return rename_format or default_format
+        print("❌ Le motif doit former un nom de fichier sans chemin.")
 
 
 def _print_preview(files, folder_path, rename_format, preview_limit=5):
@@ -149,7 +152,11 @@ def run_rename():
 
     folder_path = _ask_source_folder()
 
-    files = [f for f in os.listdir(folder_path) if f.lower().endswith(MEDIA_EXTENSIONS)]
+    with os.scandir(folder_path) as entries:
+        files = [
+            entry.name for entry in entries
+            if entry.name.lower().endswith(MEDIA_EXTENSIONS) and entry.is_file()
+        ]
 
     if not files:
         print("⚠️ Aucun fichier média trouvé dans ce dossier.")

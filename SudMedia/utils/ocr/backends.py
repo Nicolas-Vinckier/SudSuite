@@ -42,15 +42,18 @@ class TesseractBackend:
             "--psm",
             "3",
         ]
-        completed = subprocess.run(
-            command,
-            check=False,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=self.timeout,
-        )
+        try:
+            completed = subprocess.run(
+                command,
+                check=False,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=self.timeout,
+            )
+        except subprocess.TimeoutExpired as error:
+            raise RuntimeError(f"Tesseract a dépassé le délai de {self.timeout} secondes.") from error
         if completed.returncode != 0:
             detail = completed.stderr.strip() or f"code {completed.returncode}"
             raise RuntimeError(f"Échec de Tesseract : {detail}")
