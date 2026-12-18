@@ -47,14 +47,6 @@ def print_banner():
     print(banner)
 
 
-def get_target_files(paths):
-    return collect_target_files(
-        paths,
-        VALID_EXTENSIONS,
-        item_label="un PDF",
-    )
-
-
 def crop_white_borders(img, padding=10):
     """
     Recadre l'image pour retirer les bordures blanches autour du contenu.
@@ -150,30 +142,8 @@ def convert_pdf(
         return False, 0, 0
 
 
-def main():
-    print_banner()
-
-    paths = [p.strip('"\' ') for p in sys.argv[1:] if p.strip('"\' ')]
-    if not paths:
-        path_input = ask_path("Entrez le chemin du PDF ou du dossier")
-        if path_input is None:
-            return
-        paths = [path_input]
-
-    # 1. Collecte des fichiers
-    print("🔍 Analyse des fichiers...")
-    files = get_target_files(paths)
-
-    if not files:
-        print("❌ Aucun fichier PDF trouvé.")
-        sys.exit(1)
-
-    if len(files) == 1:
-        print(f"🚀 1 fichier PDF détecté : {os.path.basename(files[0])}")
-    else:
-        print(f"🚀 {len(files)} PDF détecté(s).")
-
-    # 2. Paramètres
+def _ask_conversion_settings():
+    """Demande DPI, recadrage et format cible."""
     print("\n--- 🎯 PARAMÈTRES DE CONVERSION ---")
 
     dpi_input = input(
@@ -203,8 +173,11 @@ def main():
         sys.exit(1)
 
     target_format, target_ext = SUPPORTED_OUTPUT_FORMATS[choix]
+    return dpi, auto_crop, target_format, target_ext
 
-    # 3. Détermination du dossier de sortie
+
+def _ask_output_dir(paths, files):
+    """Demande le dossier de sortie (avec valeur par défaut calculée)."""
     first_path = paths[0]
     if os.path.isfile(first_path):
         file_basename_no_ext = os.path.splitext(os.path.basename(first_path))[0]
@@ -224,26 +197,11 @@ def main():
         .strip()
         .strip('"\' ')
     )
-    output_dir = out_dir_input if out_dir_input else default_output_dir
+    return out_dir_input if out_dir_input else default_output_dir
 
-    # 4. Confirmation
-    print(f"\n📂 Dossier de sortie retenu : {output_dir}")
-    confirm = (
-        input(
-            f"⚠️  Les PDF ({len(files)} fichier(s)) seront convertis en {target_format} à {dpi} DPI. Continuer ? (O/n) : "
-        )
-        .strip()
-        .lower()
-    )
-    if confirm == "n":
-        print("🚫 Opération annulée.")
-        sys.exit(0)
 
-    if not os.path.exists(output_dir):
-        os.makedirs(output_dir)
-
-    # 5. Traitement
-    print("\n--- ⚙️ TRAITEMENT EN COURS ---")
+def _convert_all(files, target_format, target_ext, output_dir, dpi, auto_crop):
+    """Convertit tous les PDF avec progression et statistiques."""
     total_files = len(files)
     stats = ProcessingStats(total_files)
     reserved_paths = set()
@@ -273,8 +231,52 @@ def main():
     except KeyboardInterrupt:
         progress.abort()
         print("\n\n⚠️  Interruption par l'utilisateur. Arrêt du traitement...")
+    return stats
 
-    # 6. Bilan
+
+def main():
+    print_banner()
+
+    paths = [p.strip('"\' ') for p in sys.argv[1:] if p.strip('"\' ')]
+    if not paths:
+        path_input = ask_path("Entrez le chemin du PDF ou du dossier")
+        if path_input is None:
+            return
+        paths = [path_input]
+
+    print("🔍 Analyse des fichiers...")
+    files = collect_target_files(paths, VALID_EXTENSIONS, item_label="un PDF")
+
+    if not files:
+        print("❌ Aucun fichier PDF trouvé.")
+        sys.exit(1)
+
+    if len(files) == 1:
+        print(f"🚀 1 fichier PDF détecté : {os.path.basename(files[0])}")
+    else:
+        print(f"🚀 {len(files)} PDF détecté(s).")
+
+    dpi, auto_crop, target_format, target_ext = _ask_conversion_settings()
+    output_dir = _ask_output_dir(paths, files)
+
+    print(f"\n📂 Dossier de sortie retenu : {output_dir}")
+    confirm = (
+        input(
+            f"⚠️  Les PDF ({len(files)} fichier(s)) seront convertis en {target_format} à {dpi} DPI. Continuer ? (O/n) : "
+        )
+        .strip()
+        .lower()
+    )
+    if confirm == "n":
+        print("🚫 Opération annulée.")
+        sys.exit(0)
+
+    if not os.path.exists(output_dir):
+        os.makedirs(output_dir)
+
+    print("\n--- ⚙️ TRAITEMENT EN COURS ---")
+    stats = _convert_all(files, target_format, target_ext, output_dir, dpi, auto_crop)
+
     print_processing_summary(
         stats,
         item_label="PDF convertis",

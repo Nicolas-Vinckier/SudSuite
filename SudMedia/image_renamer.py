@@ -67,10 +67,8 @@ def get_unique_filename(directory, base_name, extension):
         counter += 1
 
 
-def run_rename():
-    print(HEADER)
-
-    # 1. Sélection du dossier
+def _ask_source_folder():
+    """Demande un dossier valide à l'utilisateur."""
     while True:
         folder_path = (
             clean_input_path(
@@ -78,19 +76,12 @@ def run_rename():
             )
         )
         if os.path.isdir(folder_path):
-            break
+            return folder_path
         print("❌ Dossier invalide. Veuillez réessayer.")
 
-    # 2. Lister les fichiers
-    files = [f for f in os.listdir(folder_path) if f.lower().endswith(MEDIA_EXTENSIONS)]
 
-    if not files:
-        print("⚠️ Aucun fichier média trouvé dans ce dossier.")
-        return
-
-    print(f"✅ {len(files)} fichiers trouvés.")
-
-    # 3. Demander le format
+def _ask_rename_format():
+    """Demande le motif de renommage."""
     print("\n--- Format de renommage ---")
     print(
         "Tokens : YYYY (Année), MM (Mois), DD (Jour), HH (Heure), mm (Minute), SS (Seconde)"
@@ -102,45 +93,29 @@ def run_rename():
 
     default_format = "YYYYMMDD_HHmmSS_#"
     rename_format = input(f"Format souhaité (défaut: {default_format}) : ").strip()
-    if not rename_format:
-        rename_format = default_format
+    return rename_format or default_format
 
-    # 4. Simulation / Prévisualisation
+
+def _print_preview(files, folder_path, rename_format, preview_limit=5):
+    """Affiche la prévisualisation des premiers renommages."""
     print("\n🧐 Prévisualisation (5 premiers fichiers) :")
-    preview_limit = 5
-    for i, filename in enumerate(files[:preview_limit]):
+    for filename in files[:preview_limit]:
         filepath = os.path.join(folder_path, filename)
         mtime = os.path.getmtime(filepath)
 
-        name_only, extension = os.path.splitext(filename)
+        _name_only, extension = os.path.splitext(filename)
         base_renamed = format_timestamp(mtime, rename_format)
 
         # Note: La prévisualisation ne simule pas parfaitement les collisions inter-fichiers
         # car elle est individuelle, mais ça donne une idée.
         print(f"  {filename}  ->  {base_renamed}{extension}")
 
-    # 5. Confirmation
-    dest_folder = folder_path.rstrip("/\\") + "_renamed"
-    print(f"\n📂 Dossier de destination : {dest_folder}")
 
-    confirm = (
-        input("\n🚀 Confirmer la copie et le renommage ? (O/N) : ").strip().upper()
-    )
-    if confirm != "O":
-        print("❌ Opération annulée.")
-        return
-
-    # Création du dossier de destination
-    if not os.path.exists(dest_folder):
-        os.makedirs(dest_folder)
-        print(f"✅ Dossier '{os.path.basename(dest_folder)}' créé.")
-
-    # 6. Exécution
-    print("\n🔄 Traitement en cours...")
+def _copy_renamed(files, folder_path, dest_folder, rename_format):
+    """Copie les fichiers renommés et retourne (copiés, erreurs)."""
     renamed_count = 0
     error_count = 0
-    file_count = len(files)
-    progress = Progress(file_count, label="Renommage").start()
+    progress = Progress(len(files), label="Renommage").start()
 
     # On trie les fichiers par date de modification pour garder une logique d'indexation
     files.sort(key=lambda x: os.path.getmtime(os.path.join(folder_path, x)))
@@ -166,8 +141,44 @@ def run_rename():
     except BaseException:
         progress.abort()
         raise
+    return renamed_count, error_count
 
-    # 7. Rapport final
+
+def run_rename():
+    print(HEADER)
+
+    folder_path = _ask_source_folder()
+
+    files = [f for f in os.listdir(folder_path) if f.lower().endswith(MEDIA_EXTENSIONS)]
+
+    if not files:
+        print("⚠️ Aucun fichier média trouvé dans ce dossier.")
+        return
+
+    print(f"✅ {len(files)} fichiers trouvés.")
+
+    rename_format = _ask_rename_format()
+    _print_preview(files, folder_path, rename_format)
+
+    dest_folder = folder_path.rstrip("/\\") + "_renamed"
+    print(f"\n📂 Dossier de destination : {dest_folder}")
+
+    confirm = (
+        input("\n🚀 Confirmer la copie et le renommage ? (O/N) : ").strip().upper()
+    )
+    if confirm != "O":
+        print("❌ Opération annulée.")
+        return
+
+    if not os.path.exists(dest_folder):
+        os.makedirs(dest_folder)
+        print(f"✅ Dossier '{os.path.basename(dest_folder)}' créé.")
+
+    print("\n🔄 Traitement en cours...")
+    renamed_count, error_count = _copy_renamed(
+        files, folder_path, dest_folder, rename_format
+    )
+
     print("\n✅ Opération terminée !")
     print(f"📊 Fichiers copiés et renommés : {renamed_count}")
     print(f"📂 Retrouvez vos fichiers dans : {dest_folder}")

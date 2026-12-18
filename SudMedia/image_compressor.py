@@ -41,17 +41,11 @@ def save_to_buffer_with_progress(image, buffer, save_format, save_params, input_
         raise
 
 
-def compress_image(input_path, settings=None):
-    quality = None
-    use_webp = False
-    if not os.path.exists(input_path):
-        print(f"[Erreur] Le fichier {input_path} n'existe pas.")
-        return None
+COMPRESSOR_EXTENSIONS = (".png", ".jpeg", ".jpg", ".webp", ".mpo", ".gif")
 
-    original_size = os.path.getsize(input_path)
-    print(f"\n[Info] Fichier en cours : {os.path.basename(input_path)}")
-    print(f"[Poids] Taille originale  : {format_size(original_size)}")
 
+def _load_image(input_path):
+    """Ouvre l'image et retourne (copie, format source, qualité d'origine) ou None."""
     try:
         with Image.open(input_path) as source_image:
             fmt = source_image.format.lower() if source_image.format else "inconnu"
@@ -60,6 +54,168 @@ def compress_image(input_path, settings=None):
     except Exception as e:
         print(f"[Erreur] lors de l'ouverture de l'image : {e}")
         return None
+    return img, fmt, original_quality
+
+
+def _ask_compression_mode():
+    """Demande interactivement le mode de compression."""
+    print("\n" + "=" * 55)
+    print("🎨 SÉLECTION DU MODE DE COMPRESSION")
+    print("=" * 55)
+    print(
+        "1. SANS PERTE (Lossless) : Optimisation sans degradation (Meilleur pour garder la qualite 100%)"
+    )
+    print(
+        "2. AVEC PERTE (Lossy)    : Reduction de la qualite pour un fichier beaucoup plus leger"
+    )
+    return input("\nVotre choix (1 ou 2) : ").strip()
+
+
+def _compress_lossless(img, buffer, save_format, original_quality, input_path, settings):
+    """Compression sans perte ; retourne la taille obtenue."""
+    if not settings:
+        print("\n[Traitement] Compression SANS PERTE en cours...")
+
+    save_params = image_save_options(
+        save_format,
+        compression_mode="lossless",
+        original_quality=original_quality,
+    )
+    save_to_buffer_with_progress(
+        img, buffer, save_format, save_params, input_path, "Sans perte"
+    )
+
+    new_size = buffer.tell()
+    if not settings:
+        print("✓ Optimisation terminée.")
+    return new_size
+
+
+def _ask_lossy_settings():
+    """Demande la qualité et l'option WebP ; retourne (analyse qualité, use_webp)."""
+    print("\n--- Compression AVEC PERTE ---")
+    quality_analysis = analyze_quality(
+        input("Niveau de qualite souhaite (1-100, ex: 70) : ").strip(),
+        default=70,
+    )
+
+    # Proposition de conversion WebP : excellent compromis poids/qualité
+    format_choisi = (
+        input(
+            "Voulez-vous convertir en WebP pour un gain maximum ? (o/n, defaut: o) : "
+        )
+        .strip()
+        .lower()
+    )
+    return quality_analysis, format_choisi != "n"
+
+
+def _print_lossy_benefits(original_size, new_size, quality_analysis):
+    """Affiche l'analyse des risques et bénéfices de la compression avec perte."""
+    size_analysis = analyze_size_change(original_size, new_size)
+
+    print("\n" + "= " * 15)
+    print("ANALYSE DES RISQUES ET BENEFICES")
+    print("= " * 15)
+
+    print(
+        "BENEFICE : Reduction du poids de "
+        f"{size_analysis.reduction_percent:.2f}%"
+    )
+    print(f"   (De {format_size(original_size)} à {format_size(new_size)})")
+
+    if size_analysis.variation > 0:
+        print(
+            "\n[Attention] La compression a AUGMENTE la taille de l'image (l'image d'origine est deja trop compressee)."
+        )
+
+    print()
+    print_quality_analysis(quality_analysis)
+
+
+def _compress_lossy(img, buffer, save_format, input_path, original_size, settings):
+    """Compression avec perte.
+
+    Retourne (taille, qualité, format de sauvegarde) ou None si annulée/ignorée.
+    """
+    if not settings:
+        quality_analysis, use_webp = _ask_lossy_settings()
+    else:
+        quality_analysis = analyze_quality(settings.get("quality"), default=70)
+        use_webp = settings.get("use_webp", True)
+    quality = quality_analysis.quality
+
+    if use_webp:
+        save_format = "WEBP"
+
+    img = prepare_image_for_quality(
+        img,
+        save_format,
+        compression_mode="lossy",
+        quality=quality,
+    )
+
+    if not settings:
+        print("\n[Analyse] Calcul des risques et BENEFICES en cours...")
+
+    save_params = image_save_options(
+        save_format,
+        compression_mode="lossy",
+        quality=quality,
+    )
+    save_to_buffer_with_progress(
+        img, buffer, save_format, save_params, input_path, "Avec perte"
+    )
+
+    new_size = buffer.tell()
+
+    if not settings:
+        _print_lossy_benefits(original_size, new_size, quality_analysis)
+        confirmer = (
+            input("\nProceder a la sauvegarde avec cette qualite ? (o/n) : ")
+            .strip()
+            .lower()
+        )
+        if confirmer != "o":
+            print("Operation annulee par l'utilisateur.")
+            return None
+    elif new_size > original_size and settings.get("skip_if_larger", True):
+        # En mode batch auto, on ignore l'image si la taille a augmenté
+        print("ℹ️ Taille augmentée, passage à l'image suivante (réglages auto).")
+        return None
+
+    return new_size, quality, save_format
+
+
+def _write_compressed(input_path, buffer, save_format):
+    """Écrit le tampon à côté de l'original avec le suffixe _min."""
+    filename, _ext = os.path.splitext(input_path)
+    output_ext = f".{save_format.lower()}"
+    if save_format == "JPEG":
+        output_ext = ".jpg"
+
+    # Éviter d'écraser l'original en ajoutant "_min"
+    output_path = f"{filename}_min{output_ext}"
+
+    with open(output_path, "wb") as f:
+        f.write(buffer.getvalue())
+    return output_path
+
+
+def compress_image(input_path, settings=None):
+    quality = None
+    if not os.path.exists(input_path):
+        print(f"[Erreur] Le fichier {input_path} n'existe pas.")
+        return None
+
+    original_size = os.path.getsize(input_path)
+    print(f"\n[Info] Fichier en cours : {os.path.basename(input_path)}")
+    print(f"[Poids] Taille originale  : {format_size(original_size)}")
+
+    loaded = _load_image(input_path)
+    if loaded is None:
+        return None
+    img, fmt, original_quality = loaded
 
     if fmt not in ["png", "jpeg", "jpg", "webp", "mpo", "gif"]:
         print(
@@ -74,121 +230,21 @@ def compress_image(input_path, settings=None):
 
     img = prepare_image_for_format(img, save_format)
 
-    if not settings:
-        print("\n" + "=" * 55)
-        print("🎨 SÉLECTION DU MODE DE COMPRESSION")
-        print("=" * 55)
-        print(
-            "1. SANS PERTE (Lossless) : Optimisation sans degradation (Meilleur pour garder la qualite 100%)"
-        )
-        print(
-            "2. AVEC PERTE (Lossy)    : Reduction de la qualite pour un fichier beaucoup plus leger"
-        )
-        choix = input("\nVotre choix (1 ou 2) : ").strip()
-    else:
-        choix = settings.get("choix")
+    choix = _ask_compression_mode() if not settings else settings.get("choix")
 
     buffer = io.BytesIO()
 
     if choix == "1":
-        if not settings:
-            print("\n[Traitement] Compression SANS PERTE en cours...")
-        
-        save_params = image_save_options(
-            save_format,
-            compression_mode="lossless",
-            original_quality=original_quality,
+        new_size = _compress_lossless(
+            img, buffer, save_format, original_quality, input_path, settings
         )
-        save_to_buffer_with_progress(
-            img, buffer, save_format, save_params, input_path, "Sans perte"
-        )
-
-        new_size = buffer.tell()
-        if not settings:
-            print("✓ Optimisation terminée.")
-
     elif choix == "2":
-        if not settings:
-            print("\n--- Compression AVEC PERTE ---")
-            quality_analysis = analyze_quality(
-                input("Niveau de qualite souhaite (1-100, ex: 70) : ").strip(),
-                default=70,
-            )
-            quality = quality_analysis.quality
-
-            # Proposition de conversion WebP : excellent compromis poids/qualité
-            format_choisi = (
-                input(
-                    "Voulez-vous convertir en WebP pour un gain maximum ? (o/n, defaut: o) : "
-                )
-                .strip()
-                .lower()
-            )
-            use_webp = format_choisi != "n"
-        else:
-            quality_analysis = analyze_quality(settings.get("quality"), default=70)
-            quality = quality_analysis.quality
-            use_webp = settings.get("use_webp", True)
-
-        if use_webp:
-            save_format = "WEBP"
-
-        img = prepare_image_for_quality(
-            img,
-            save_format,
-            compression_mode="lossy",
-            quality=quality,
+        result = _compress_lossy(
+            img, buffer, save_format, input_path, original_size, settings
         )
-
-        if not settings:
-            print("\n[Analyse] Calcul des risques et BENEFICES en cours...")
-
-        save_params = image_save_options(
-            save_format,
-            compression_mode="lossy",
-            quality=quality,
-        )
-        save_to_buffer_with_progress(
-            img, buffer, save_format, save_params, input_path, "Avec perte"
-        )
-
-        new_size = buffer.tell()
-
-        if not settings:
-            size_analysis = analyze_size_change(original_size, new_size)
-
-            print("\n" + "= " * 15)
-            print("ANALYSE DES RISQUES ET BENEFICES")
-            print("= " * 15)
-
-            print(
-                "BENEFICE : Reduction du poids de "
-                f"{size_analysis.reduction_percent:.2f}%"
-            )
-            print(f"   (De {format_size(original_size)} à {format_size(new_size)})")
-
-            if size_analysis.variation > 0:
-                print(
-                    "\n[Attention] La compression a AUGMENTE la taille de l'image (l'image d'origine est deja trop compressee)."
-                )
-
-            print()
-            print_quality_analysis(quality_analysis)
-
-            confirmer = (
-                input("\nProceder a la sauvegarde avec cette qualite ? (o/n) : ")
-                .strip()
-                .lower()
-            )
-            if confirmer != "o":
-                print("Operation annulee par l'utilisateur.")
-                return None
-        else:
-            # En mode batch auto, on vérifie quand même si on veut sauvegarder si la taille a augmenté
-            if new_size > original_size and settings.get("skip_if_larger", True):
-                print("ℹ️ Taille augmentée, passage à l'image suivante (réglages auto).")
-                return None
-
+        if result is None:
+            return None
+        new_size, quality, save_format = result
     else:
         print("[Erreur] Choix invalide.")
         return None
@@ -206,24 +262,14 @@ def compress_image(input_path, settings=None):
             )
         return None
 
-    # Construire le chemin de sortie
-    filename, ext = os.path.splitext(input_path)
-    output_ext = f".{save_format.lower()}"
-    if save_format == "JPEG":
-        output_ext = ".jpg"
-
-    # Éviter d'écraser l'original en ajoutant "_min"
-    output_path = f"{filename}_min{output_ext}"
-
-    with open(output_path, "wb") as f:
-        f.write(buffer.getvalue())
+    output_path = _write_compressed(input_path, buffer, save_format)
 
     size_analysis = analyze_size_change(original_size, new_size)
     print(f"✓ Succès ! Fichier sauvegardé : {os.path.basename(output_path)}")
     if not settings:
         print(f"Gain d'espace total : {size_analysis.reduction_percent:.2f}%")
         print(f"Nouvelle taille : {format_size(new_size)}")
-    
+
     return {
         "choix": choix,
         "quality": quality if choix == "2" else None,
@@ -244,15 +290,6 @@ def print_banner():
     )
 
 
-def get_target_files(paths):
-    """Collecte récursivement les formats acceptés par le compresseur."""
-    return collect_target_files(
-        paths,
-        (".png", ".jpeg", ".jpg", ".webp", ".mpo", ".gif"),
-        item_label="une image supportée",
-    )
-
-
 def main():
     print_banner()
     paths = sys.argv[1:]
@@ -262,7 +299,11 @@ def main():
             return
         paths = [answer]
 
-    target_files = get_target_files(paths)
+    target_files = collect_target_files(
+        paths,
+        COMPRESSOR_EXTENSIONS,
+        item_label="une image supportée",
+    )
 
     if not target_files:
         print("[Erreur] Aucun fichier à traiter.")

@@ -6,27 +6,26 @@ La logique réutilisable est répartie dans ``SudMedia.utils.folder_archive``.
 import argparse
 import datetime
 import os
-import shlex
 import shutil
 import sys
 import time
 from pathlib import Path
 
-import zipfile
-
 from SudMedia.utils.folder_archive import (
     Toolchain,
+    check_archive_already_extracted,
     describe_backend,
     detect_toolchain,
     execute_compression,
     execute_extraction,
     parse_threads,
     select_backend,
+    smart_merge_extracted,
     verify_archive,
 )
 from SudMedia.utils.folder_archive.toolchain import safe_unlink
 from SudCore.console import configure_console_output
-from SudCore.files import clean_input_path, unique_path
+from SudCore.files import clean_input_path, resolve_input_paths
 from SudMedia.utils.filesystem import (
     detect_archive_format,
     find_archive_files,
@@ -34,11 +33,9 @@ from SudMedia.utils.filesystem import (
     remove_output_from_entries,
     resolve_archive_output_path,
     resolve_extraction_paths,
-    safe_member_path,
     scan_folder,
     ScannedEntry,
 )
-from SudMedia.utils.hashing import content_hash, file_crc32
 from SudCore.format import format_size
 from SudMedia.utils.metrics import analyze_size_change
 
@@ -55,107 +52,50 @@ def print_diagnostics(tools, requested_threads, effective_threads):
     print("=" * 60)
 
 
-def _resolved_input_path(raw_path):
-    path = Path(clean_input_path(raw_path)).expanduser()
-    return (path if path.is_absolute() else Path.cwd() / path).resolve()
+def _threads_label(requested_threads):
+    return "auto" if requested_threads == 0 else requested_threads
 
 
-def _split_input_paths(raw_value):
-    """Separe une saisie de chemins glisses-deposes en chemins individuels."""
-    if not raw_value:
-        return []
-    if isinstance(raw_value, (list, tuple)):
-        return [clean_input_path(part) for part in raw_value if clean_input_path(part)]
-    raw_text = str(raw_value)
-    try:
-        parts = shlex.split(raw_text, posix=False)
-    except ValueError:
-        parts = [raw_text]
-    return [clean_input_path(part) for part in parts if clean_input_path(part)]
+def _print_extraction_header(archive_path, final_folder, archive_format, thread_info=None):
+    print("\n" + "=" * 60)
+    print("DECOMPRESSION")
+    print("=" * 60)
+    print(f"[Source] {archive_path}")
+    print(f"[Destination] {final_folder}")
+    print(f"[Format] {archive_format.upper()}")
+    if thread_info is not None:
+        requested_threads, effective_threads = thread_info
+        print(
+            f"[Threads] {_threads_label(requested_threads)} (CPU logique : {effective_threads})"
+        )
 
 
-def _resolved_input_paths(raw_value):
-    return [_resolved_input_path(path) for path in _split_input_paths(raw_value)]
+def _print_identical_footer(total_files, final_folder):
+    print("\n" + "=" * 60)
+    print("DECOMPRESSION TERMINEE")
+    print("=" * 60)
+    print("Statut             : Deja extrait (100% identique, checksum valide)")
+    print(f"Fichiers ignores    : {total_files} (aucun doublon cree)")
+    print(f"Emplacement         : {final_folder}")
+    print("=" * 60)
 
 
-def check_archive_already_extracted(
-    archive_path: Path, destination_folder: Path
-) -> tuple[bool, int, int]:
-    """Vérifie si tous les fichiers de l'archive sont déjà présents avec un CRC32 identique."""
-    if not destination_folder.exists() or not destination_folder.is_dir():
-        return False, 0, 0
-    try:
-        format_name = detect_archive_format(archive_path)
-        if format_name == "zip":
-            with zipfile.ZipFile(archive_path, "r", allowZip64=True) as archive:
-                infolist = [info for info in archive.infolist() if not info.is_dir()]
-                if not infolist:
-                    return False, 0, 0
-                total_size = 0
-                for info in infolist:
-                    target = safe_member_path(destination_folder, info.filename)
-                    if not target.is_file():
-                        return False, 0, 0
-                    if target.stat().st_size != info.file_size:
-                        return False, 0, 0
-                    if file_crc32(target) != info.CRC:
-                        return False, 0, 0
-                    total_size += info.file_size
-                return True, len(infolist), total_size
-    except Exception:
-        return False, 0, 0
-    return False, 0, 0
-
-
-def smart_merge_extracted(
-    staging_folder: Path,
-    destination_folder: Path,
-) -> tuple[int, int, int, int]:
-    """Fusionne le dossier d'étape vers la destination en vérifiant les sommes de contrôle.
-
-    - Si le fichier n'existe pas : extrait normalement.
-    - Si le fichier existe avec le même checksum (SHA256) : ignoré (économie de puissance et pas de doublon).
-    - Si le fichier existe avec un checksum différent : renommé avec un index unique pour préserver les deux.
-    """
-    new_count = 0
-    skipped_count = 0
-    renamed_count = 0
-    total_extracted_size = 0
-
-    destination_folder.mkdir(parents=True, exist_ok=True)
-
-    for root, _, filenames in os.walk(staging_folder):
-        for filename in filenames:
-            staged_file = Path(root) / filename
-            rel_path = staged_file.relative_to(staging_folder)
-            target_file = destination_folder / rel_path
-
-            if not target_file.exists():
-                target_file.parent.mkdir(parents=True, exist_ok=True)
-                file_size = staged_file.stat().st_size
-                shutil.move(str(staged_file), str(target_file))
-                new_count += 1
-                total_extracted_size += file_size
-            else:
-                staged_size = staged_file.stat().st_size
-                target_size = target_file.stat().st_size
-                is_identical = False
-                if staged_size == target_size:
-                    if content_hash(staged_file) == content_hash(target_file):
-                        is_identical = True
-
-                if is_identical:
-                    skipped_count += 1
-                else:
-                    renamed_target = unique_path(target_file)
-                    renamed_target.parent.mkdir(parents=True, exist_ok=True)
-                    file_size = staged_file.stat().st_size
-                    shutil.move(str(staged_file), str(renamed_target))
-                    renamed_count += 1
-                    total_extracted_size += file_size
-
-    shutil.rmtree(staging_folder, ignore_errors=True)
-    return new_count, skipped_count, renamed_count, total_extracted_size
+def _print_extraction_footer(
+    used_backend, elapsed, new_cnt, skipped_cnt, renamed_cnt, extracted_sz, final_folder
+):
+    print("\n" + "=" * 60)
+    print("DECOMPRESSION TERMINEE")
+    print("=" * 60)
+    print(f"Moteur             : {describe_backend(used_backend)}")
+    print(f"Temps total         : {elapsed:.2f} s")
+    print(f"Nouveaux fichiers   : {new_cnt}")
+    if skipped_cnt:
+        print(f"Fichiers identiques : {skipped_cnt} (non dupliques)")
+    if renamed_cnt:
+        print(f"Fichiers renomes    : {renamed_cnt} (conflits evites)")
+    print(f"Taille extraite     : {format_size(extracted_sz)}")
+    print(f"Emplacement         : {final_folder}")
+    print("=" * 60)
 
 
 def decompress_single_archive(
@@ -179,42 +119,30 @@ def decompress_single_archive(
     destination_root, final_folder = resolve_extraction_paths(
         archive_path, destination_input, create_subfolder=create_subfolder
     )
+    print_header = show_header and not quiet
+    print_footer = show_footer and not quiet
 
     # Vérification préventive : l'archive est-elle déjà 100% extraite et identique ?
-    is_identical, total_files, total_sz = check_archive_already_extracted(
+    is_identical, total_files, _total_sz = check_archive_already_extracted(
         archive_path, final_folder
     )
     if is_identical:
-        if show_header and not quiet:
-            print("\n" + "=" * 60)
-            print("DECOMPRESSION")
-            print("=" * 60)
-            print(f"[Source] {archive_path}")
-            print(f"[Destination] {final_folder}")
-            print(f"[Format] {archive_format.upper()}")
-        if show_footer and not quiet:
-            print("\n" + "=" * 60)
-            print("DECOMPRESSION TERMINEE")
-            print("=" * 60)
-            print("Statut             : Deja extrait (100% identique, checksum valide)")
-            print(f"Fichiers ignores    : {total_files} (aucun doublon cree)")
-            print(f"Emplacement         : {final_folder}")
-            print("=" * 60)
+        if print_header:
+            _print_extraction_header(archive_path, final_folder, archive_format)
+        if print_footer:
+            _print_identical_footer(total_files, final_folder)
         return "skip-identical", total_files, 0, final_folder
 
     staging_folder = make_staging_folder(
         destination_root, final_folder, allow_existing_final=True
     )
 
-    if show_header and not quiet:
-        print("\n" + "=" * 60)
-        print("DECOMPRESSION")
-        print("=" * 60)
-        print(f"[Source] {archive_path}")
-        print(f"[Destination] {final_folder}")
-        print(f"[Format] {archive_format.upper()}")
-        print(
-            f"[Threads] {'auto' if requested_threads == 0 else requested_threads} (CPU logique : {effective_threads})"
+    if print_header:
+        _print_extraction_header(
+            archive_path,
+            final_folder,
+            archive_format,
+            (requested_threads, effective_threads),
         )
 
     started_at = time.perf_counter()
@@ -234,24 +162,79 @@ def decompress_single_archive(
         )
         elapsed = time.perf_counter() - started_at
 
-        if show_footer and not quiet:
-            print("\n" + "=" * 60)
-            print("DECOMPRESSION TERMINEE")
-            print("=" * 60)
-            print(f"Moteur             : {describe_backend(used_backend)}")
-            print(f"Temps total         : {elapsed:.2f} s")
-            print(f"Nouveaux fichiers   : {new_cnt}")
-            if skipped_cnt:
-                print(f"Fichiers identiques : {skipped_cnt} (non dupliques)")
-            if renamed_cnt:
-                print(f"Fichiers renomes    : {renamed_cnt} (conflits evites)")
-            print(f"Taille extraite     : {format_size(extracted_sz)}")
-            print(f"Emplacement         : {final_folder}")
-            print("=" * 60)
+        if print_footer:
+            _print_extraction_footer(
+                used_backend, elapsed, new_cnt, skipped_cnt, renamed_cnt,
+                extracted_sz, final_folder,
+            )
         return used_backend, new_cnt + renamed_cnt, extracted_sz, final_folder
     except Exception:
         shutil.rmtree(staging_folder, ignore_errors=True)
         raise
+
+
+def _resolve_batch_destination(target_folder, destination_input):
+    if destination_input:
+        dest_root = Path(destination_input).expanduser()
+        if not dest_root.is_absolute():
+            dest_root = Path.cwd() / dest_root
+    else:
+        dest_root = target_folder
+
+    dest_root = dest_root.resolve()
+    dest_root.mkdir(parents=True, exist_ok=True)
+    return dest_root
+
+
+def _print_batch_header(
+    target_folder, archives, dest_root, create_subfolder, requested_threads, effective_threads
+):
+    print("\n" + "=" * 60)
+    print("DECOMPRESSION PAR LOT")
+    print("=" * 60)
+    print(f"[Dossier source] {target_folder}")
+    print(f"[Archives trouvees] {len(archives)}")
+    print(f"[Destination] {dest_root}")
+    print(
+        f"[Organisation] {'Sous-dossier dedie par archive' if create_subfolder else 'Directement dans la destination'}"
+    )
+    print(
+        f"[Threads] {_threads_label(requested_threads)} (CPU logique : {effective_threads})"
+    )
+    print("=" * 60)
+
+
+def _print_batch_archive_result(used_backend, arch_elapsed, total_size, final_folder):
+    if used_backend == "skip-identical":
+        print(
+            f"  -> Deja extrait (100% identique, decompresssion ignoree) -> {final_folder}"
+        )
+    else:
+        size_label = (
+            f" ({format_size(total_size)})" if total_size is not None else ""
+        )
+        print(f"  -> Reussie en {arch_elapsed:.2f} s{size_label} -> {final_folder}")
+
+
+def _print_batch_summary(
+    archives, successes, failures, total_files_count, total_extracted_size,
+    total_batch_time, dest_root,
+):
+    print("\n" + "=" * 60)
+    print("BILAN DE LA DECOMPRESSION PAR LOT")
+    print("=" * 60)
+    print(f"Archives traitees   : {len(archives)}")
+    print(f"Succes              : {len(successes)}")
+    print(f"Echecs              : {len(failures)}")
+    print(f"Fichiers extraits   : {total_files_count}")
+    print(f"Taille totale       : {format_size(total_extracted_size)}")
+    print(f"Temps total         : {total_batch_time:.2f} s")
+    print(f"Dossier destination : {dest_root}")
+    if failures:
+        print("\nDetails des echecs :")
+        for arch, err in failures:
+            print(f"  - {arch.name} : {err}")
+    print("=" * 60)
 
 
 def decompress_folder_archives(
@@ -270,30 +253,13 @@ def decompress_folder_archives(
     if tools is None:
         tools = detect_toolchain(cli_args)
 
-    if destination_input:
-        dest_root = Path(destination_input).expanduser()
-        if not dest_root.is_absolute():
-            dest_root = Path.cwd() / dest_root
-    else:
-        dest_root = target_folder
-
-    dest_root = dest_root.resolve()
-    dest_root.mkdir(parents=True, exist_ok=True)
+    dest_root = _resolve_batch_destination(target_folder, destination_input)
 
     if not quiet:
-        print("\n" + "=" * 60)
-        print("DECOMPRESSION PAR LOT")
-        print("=" * 60)
-        print(f"[Dossier source] {target_folder}")
-        print(f"[Archives trouvees] {len(archives)}")
-        print(f"[Destination] {dest_root}")
-        print(
-            f"[Organisation] {'Sous-dossier dedie par archive' if create_subfolder else 'Directement dans la destination'}"
+        _print_batch_header(
+            target_folder, archives, dest_root, create_subfolder,
+            requested_threads, effective_threads,
         )
-        print(
-            f"[Threads] {'auto' if requested_threads == 0 else requested_threads} (CPU logique : {effective_threads})"
-        )
-        print("=" * 60)
 
     total_extracted_size = 0
     total_files_count = 0
@@ -327,17 +293,9 @@ def decompress_folder_archives(
                 (archive_path, final_folder, arch_elapsed, total_size, used_backend)
             )
             if not quiet:
-                if used_backend == "skip-identical":
-                    print(
-                        f"  -> Deja extrait (100% identique, decompresssion ignoree) -> {final_folder}"
-                    )
-                else:
-                    size_label = (
-                        f" ({format_size(total_size)})" if total_size is not None else ""
-                    )
-                    print(
-                        f"  -> Reussie en {arch_elapsed:.2f} s{size_label} -> {final_folder}"
-                    )
+                _print_batch_archive_result(
+                    used_backend, arch_elapsed, total_size, final_folder
+                )
         except KeyboardInterrupt:
             if not quiet:
                 print(
@@ -351,124 +309,88 @@ def decompress_folder_archives(
 
     total_batch_time = time.perf_counter() - batch_start
     if not quiet:
-        print("\n" + "=" * 60)
-        print("BILAN DE LA DECOMPRESSION PAR LOT")
-        print("=" * 60)
-        print(f"Archives traitees   : {len(archives)}")
-        print(f"Succes              : {len(successes)}")
-        print(f"Echecs              : {len(failures)}")
-        print(f"Fichiers extraits   : {total_files_count}")
-        print(f"Taille totale       : {format_size(total_extracted_size)}")
-        print(f"Temps total         : {total_batch_time:.2f} s")
-        print(f"Dossier destination : {dest_root}")
-        if failures:
-            print("\nDetails des echecs :")
-            for arch, err in failures:
-                print(f"  - {arch.name} : {err}")
-        print("=" * 60)
+        _print_batch_summary(
+            archives, successes, failures, total_files_count,
+            total_extracted_size, total_batch_time, dest_root,
+        )
     return 0 if not failures else 1
 
 
-def decompress_archive(cli_args=None):
-    configure_console_output()
-    quiet = bool(getattr(cli_args, "quiet", False))
-    raw_input = (
-        cli_args.input
-        if cli_args and cli_args.input
-        else input(
-            "📦 Archive ou dossier d'archives a decompresser (.zip, .tar.xz ou dossier) : "
-        )
-    )
-    input_paths = _resolved_input_paths(raw_input)
-    if len(input_paths) != 1:
-        print("[Erreur] La decompression accepte une seule archive ou un seul dossier d'archives.")
-        return 2
-    input_path = input_paths[0]
-    if not input_path.exists():
-        print(f"[Erreur] '{input_path}' n'existe pas.")
-        return 2
-
-    requested_threads, effective_threads = parse_threads(
-        getattr(cli_args, "threads", "auto")
-    )
-    tools = detect_toolchain(cli_args)
-    if getattr(cli_args, "diagnostic", False):
-        print_diagnostics(tools, requested_threads, effective_threads)
-
-    # Cas 1 : Dossier d'archives
-    if input_path.is_dir():
-        recursive = getattr(cli_args, "recursive", False)
-        archives = find_archive_files(input_path, recursive=recursive)
-        if not archives and not recursive and not (cli_args and cli_args.input):
-            sub_choice = (
-                input(
-                    "Aucune archive au 1er niveau. Rechercher recursivement dans les sous-dossiers ? (o/N) : "
-                )
-                .strip()
-                .lower()
+def _collect_folder_archives(input_path, cli_args, recursive):
+    archives = find_archive_files(input_path, recursive=recursive)
+    if not archives and not recursive and not (cli_args and cli_args.input):
+        sub_choice = (
+            input(
+                "Aucune archive au 1er niveau. Rechercher recursivement dans les sous-dossiers ? (o/N) : "
             )
-            if sub_choice in {"o", "oui", "y", "yes"}:
-                archives = find_archive_files(input_path, recursive=True)
+            .strip()
+            .lower()
+        )
+        if sub_choice in {"o", "oui", "y", "yes"}:
+            archives = find_archive_files(input_path, recursive=True)
+    return archives
 
-        if not archives:
-            if not quiet:
-                print(
-                    f"[Info] Aucune archive (.zip, .tar.xz, .txz) trouvee dans '{input_path}'."
-                )
-            return 0
 
+def _ask_extraction_destination(cli_args, prompt):
+    if cli_args and cli_args.output is not None:
+        return clean_input_path(cli_args.output)
+    return clean_input_path(input(prompt))
+
+
+def _ask_create_subfolder(cli_args):
+    if getattr(cli_args, "no_subfolder", False):
+        return False
+    if cli_args and cli_args.input:
+        return True
+    subfolder_choice = (
+        input("Creer un sous-dossier pour chaque archive ? (O/n, defaut = O) : ")
+        .strip()
+        .lower()
+    )
+    return subfolder_choice not in {"n", "non", "no"}
+
+
+def _decompress_archives_folder(input_path, tools, cli_args, quiet):
+    recursive = getattr(cli_args, "recursive", False)
+    archives = _collect_folder_archives(input_path, cli_args, recursive)
+
+    if not archives:
         if not quiet:
             print(
-                f"[Analyse] {len(archives)} archive(s) detectee(s) dans le dossier."
+                f"[Info] Aucune archive (.zip, .tar.xz, .txz) trouvee dans '{input_path}'."
             )
-        if cli_args and cli_args.output is not None:
-            destination_input = clean_input_path(cli_args.output)
-        else:
-            destination_input = clean_input_path(
-                input(
-                    "Dossier parent de destination (Entree = dans le dossier des archives) : "
-                )
-            )
+        return 0
 
-        if getattr(cli_args, "no_subfolder", False):
-            create_subfolder = False
-        elif not (cli_args and cli_args.input):
-            subfolder_choice = (
-                input(
-                    "Creer un sous-dossier pour chaque archive ? (O/n, defaut = O) : "
-                )
-                .strip()
-                .lower()
-            )
-            create_subfolder = subfolder_choice not in {"n", "non", "no"}
-        else:
-            create_subfolder = True
+    if not quiet:
+        print(f"[Analyse] {len(archives)} archive(s) detectee(s) dans le dossier.")
+    destination_input = _ask_extraction_destination(
+        cli_args,
+        "Dossier parent de destination (Entree = dans le dossier des archives) : ",
+    )
+    create_subfolder = _ask_create_subfolder(cli_args)
 
-        return decompress_folder_archives(
-            input_path,
-            archives,
-            destination_input=destination_input,
-            tools=tools,
-            cli_args=cli_args,
-            create_subfolder=create_subfolder,
-            quiet=quiet,
-        )
+    return decompress_folder_archives(
+        input_path,
+        archives,
+        destination_input=destination_input,
+        tools=tools,
+        cli_args=cli_args,
+        create_subfolder=create_subfolder,
+        quiet=quiet,
+    )
 
-    # Cas 2 : Fichier archive unique
+
+def _decompress_archive_file(input_path, tools, cli_args, quiet):
     try:
         detect_archive_format(input_path)
     except ValueError as exc:
         print(f"[Erreur] {exc}")
         return 2
 
-    if cli_args and cli_args.output is not None:
-        destination_input = clean_input_path(cli_args.output)
-    else:
-        destination_input = clean_input_path(
-            input(
-                "Dossier parent de destination (Entree = a cote de l'archive) : "
-            )
-        )
+    destination_input = _ask_extraction_destination(
+        cli_args,
+        "Dossier parent de destination (Entree = a cote de l'archive) : ",
+    )
 
     create_subfolder = not getattr(cli_args, "no_subfolder", False)
     try:
@@ -491,6 +413,37 @@ def decompress_archive(cli_args=None):
     except Exception as exc:
         print(f"\n[Erreur Fatale] {exc}")
         return 1
+
+
+def decompress_archive(cli_args=None):
+    configure_console_output()
+    quiet = bool(getattr(cli_args, "quiet", False))
+    raw_input = (
+        cli_args.input
+        if cli_args and cli_args.input
+        else input(
+            "📦 Archive ou dossier d'archives a decompresser (.zip, .tar.xz ou dossier) : "
+        )
+    )
+    input_paths = resolve_input_paths(raw_input)
+    if len(input_paths) != 1:
+        print("[Erreur] La decompression accepte une seule archive ou un seul dossier d'archives.")
+        return 2
+    input_path = input_paths[0]
+    if not input_path.exists():
+        print(f"[Erreur] '{input_path}' n'existe pas.")
+        return 2
+
+    requested_threads, effective_threads = parse_threads(
+        getattr(cli_args, "threads", "auto")
+    )
+    tools = detect_toolchain(cli_args)
+    if getattr(cli_args, "diagnostic", False):
+        print_diagnostics(tools, requested_threads, effective_threads)
+
+    if input_path.is_dir():
+        return _decompress_archives_folder(input_path, tools, cli_args, quiet)
+    return _decompress_archive_file(input_path, tools, cli_args, quiet)
 
 
 def _compression_mode(mode):
@@ -795,6 +748,41 @@ def _compress_separate_archives(
     return 0 if failures == 0 else 1
 
 
+def _ask_compression_mode(cli_args):
+    mode = cli_args.mode if cli_args and cli_args.mode else None
+    if not mode:
+        print("\n1. CLASSIQUE - ZIP Deflate, priorite vitesse")
+        print("2. MEDIUM    - ZIP BZip2, meilleur gain d'espace")
+        print("3. ULTRA     - TAR.XZ / LZMA2, multithread si possible")
+        mode = input("\nVotre choix (1, 2 ou 3) : ").strip()
+    return mode
+
+
+def _ask_batch_mode(cli_args, target_folders):
+    batch_mode = getattr(cli_args, "batch_archive", None)
+    if len(target_folders) > 1 and not batch_mode:
+        print("\nPlusieurs dossiers detectes :")
+        print("1. Une seule archive contenant tous les dossiers")
+        print("2. Une archive par dossier")
+        batch_mode = {"1": "single", "2": "separate"}.get(
+            input("\nVotre choix (1 ou 2) : ").strip()
+        )
+        if batch_mode is None:
+            return None
+    return batch_mode or "single"
+
+
+def _ask_compression_output(cli_args, batch_mode):
+    if cli_args and cli_args.output is not None:
+        return clean_input_path(cli_args.output)
+    output_prompt = (
+        "Dossier de sortie (Entree = archives a cote de chaque dossier source) : "
+        if batch_mode == "separate"
+        else "Chemin de sortie (Entree = archive a cote du dossier source) : "
+    )
+    return clean_input_path(input(output_prompt))
+
+
 def compress_folder(cli_args=None):
     configure_console_output()
     print("\n        SUDMEDIA FOLDER COMPRESSOR - FAST ENGINE\n")
@@ -806,7 +794,7 @@ def compress_folder(cli_args=None):
             "📂 Dossier a compresser (glissez-deposez ou nom) : "
         )
     )
-    target_folders = _resolved_input_paths(raw_input)
+    target_folders = resolve_input_paths(raw_input)
     if not target_folders:
         print("[Erreur] Aucun dossier indique.")
         return 2
@@ -828,61 +816,23 @@ def compress_folder(cli_args=None):
     exclude_files = _split_exclusion_values(getattr(cli_args, "exclude_file", []))
     exclude_extensions = _split_exclusion_values(getattr(cli_args, "exclude_extension", []))
 
-    mode = cli_args.mode if cli_args and cli_args.mode else None
-    if not mode:
-        print("\n1. CLASSIQUE - ZIP Deflate, priorite vitesse")
-        print("2. MEDIUM    - ZIP BZip2, meilleur gain d'espace")
-        print("3. ULTRA     - TAR.XZ / LZMA2, multithread si possible")
-        mode = input("\nVotre choix (1, 2 ou 3) : ").strip()
+    mode = _ask_compression_mode(cli_args)
     ext, mode_label = _compression_mode(mode)
     if ext is None:
         print("[Erreur] Choix invalide.")
         return 2
 
-    batch_mode = getattr(cli_args, "batch_archive", None)
-    if len(target_folders) > 1 and not batch_mode:
-        print("\nPlusieurs dossiers detectes :")
-        print("1. Une seule archive contenant tous les dossiers")
-        print("2. Une archive par dossier")
-        batch_mode = {"1": "single", "2": "separate"}.get(
-            input("\nVotre choix (1 ou 2) : ").strip()
-        )
-        if batch_mode is None:
-            print("[Erreur] Choix invalide.")
-            return 2
-    if not batch_mode:
-        batch_mode = "single"
+    batch_mode = _ask_batch_mode(cli_args, target_folders)
+    if batch_mode is None:
+        print("[Erreur] Choix invalide.")
+        return 2
 
-    if cli_args and cli_args.output is not None:
-        output_input = clean_input_path(cli_args.output)
-    else:
-        output_prompt = (
-            "Dossier de sortie (Entree = archives a cote de chaque dossier source) : "
-            if batch_mode == "separate"
-            else "Chemin de sortie (Entree = archive a cote du dossier source) : "
-        )
-        output_input = clean_input_path(input(output_prompt))
+    output_input = _ask_compression_output(cli_args, batch_mode)
     engine = getattr(cli_args, "engine", "auto")
     verify_mode = getattr(cli_args, "verify", "quick")
 
-    if batch_mode == "separate":
-        return _compress_separate_archives(
-            target_folders,
-            mode,
-            mode_label,
-            ext,
-            output_input,
-            tools,
-            requested_threads,
-            quiet,
-            exclude_folders,
-            exclude_files,
-            exclude_extensions,
-            engine,
-            verify_mode,
-        )
-
-    return _compress_one_archive(
+    compress = _compress_separate_archives if batch_mode == "separate" else _compress_one_archive
+    return compress(
         target_folders,
         mode,
         mode_label,
@@ -960,7 +910,7 @@ def main(argv=None):
     args = build_parser().parse_args(argv)
     action = args.action
     if action is None and args.input:
-        input_paths = _resolved_input_paths(args.input)
+        input_paths = resolve_input_paths(args.input)
         input_path = input_paths[0] if input_paths else Path()
         if len(input_paths) == 1 and input_path.is_file():
             try:

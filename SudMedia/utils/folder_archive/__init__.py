@@ -23,6 +23,7 @@ from .extraction import (
     extract_zip_python,
     inspect_zip_for_extraction,
 )
+from .merge import check_archive_already_extracted, smart_merge_extracted
 from .models import CompressionBackendError, ExtractionBackendError, Toolchain
 from .toolchain import (
     build_7zip_listfile,
@@ -55,6 +56,7 @@ __all__ = [
     "XZ_MAGIC",
     "add_entries_to_tar",
     "build_7zip_listfile",
+    "check_archive_already_extracted",
     "compress_tar_xz_external_7zip",
     "compress_tar_xz_external_xz",
     "compress_tar_xz_python",
@@ -85,6 +87,7 @@ __all__ = [
     "run_command",
     "safe_unlink",
     "select_backend",
+    "smart_merge_extracted",
     "stream_tar_to_process",
     "thread_switch_7zip",
     "thread_switch_xz",

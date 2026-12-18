@@ -1,5 +1,6 @@
 """Module image : extensions multimédias, configuration Pillow, redimensionnement et sauvegarde."""
 
+from .cli import collect_image_inputs, print_image_size, print_original_dimensions
 from .constants import (
     IMAGE_EXTENSIONS,
     IMAGE_OUTPUT_FORMATS,
@@ -23,6 +24,7 @@ __all__ = [
     "MEDIA_EXTENSIONS",
     "RESIZE_METHODS",
     "VIDEO_EXTENSIONS",
+    "collect_image_inputs",
     "configure_pillow",
     "get_original_image_quality",
     "image_save_options",
@@ -31,5 +33,7 @@ __all__ = [
     "open_image",
     "prepare_image_for_format",
     "prepare_image_for_quality",
+    "print_image_size",
+    "print_original_dimensions",
     "resize_image",
 ]

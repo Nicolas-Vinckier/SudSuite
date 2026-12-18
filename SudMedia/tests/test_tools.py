@@ -9,8 +9,8 @@ import zipfile
 from pathlib import Path
 from unittest import mock
 
+from SudCore.files import split_input_paths
 from SudMedia.folder_compressor import (
-    _split_input_paths,
     build_parser,
     compress_folder,
     decompress_archive,
@@ -24,7 +24,7 @@ from SudMedia.utils.filesystem import (
 from SudMedia.utils.folder_archive import ExtractionBackendError
 from SudMedia.utils.folder_archive import compress_zip_python, extract_zip_python, Toolchain
 from SudMedia.utils.folder_archive.extraction import inspect_zip_for_extraction
-from SudMedia.folder_weight import scan_folder as scan_folder_weights
+from SudMedia.folder_weight import scan_folder_weights
 from SudMedia.image_renamer import format_timestamp, get_unique_filename
 from SudMedia import image_sorting
 from SudMedia.image_sorting import get_date_from_file, valider_dossiers
@@ -104,7 +104,7 @@ class ArchiveToolTests(unittest.TestCase):
         raw_input = '"T:\\CLIENTS\\Projet A" "T:\\CLIENTS\\Projet B"'
 
         self.assertEqual(
-            _split_input_paths(raw_input),
+            split_input_paths(raw_input),
             ["T:\\CLIENTS\\Projet A", "T:\\CLIENTS\\Projet B"],
         )
 

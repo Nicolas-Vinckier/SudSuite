@@ -1,102 +1,20 @@
 import argparse
-import hashlib
 import json
 import os
-import shutil
 import sys
-import time
-import uuid
-from datetime import datetime, timedelta, timezone
-from dataclasses import dataclass
 from pathlib import Path
 
-from SudCore.console import console_supports_utf8, get_emojis, safe_print
-from SudCore.files import atomic_write_json
-from SudCore.format import format_elapsed
+from SudCore.console import safe_print
+from SudGit.folder_sync.engine import run_once
+from SudGit.folder_sync.live import run_live
+from SudGit.folder_sync.models import (
+    DEFAULT_EXCLUDED_DIRS,
+    DEFAULT_LABELS,
+    DEFAULT_TRASH_RETENTION_DAYS,
+    E,
+)
 
-_UTF8_SYSTEM = console_supports_utf8()
-E = get_emojis(_UTF8_SYSTEM)
-SCRIPT_DIR = Path(__file__).resolve().parent
-STATE_DIR = SCRIPT_DIR / ".sud_folder_sync_state"
-DEFAULT_CONFIG_PATH = SCRIPT_DIR / "sud_folder_sync_config.json"
-DEFAULT_LABELS = ("Gauche", "Droite")
-DEFAULT_TRASH_RETENTION_DAYS = 30
-
-
-DEFAULT_EXCLUDED_DIRS = {
-    ".git",
-    ".svn",
-    ".hg",
-    "__pycache__",
-    "node_modules",
-    ".venv",
-    "venv",
-    ".idea",
-    ".vscode",
-    ".sud_folder_sync_state",
-}
-
-
-@dataclass(frozen=True)
-class FileInfo:
-    relative_path: Path
-    absolute_path: Path
-    size: int
-    created_ns: int
-    modified_ns: int
-
-    @property
-    def sync_key(self):
-        return (self.created_ns, self.modified_ns, self.size)
-
-
-@dataclass
-class SyncStats:
-    copied_left_to_right: int = 0
-    copied_right_to_left: int = 0
-    deleted_left: int = 0
-    deleted_right: int = 0
-    unchanged: int = 0
-    conflicts: int = 0
-    errors: int = 0
-
-    @property
-    def changes(self):
-        return (
-            self.copied_left_to_right
-            + self.copied_right_to_left
-            + self.deleted_left
-            + self.deleted_right
-        )
-
-
-class CompactRenderer:
-    def __init__(self):
-        self.line_length = 0
-        self.width = shutil.get_terminal_size((100, 24)).columns
-
-    def render(self, line):
-        width = shutil.get_terminal_size((self.width, 24)).columns
-        self.width = max(20, width)
-        clean_line = line.replace("\n", " ")
-        visible = clean_line[: self.width - 1]
-        padding = max(0, self.line_length - len(visible))
-        safe_print("\r" + visible + (" " * padding), end="", flush=True)
-        self.line_length = len(visible)
-
-    def close(self):
-        if self.line_length:
-            safe_print("")
-
-
-def add_stats(total, current):
-    total.copied_left_to_right += current.copied_left_to_right
-    total.copied_right_to_left += current.copied_right_to_left
-    total.deleted_left += current.deleted_left
-    total.deleted_right += current.deleted_right
-    total.unchanged += current.unchanged
-    total.conflicts += current.conflicts
-    total.errors += current.errors
+DEFAULT_CONFIG_PATH = Path(__file__).resolve().parent / "sud_folder_sync_config.json"
 
 
 def print_banner():
@@ -134,502 +52,6 @@ def load_labels(config_path=None):
            or not label.isprintable() for label in labels):
         raise ValueError("left_label et right_label doivent être des textes non vides sur une ligne.")
     return tuple(label.strip() for label in labels)
-
-
-def should_skip_dir(dir_name, excluded_dirs):
-    return dir_name in excluded_dirs
-
-
-def scan_folder(root, excluded_dirs):
-    files = {}
-    def scan_error(exc):
-        raise exc
-
-    for current_root, dirnames, filenames in os.walk(root, onerror=scan_error):
-        dirnames[:] = [
-            d for d in dirnames if not should_skip_dir(d, excluded_dirs)
-        ]
-        current_path = Path(current_root)
-        for filename in filenames:
-            absolute_path = current_path / filename
-            stat = absolute_path.stat()
-
-            relative_path = absolute_path.relative_to(root)
-            files[relative_path] = FileInfo(
-                relative_path=relative_path,
-                absolute_path=absolute_path,
-                size=stat.st_size,
-                created_ns=stat.st_ctime_ns,
-                modified_ns=stat.st_mtime_ns,
-            )
-    return files
-
-
-def ensure_root_available(root):
-    if not root.is_dir():
-        raise OSError(f"Dossier inaccessible pendant la synchronisation : {root}")
-
-
-def deletion_plan(left_files, right_files, previous_state):
-    planned = []
-    for relative_path in sorted(set(left_files) ^ set(right_files), key=lambda p: str(p).lower()):
-        if str(relative_path) not in previous_state:
-            continue
-        if relative_path in left_files:
-            planned.append(("left", left_files[relative_path]))
-        else:
-            planned.append(("right", right_files[relative_path]))
-    return planned
-
-
-def write_deletion_manifest(left_root, right_root, planned, dry_run, labels=DEFAULT_LABELS):
-    if not planned:
-        return None, None
-    run_id = datetime.now().strftime("%Y-%m-%d-%H-%M-%S") + "-" + uuid.uuid4().hex[:8]
-    pair_id = state_file_for(left_root, right_root).stem
-    manifest_dir = STATE_DIR / "deletion_plans" / pair_id
-    manifest_path = manifest_dir / f"{run_id}.txt"
-    trash_dir = STATE_DIR / "trash" / pair_id / run_id
-    if dry_run:
-        return manifest_path, trash_dir
-    manifest_dir.mkdir(parents=True, exist_ok=True)
-    timestamp = datetime.now().strftime("%Y-%m-%d-%H-%M-%S")
-    with manifest_path.open("x", encoding="utf-8") as handle:
-        handle.write(f"# Suppressions prévues : {timestamp}\n")
-        handle.write(f"# {labels[0]} : {left_root}\n# {labels[1]} : {right_root}\n")
-        handle.write(f"# Tampon : {trash_dir}\n")
-        for side, info in planned:
-            handle.write(f"{side} | {info.relative_path} | {timestamp}\n")
-        handle.flush()
-        os.fsync(handle.fileno())
-    return manifest_path, trash_dir
-
-
-def cleanup_expired_trash(left_root, right_root, retention_days):
-    trash_root = STATE_DIR / "trash" / state_file_for(left_root, right_root).stem
-    if not trash_root.exists():
-        return
-    cutoff = datetime.now(timezone.utc) - timedelta(days=retention_days)
-    for run_dir in trash_root.iterdir():
-        if not run_dir.is_dir():
-            continue
-        created = datetime.fromtimestamp(run_dir.stat().st_mtime, timezone.utc)
-        if created < cutoff:
-            shutil.rmtree(run_dir)
-
-
-def archive_file(info, root, side, trash_dir):
-    source = root / info.relative_path
-    if not source.is_file() or source.stat().st_size != info.size:
-        raise OSError(f"Fichier modifié ou inaccessible depuis le scan : {source}")
-    destination = trash_dir / side / info.relative_path
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    if destination.exists():
-        raise FileExistsError(destination)
-    shutil.move(str(source), str(destination))
-    cleanup_empty_parents(source, root)
-
-
-def state_file_for(left_root, right_root):
-    pair_id = hashlib.sha256(
-        f"{left_root}|{right_root}".encode("utf-8", errors="replace")
-    ).hexdigest()[:16]
-    return STATE_DIR / f"{pair_id}.json"
-
-
-def load_state(left_root, right_root):
-    state_path = state_file_for(left_root, right_root)
-    if not state_path.exists():
-        return {}
-    try:
-        with state_path.open("r", encoding="utf-8") as handle:
-            data = json.load(handle)
-    except (OSError, json.JSONDecodeError) as exc:
-        safe_print(f"{E['WARN']}  État de synchro illisible, ignoré : {exc}")
-        return {}
-    return data.get("files", {})
-
-
-def save_state(left_root, right_root, left_files, right_files, dry_run=False):
-    if dry_run:
-        return
-
-    files = {}
-    for relative_path in set(left_files) | set(right_files):
-        info = left_files.get(relative_path) or right_files.get(relative_path)
-        files[str(relative_path)] = {
-            "size": info.size,
-            "created_ns": info.created_ns,
-            "modified_ns": info.modified_ns,
-        }
-
-    payload = {
-        "left": str(left_root),
-        "right": str(right_root),
-        "updated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
-        "files": files,
-    }
-
-    atomic_write_json(state_file_for(left_root, right_root), payload)
-
-
-def quick_signature(root, excluded_dirs):
-    files_count = 0
-    total_size = 0
-    newest_mtime = 0
-    newest_ctime = 0
-
-    ensure_root_available(root)
-
-    def scan_error(exc):
-        raise exc
-
-    for current_root, dirnames, filenames in os.walk(root, onerror=scan_error):
-        dirnames[:] = [
-            d for d in dirnames if not should_skip_dir(d, excluded_dirs)
-        ]
-        for filename in filenames:
-            path = Path(current_root) / filename
-            stat = path.stat()
-            files_count += 1
-            total_size += stat.st_size
-            newest_mtime = max(newest_mtime, stat.st_mtime_ns)
-            newest_ctime = max(newest_ctime, stat.st_ctime_ns)
-
-    return (files_count, total_size, newest_mtime, newest_ctime)
-
-
-def choose_source(left_info, right_info, prefer):
-    if left_info.sync_key == right_info.sync_key:
-        return None
-
-    # shutil.copy2 preserve la date de modification, mais Windows ne permet pas
-    # de restaurer simplement la date de création. Sans cette tolérance, un
-    # fichier fraîchement copié pourrait être recopié en boucle au passage suivant.
-    if (
-        left_info.modified_ns == right_info.modified_ns
-        and left_info.size == right_info.size
-    ):
-        return None
-
-    if prefer in {"left", "right"}:
-        return prefer
-
-    left_score = (left_info.modified_ns, left_info.created_ns, left_info.size)
-    right_score = (right_info.modified_ns, right_info.created_ns, right_info.size)
-
-    if left_score > right_score:
-        return "left"
-    if right_score > left_score:
-        return "right"
-    return "conflict"
-
-
-def copy_file(source, destination, dry_run=False):
-    if dry_run:
-        return
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    temp_path = destination.with_name(f".{destination.name}.sudsync_tmp")
-    shutil.copy2(source, temp_path)
-    os.replace(temp_path, destination)
-
-
-def cleanup_empty_parents(path, root):
-    current = path.parent
-    while current != root and root in current.parents:
-        try:
-            current.rmdir()
-        except OSError:
-            break
-        current = current.parent
-
-
-def sync_once(
-    left_root,
-    right_root,
-    excluded_dirs,
-    prefer="newer",
-    dry_run=False,
-    propagate_deletes=False,
-    verbose=True,
-    trash_retention_days=DEFAULT_TRASH_RETENTION_DAYS,
-    direction="both",
-    labels=DEFAULT_LABELS,
-):
-    if direction not in {"both", "left-to-right", "right-to-left"}:
-        raise ValueError(f"Sens de synchronisation invalide : {direction}")
-    source = {"both": None, "left-to-right": "left", "right-to-left": "right"}[direction]
-    stats = SyncStats()
-    if verbose:
-        safe_print(f"{E['SEARCH']} Scan metadata :")
-        safe_print(f"   {labels[0]} : {left_root}")
-        safe_print(f"   {labels[1]} : {right_root}")
-
-    ensure_root_available(left_root)
-    ensure_root_available(right_root)
-    left_files = scan_folder(left_root, excluded_dirs)
-    right_files = scan_folder(right_root, excluded_dirs)
-    ensure_root_available(left_root)
-    ensure_root_available(right_root)
-    previous_state = load_state(left_root, right_root) if propagate_deletes else {}
-    all_paths = sorted(set(left_files) | set(right_files), key=lambda p: str(p).lower())
-    planned = deletion_plan(left_files, right_files, previous_state) if propagate_deletes else []
-    planned = [(side, info) for side, info in planned if side != source]
-    deleted_paths = {info.relative_path for _, info in planned}
-    manifest_path, trash_dir = write_deletion_manifest(
-        left_root, right_root, planned, dry_run, labels
-    )
-    if manifest_path and verbose:
-        safe_print(f"{E['WARN']}  {len(planned)} suppression(s) prévue(s) : {manifest_path}")
-        if not dry_run:
-            safe_print(f"{E['FOLDER']} Tampon de restauration : {trash_dir}")
-    for side, files in (("left", left_files), ("right", right_files)):
-        count = sum(planned_side == side for planned_side, _ in planned)
-        if files and count == len(files):
-            raise RuntimeError(
-                f"Suppression totale bloquée côté {labels[0] if side == 'left' else labels[1]} ({count} fichiers). "
-                f"Vérifiez la connexion et les deux dossiers. Liste : {manifest_path}. "
-                "Aucun état mis à jour."
-            )
-    if not dry_run:
-        cleanup_expired_trash(left_root, right_root, trash_retention_days)
-
-    for relative_path in all_paths:
-        left_info = left_files.get(relative_path)
-        right_info = right_files.get(relative_path)
-        left_path = left_root / relative_path
-        right_path = right_root / relative_path
-
-        try:
-            if left_info and not right_info:
-                if relative_path in deleted_paths:
-                    prefix = E["TEST"] if dry_run else E["WARN"]
-                    if verbose:
-                        safe_print(f"{prefix} Suppression propagée sur {labels[0]} : {relative_path}")
-                    if not dry_run:
-                        archive_file(left_info, left_root, "left", trash_dir)
-                    stats.deleted_left += 1
-                elif source != "right":
-                    prefix = E["TEST"] if dry_run else E["COPY"]
-                    if verbose:
-                        safe_print(f"{prefix} {labels[0]} -> {labels[1]} : {relative_path}")
-                    copy_file(left_path, right_path, dry_run=dry_run)
-                    stats.copied_left_to_right += 1
-            elif right_info and not left_info:
-                if relative_path in deleted_paths:
-                    prefix = E["TEST"] if dry_run else E["WARN"]
-                    if verbose:
-                        safe_print(f"{prefix} Suppression propagée sur {labels[1]} : {relative_path}")
-                    if not dry_run:
-                        archive_file(right_info, right_root, "right", trash_dir)
-                    stats.deleted_right += 1
-                elif source != "left":
-                    prefix = E["TEST"] if dry_run else E["COPY"]
-                    if verbose:
-                        safe_print(f"{prefix} {labels[1]} -> {labels[0]} : {relative_path}")
-                    copy_file(right_path, left_path, dry_run=dry_run)
-                    stats.copied_right_to_left += 1
-            elif left_info and right_info:
-                source_side = choose_source(left_info, right_info, source or prefer)
-                if source_side is None:
-                    stats.unchanged += 1
-                elif source_side == "left":
-                    prefix = E["TEST"] if dry_run else E["SYNC"]
-                    if verbose:
-                        safe_print(f"{prefix} {labels[0]} -> {labels[1]} : {relative_path}")
-                    copy_file(left_path, right_path, dry_run=dry_run)
-                    stats.copied_left_to_right += 1
-                elif source_side == "right":
-                    prefix = E["TEST"] if dry_run else E["SYNC"]
-                    if verbose:
-                        safe_print(f"{prefix} {labels[1]} -> {labels[0]} : {relative_path}")
-                    copy_file(right_path, left_path, dry_run=dry_run)
-                    stats.copied_right_to_left += 1
-                else:
-                    if verbose:
-                        safe_print(
-                            f"{E['WARN']}  Conflit ignoré (dates identiques, contenu metadata différent) : {relative_path}"
-                        )
-                    stats.conflicts += 1
-        except OSError as exc:
-            if verbose:
-                safe_print(f"{E['ERROR']} Erreur sur {relative_path} : {exc}")
-            stats.errors += 1
-
-    if not dry_run and not stats.errors:
-        ensure_root_available(left_root)
-        ensure_root_available(right_root)
-        # En sens unique, seuls les fichiers connus de la source permettent
-        # d'identifier ses suppressions lors des passages suivants.
-        save_state(
-            left_root,
-            right_root,
-            scan_folder(left_root, excluded_dirs) if source != "right" else {},
-            scan_folder(right_root, excluded_dirs) if source != "left" else {},
-        )
-    return stats
-
-
-def print_stats(stats, elapsed, labels=DEFAULT_LABELS):
-    safe_print("\n" + "=" * 52)
-    safe_print(f"{E['CHART']} Bilan SudFolder Sync")
-    safe_print(f"  {E['COPY']} {labels[0]} -> {labels[1]} : {stats.copied_left_to_right}")
-    safe_print(f"  {E['COPY']} {labels[1]} -> {labels[0]} : {stats.copied_right_to_left}")
-    safe_print(f"  {E['WARN']}  Supprimés {labels[0]} : {stats.deleted_left}")
-    safe_print(f"  {E['WARN']}  Supprimés {labels[1]} : {stats.deleted_right}")
-    safe_print(f"  {E['SUCCESS']} Inchangés       : {stats.unchanged}")
-    safe_print(f"  {E['WARN']}  Conflits ignorés  : {stats.conflicts}")
-    safe_print(f"  {E['ERROR']} Erreurs          : {stats.errors}")
-    safe_print(f"  {E['HOURGLASS']} Durée           : {format_elapsed(elapsed)}")
-    safe_print("=" * 52)
-
-
-def run_once(
-    left_root,
-    right_root,
-    excluded_dirs,
-    prefer,
-    dry_run,
-    propagate_deletes,
-    verbose=True,
-    trash_retention_days=DEFAULT_TRASH_RETENTION_DAYS,
-    direction="both",
-    labels=DEFAULT_LABELS,
-):
-    started = time.time()
-    stats = sync_once(
-        left_root,
-        right_root,
-        excluded_dirs,
-        prefer,
-        dry_run,
-        propagate_deletes,
-        verbose,
-        trash_retention_days,
-        direction,
-        labels,
-    )
-    elapsed = time.time() - started
-    if verbose:
-        print_stats(stats, elapsed, labels)
-    return stats
-
-
-def compact_status_line(
-    iteration,
-    last_status,
-    last_stats,
-    total_stats,
-    last_duration,
-    interval,
-    remaining,
-    labels=DEFAULT_LABELS,
-):
-    return (
-        f"{E['SYNC']} Pass {iteration} | next {remaining}/{interval}s | "
-        f"total chg:{total_stats.changes} err:{total_stats.errors} conf:{total_stats.conflicts} | "
-        f"last chg:{last_stats.changes} err:{last_stats.errors} conf:{last_stats.conflicts} | "
-        f"{labels[0]}>{labels[1]}:{total_stats.copied_left_to_right} "
-        f"{labels[1]}>{labels[0]}:{total_stats.copied_right_to_left} "
-        f"del:{total_stats.deleted_left}/{total_stats.deleted_right} | "
-        f"scan:{format_elapsed(last_duration)} | {last_status}"
-    )
-
-
-def run_live(
-    left_root,
-    right_root,
-    excluded_dirs,
-    prefer,
-    dry_run,
-    interval,
-    propagate_deletes,
-    compact=False,
-    trash_retention_days=DEFAULT_TRASH_RETENTION_DAYS,
-    direction="both",
-    labels=DEFAULT_LABELS,
-):
-    if not compact:
-        safe_print(
-            f"\n{E['SYNC']} Mode live actif : vérification toutes les {interval}s."
-        )
-        safe_print("Appuyez sur Ctrl+C pour arrêter.\n")
-
-    previous_signature = None
-    iteration = 1
-    total_stats = SyncStats()
-    last_stats = SyncStats()
-    last_status = "Initialisation"
-    last_duration = 0.0
-    renderer = CompactRenderer() if compact else None
-
-    try:
-        while True:
-            started = time.time()
-            if not compact:
-                safe_print(f"\n--- {E['SYNC']} Passage n°{iteration} ---")
-            current_signature = (
-                quick_signature(left_root, excluded_dirs),
-                quick_signature(right_root, excluded_dirs),
-            )
-
-            if previous_signature == current_signature:
-                last_stats = SyncStats()
-                last_status = "Aucun changement metadata détecté"
-                if not compact:
-                    safe_print(
-                        f"{E['SUCCESS']} Aucun changement metadata détecté, synchro ignorée."
-                    )
-            else:
-                last_stats = run_once(
-                    left_root,
-                    right_root,
-                    excluded_dirs,
-                    prefer,
-                    dry_run,
-                    propagate_deletes,
-                    verbose=not compact,
-                    trash_retention_days=trash_retention_days,
-                    direction=direction,
-                    labels=labels,
-                )
-                add_stats(total_stats, last_stats)
-                if last_stats.errors:
-                    last_status = "Terminé avec erreur(s)"
-                elif last_stats.conflicts:
-                    last_status = "Terminé avec conflit(s)"
-                elif last_stats.changes:
-                    last_status = "Changements synchronisés"
-                else:
-                    last_status = "Scan complet, aucun changement"
-                previous_signature = (
-                    quick_signature(left_root, excluded_dirs),
-                    quick_signature(right_root, excluded_dirs),
-                )
-
-            last_duration = time.time() - started
-            iteration += 1
-            if compact:
-                for remaining in range(interval, 0, -1):
-                    renderer.render(
-                        compact_status_line(
-                            iteration - 1,
-                            last_status,
-                            last_stats,
-                            total_stats,
-                            last_duration,
-                            interval,
-                            remaining,
-                            labels,
-                        )
-                    )
-                    time.sleep(1)
-            else:
-                safe_print(f"{E['HOURGLASS']} Attente de {interval}s...")
-                time.sleep(interval)
-    finally:
-        if renderer:
-            renderer.close()
 
 
 def validate_roots(left_root, right_root, labels=DEFAULT_LABELS):
@@ -773,6 +195,81 @@ def build_parser():
     return parser
 
 
+def _resolve_mode(args):
+    if args.once:
+        return "once"
+    if args.live:
+        return "live"
+    return args.mode or ask_mode()
+
+
+def _print_run_summary(labels, direction, delete, dry_run):
+    arrow = {"both": "<->", "left-to-right": "->", "right-to-left": "<-"}[direction]
+    safe_print(f"\n{E['SYNC']} Sens : {labels[0]} {arrow} {labels[1]}")
+    if direction != "both":
+        safe_print("La source fait référence, même si la destination est plus récente.")
+    safe_print(
+        f"\n{E['GEAR']} Comparaison basée sur date de création + date de modification + taille."
+    )
+    safe_print(f"{E['WARN']}  Les suppressions ne sont propagées qu'avec --delete.")
+    if delete:
+        safe_print(
+            f"{E['WARN']}  Propagation des suppressions active, basée sur l'état précédent."
+        )
+    if dry_run:
+        safe_print(
+            f"{E['TEST']} Mode test actif : scan complet, affichage des modifications, aucune copie."
+        )
+
+
+def _execute(mode, args, left_root, right_root, excluded_dirs, dry_run, interval, direction, labels):
+    if mode == "live":
+        run_live(
+            left_root,
+            right_root,
+            excluded_dirs,
+            args.prefer,
+            dry_run,
+            interval,
+            args.delete,
+            args.compact,
+            args.trash_retention_days,
+            direction=direction,
+            labels=labels,
+        )
+    else:
+        run_once(
+            left_root,
+            right_root,
+            excluded_dirs,
+            args.prefer,
+            dry_run,
+            args.delete,
+            trash_retention_days=args.trash_retention_days,
+            direction=direction,
+            labels=labels,
+        )
+
+
+def _run(args):
+    labels = load_labels(args.config)
+    left_root = normalize_root(args.left) if args.left else ask_path(f"Dossier {labels[0]}")
+    right_root = normalize_root(args.right) if args.right else ask_path(f"Dossier {labels[1]}")
+    direction = args.direction or (
+        "both" if args.left and args.right else ask_direction(labels)
+    )
+    mode = _resolve_mode(args)
+    interval = max(10, args.interval)
+    if mode == "live" and not (args.mode or args.live):
+        interval = ask_interval()
+    dry_run = args.dry_run if args.left and args.right else args.dry_run or ask_dry_run()
+    excluded_dirs = DEFAULT_EXCLUDED_DIRS | set(args.exclude_dir)
+
+    validate_roots(left_root, right_root, labels)
+    _print_run_summary(labels, direction, args.delete, dry_run)
+    _execute(mode, args, left_root, right_root, excluded_dirs, dry_run, interval, direction, labels)
+
+
 def main():
     if os.name == "nt":
         os.system("color")
@@ -784,74 +281,7 @@ def main():
         parser.error("--trash-retention-days doit être au moins 1")
 
     try:
-        labels = load_labels(args.config)
-        left_root = normalize_root(args.left) if args.left else ask_path(f"Dossier {labels[0]}")
-        right_root = normalize_root(args.right) if args.right else ask_path(f"Dossier {labels[1]}")
-        direction = args.direction or (
-            "both" if args.left and args.right else ask_direction(labels)
-        )
-        mode = args.mode
-        if args.once:
-            mode = "once"
-        elif args.live:
-            mode = "live"
-        if not mode:
-            mode = ask_mode()
-
-        interval = max(10, args.interval)
-        if mode == "live" and not (args.mode or args.live):
-            interval = ask_interval()
-        dry_run = args.dry_run if args.left and args.right else args.dry_run or ask_dry_run()
-        excluded_dirs = DEFAULT_EXCLUDED_DIRS | set(args.exclude_dir)
-
-        validate_roots(left_root, right_root, labels)
-
-        arrow = {"both": "<->", "left-to-right": "->", "right-to-left": "<-"}[direction]
-        safe_print(f"\n{E['SYNC']} Sens : {labels[0]} {arrow} {labels[1]}")
-        if direction != "both":
-            safe_print("La source fait référence, même si la destination est plus récente.")
-        safe_print(
-            f"\n{E['GEAR']} Comparaison basée sur date de création + date de modification + taille."
-        )
-        safe_print(
-            f"{E['WARN']}  Les suppressions ne sont propagées qu'avec --delete."
-        )
-        if args.delete:
-            safe_print(
-                f"{E['WARN']}  Propagation des suppressions active, basée sur l'état précédent."
-            )
-        if dry_run:
-            safe_print(
-                f"{E['TEST']} Mode test actif : scan complet, affichage des modifications, aucune copie."
-            )
-
-        if mode == "live":
-            run_live(
-                left_root,
-                right_root,
-                excluded_dirs,
-                args.prefer,
-                dry_run,
-                interval,
-                args.delete,
-                args.compact,
-                args.trash_retention_days,
-                direction=direction,
-                labels=labels,
-            )
-        else:
-            run_once(
-                left_root,
-                right_root,
-                excluded_dirs,
-                args.prefer,
-                dry_run,
-                args.delete,
-                trash_retention_days=args.trash_retention_days,
-                direction=direction,
-                labels=labels,
-            )
-
+        _run(args)
     except KeyboardInterrupt:
         safe_print(f"\n{E['BYE']} Arrêt demandé. Fermeture de SudFolder Sync.")
     except Exception as exc:

@@ -292,6 +292,69 @@ def default_output_path(output_format: str, name: str = "qr_code") -> Path:
     return Path.cwd() / "QR_Codes" / f"{name}.{output_format}"
 
 
+def _ask_render_options(options: dict[str, object]) -> None:
+    """Demande format, couleurs, taille, marge et correction d'erreur."""
+    print("\n--- Rendu ---")
+    output_format = _choice("Format", ("png", "webp", "jpeg"), str(options["output_format"]))
+    options["output_format"] = output_format
+    fill_color = str(options["fill_color"])
+    back_color = str(options["back_color"])
+    options["fill_color"] = input(f"Couleur du QR [{fill_color}] : ").strip() or fill_color
+    options["back_color"] = input(f"Couleur du fond [{back_color}] : ").strip() or back_color
+    if output_format in {"png", "webp"}:
+        options["transparent"] = _yes_no("Fond transparent", False)
+    options["box_size"] = _ask_int(
+        "Taille des modules en pixels",
+        int(options["box_size"]),
+        minimum=BOX_SIZE_LIMITS[0],
+        maximum=BOX_SIZE_LIMITS[1],
+    )
+    options["border"] = _ask_int(
+        "Marge autour du QR",
+        int(options["border"]),
+        minimum=BORDER_LIMITS[0],
+        maximum=BORDER_LIMITS[1],
+    )
+
+    print("\n--- Fiabilite ---")
+    options["error_correction"] = _described_choice(
+        "Correction d'erreur",
+        tuple(ERROR_CORRECTION_LEVELS.items()),
+        str(options["error_correction"]),
+    )
+
+
+def _ask_advanced_options(data: str, options: dict[str, object]) -> None:
+    """Demande version, modules arrondis et logo."""
+    print("\n--- Options avancees ---")
+    if _yes_no("Forcer une version QR precise", False):
+        options["version"] = _ask_qr_version(data, str(options["error_correction"]))
+    options["rounded"] = _yes_no("Modules arrondis", False)
+    logo = _ask_optional_path("Logo central (laisser vide pour aucun)")
+    options["logo"] = logo
+    if logo:
+        options["logo_ratio"] = _ask_float(
+            "Taille du logo, ratio du QR", float(options["logo_ratio"]), 0.01, 0.35
+        )
+        if options["error_correction"] in {"L", "M"}:
+            print("Conseil : avec un logo, Q ou H est plus fiable.")
+            if _yes_no("Passer automatiquement en correction H", True):
+                options["error_correction"] = "H"
+
+
+def _ask_output(output_format: str) -> tuple[Path, bool]:
+    """Demande le dossier, le nom et le remplacement ; retourne (chemin, écrasement)."""
+    print("\n--- Sortie ---")
+    default_folder = Path.cwd() / "QR_Codes"
+    folder_input = input(f"Dossier de sortie [{default_folder}] : ").strip().strip('"')
+    output_folder = Path(folder_input) if folder_input else default_folder
+    name_input = input("Nom du fichier sans extension [qr_code] : ").strip()
+    output_name = name_input or "qr_code"
+    output = output_folder / f"{output_name}.{output_format}"
+    overwrite = _yes_no("Remplacer le fichier s'il existe", False)
+    return output, overwrite
+
+
 def interactive_config() -> QRCodeConfig:
     data = input("Contenu du QR code (URL, texte, Wi-Fi, vCard...) : ").strip()
     if not data:
@@ -307,83 +370,35 @@ def interactive_config() -> QRCodeConfig:
         ),
         "standard",
     )
-    defaults = default_config_for_preset(preset)
-
-    output_format = str(defaults["output_format"])
-    error_correction = str(defaults["error_correction"])
-    box_size = int(defaults["box_size"])
-    border = int(defaults["border"])
-    fill_color = str(defaults["fill_color"])
-    back_color = str(defaults["back_color"])
-    transparent = False
-    rounded = False
-    version = None
-    logo = None
-    logo_ratio = float(defaults["logo_ratio"])
+    options: dict[str, object] = {
+        **default_config_for_preset(preset),
+        "transparent": False,
+        "rounded": False,
+        "version": None,
+        "logo": None,
+    }
 
     if preset in {"standard", "advanced"}:
-        print("\n--- Rendu ---")
-        output_format = _choice("Format", ("png", "webp", "jpeg"), output_format)
-        fill_color = input(f"Couleur du QR [{fill_color}] : ").strip() or fill_color
-        back_color = input(f"Couleur du fond [{back_color}] : ").strip() or back_color
-        if output_format in {"png", "webp"}:
-            transparent = _yes_no("Fond transparent", False)
-        box_size = _ask_int(
-            "Taille des modules en pixels",
-            box_size,
-            minimum=BOX_SIZE_LIMITS[0],
-            maximum=BOX_SIZE_LIMITS[1],
-        )
-        border = _ask_int(
-            "Marge autour du QR",
-            border,
-            minimum=BORDER_LIMITS[0],
-            maximum=BORDER_LIMITS[1],
-        )
-
-        print("\n--- Fiabilite ---")
-        error_correction = _described_choice(
-            "Correction d'erreur",
-            tuple(ERROR_CORRECTION_LEVELS.items()),
-            error_correction,
-        )
-
+        _ask_render_options(options)
     if preset == "advanced":
-        print("\n--- Options avancees ---")
-        if _yes_no("Forcer une version QR precise", False):
-            version = _ask_qr_version(data, error_correction)
-        rounded = _yes_no("Modules arrondis", False)
-        logo = _ask_optional_path("Logo central (laisser vide pour aucun)")
-        if logo:
-            logo_ratio = _ask_float("Taille du logo, ratio du QR", logo_ratio, 0.01, 0.35)
-            if error_correction in {"L", "M"}:
-                print("Conseil : avec un logo, Q ou H est plus fiable.")
-                if _yes_no("Passer automatiquement en correction H", True):
-                    error_correction = "H"
+        _ask_advanced_options(data, options)
 
-    print("\n--- Sortie ---")
-    default_folder = Path.cwd() / "QR_Codes"
-    folder_input = input(f"Dossier de sortie [{default_folder}] : ").strip().strip('"')
-    output_folder = Path(folder_input) if folder_input else default_folder
-    name_input = input("Nom du fichier sans extension [qr_code] : ").strip()
-    output_name = name_input or "qr_code"
-    output = output_folder / f"{output_name}.{output_format}"
-    overwrite = _yes_no("Remplacer le fichier s'il existe", False)
+    output, overwrite = _ask_output(str(options["output_format"]))
 
     return QRCodeConfig(
         data=data,
         output=output,
-        version=version,
-        error_correction=error_correction,
-        box_size=box_size,
-        border=border,
-        fill_color=fill_color,
-        back_color=back_color,
-        transparent=transparent,
-        output_format=output_format,
-        logo=logo,
-        logo_ratio=logo_ratio,
-        rounded=rounded,
+        version=options["version"],
+        error_correction=str(options["error_correction"]),
+        box_size=int(options["box_size"]),
+        border=int(options["border"]),
+        fill_color=str(options["fill_color"]),
+        back_color=str(options["back_color"]),
+        transparent=bool(options["transparent"]),
+        output_format=str(options["output_format"]),
+        logo=options["logo"],
+        logo_ratio=float(options["logo_ratio"]),
+        rounded=bool(options["rounded"]),
         allow_overwrite=overwrite,
     )
 

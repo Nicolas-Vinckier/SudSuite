@@ -50,12 +50,7 @@ def non_negative_int(value):
     return number
 
 
-def build_argument_parser():
-    parser = argparse.ArgumentParser(
-        prog="sudweight.py",
-        description="Analyse le poids d'un dossier et affiche une arborescence par taille.",
-        formatter_class=argparse.RawTextHelpFormatter,
-        epilog=r"""
+_PARSER_EPILOG = r"""
 Exemples :
 
   Questionnaire complet :
@@ -76,8 +71,9 @@ Exemples :
   Profondeur illimitée explicitement :
     python sudweight.py "C:\Users\Moi\Documents" --no-depth-limit --top 10 --exclude
 """
-    )
 
+
+def _add_folder_arguments(parser):
     parser.add_argument(
         "dossier",
         nargs="?",
@@ -91,6 +87,8 @@ Exemples :
         help="Dossier à analyser, chemin absolu ou relatif. Alternative à l'argument positionnel."
     )
 
+
+def _add_depth_arguments(parser):
     depth_group = parser.add_mutually_exclusive_group()
 
     depth_group.add_argument(
@@ -115,6 +113,8 @@ Exemples :
         help="Désactive la limite de profondeur. Équivaut à Entrée dans le questionnaire."
     )
 
+
+def _add_top_argument(parser):
     parser.add_argument(
         "-t",
         "--top",
@@ -128,6 +128,8 @@ Exemples :
         )
     )
 
+
+def _add_exclusion_arguments(parser):
     exclusion_group = parser.add_mutually_exclusive_group()
 
     exclusion_group.add_argument(
@@ -145,6 +147,20 @@ Exemples :
     )
 
     parser.set_defaults(use_exclusions=None)
+
+
+def build_argument_parser():
+    parser = argparse.ArgumentParser(
+        prog="sudweight.py",
+        description="Analyse le poids d'un dossier et affiche une arborescence par taille.",
+        formatter_class=argparse.RawTextHelpFormatter,
+        epilog=_PARSER_EPILOG,
+    )
+
+    _add_folder_arguments(parser)
+    _add_depth_arguments(parser)
+    _add_top_argument(parser)
+    _add_exclusion_arguments(parser)
 
     parser.add_argument(
         "--no-interactive",
@@ -239,7 +255,7 @@ def add_to_top_files(heap, limit, file_size, file_path, root_path):
             heapq.heapreplace(heap, item)
 
 
-def scan_folder(
+def scan_folder_weights(
     folder_path,
     root_path,
     excluded_names,
@@ -266,7 +282,7 @@ def scan_folder(
                         continue
 
                     if entry.is_dir(follow_symlinks=False):
-                        child_node = scan_folder(
+                        child_node = scan_folder_weights(
                             folder_path=entry_path,
                             root_path=root_path,
                             excluded_names=excluded_names,
@@ -512,6 +528,67 @@ def print_banner():
     )
 
 
+def print_analysis_settings(target_folder, max_depth, top_files_limit, excluded_names):
+    print("\n" + "=" * 70)
+    print("🔎 ANALYSE EN COURS")
+    print("=" * 70)
+    print(f"[Dossier] {target_folder}")
+
+    if max_depth is None:
+        print("[Descente] Aucune limite")
+    else:
+        print(f"[Descente] {max_depth}")
+
+    if top_files_limit:
+        print(f"[Top fichiers] Top {top_files_limit}")
+    else:
+        print("[Top fichiers] Désactivé")
+
+    if excluded_names:
+        print(f"[Exclusions] {', '.join(excluded_names)}")
+    else:
+        print("[Exclusions] Aucune")
+
+
+def run_scan(target_folder, excluded_names, top_files_heap, top_files_limit, errors):
+    stats = {
+        "folders_scanned": 0,
+        "files_scanned": 0,
+    }
+    progress = Progress(None, label="Analyse des poids").start()
+
+    try:
+        root_node = scan_folder_weights(
+            folder_path=target_folder,
+            root_path=target_folder,
+            excluded_names=excluded_names,
+            top_files_heap=top_files_heap,
+            top_files_limit=top_files_limit,
+            errors=errors,
+            stats=stats,
+            progress=progress,
+        )
+        progress.finish(status="Analyse terminée")
+    except BaseException:
+        progress.abort()
+        raise
+
+    return root_node
+
+
+def print_summary(target_folder, root_node, errors, elapsed):
+    print("\n" + "=" * 70)
+    print("✅ ANALYSE TERMINÉE")
+    print("=" * 70)
+    print(f"📂 Dossier analysé     : {target_folder}")
+    print(f"📦 Taille totale       : {format_size(root_node.size)}")
+    print(f"📄 Nombre de fichiers  : {root_node.file_count}")
+    print(f"📁 Nombre de dossiers  : {root_node.dir_count}")
+    print(f"⚠️  Erreurs rencontrées : {len(errors)}")
+    print(f"⏱️  Temps écoulé        : {elapsed:.2f} secondes")
+    print("=" * 70)
+
+
 def analyze_folder_weights(args):
     print_banner()
 
@@ -536,69 +613,23 @@ def analyze_folder_weights(args):
     top_files_limit = resolve_top_files_limit(args)
     excluded_names = resolve_exclusions(args)
 
-    print("\n" + "=" * 70)
-    print("🔎 ANALYSE EN COURS")
-    print("=" * 70)
-    print(f"[Dossier] {target_folder}")
-
-    if max_depth is None:
-        print("[Descente] Aucune limite")
-    else:
-        print(f"[Descente] {max_depth}")
-
-    if top_files_limit:
-        print(f"[Top fichiers] Top {top_files_limit}")
-    else:
-        print("[Top fichiers] Désactivé")
-
-    if excluded_names:
-        print(f"[Exclusions] {', '.join(excluded_names)}")
-    else:
-        print("[Exclusions] Aucune")
+    print_analysis_settings(target_folder, max_depth, top_files_limit, excluded_names)
 
     start_time = time.time()
 
     errors = []
     top_files_heap = []
 
-    stats = {
-        "folders_scanned": 0,
-        "files_scanned": 0,
-    }
-    progress = Progress(None, label="Analyse des poids").start()
-
-    try:
-        root_node = scan_folder(
-            folder_path=target_folder,
-            root_path=target_folder,
-            excluded_names=excluded_names,
-            top_files_heap=top_files_heap,
-            top_files_limit=top_files_limit,
-            errors=errors,
-            stats=stats,
-            progress=progress,
-        )
-        progress.finish(status="Analyse terminée")
-    except BaseException:
-        progress.abort()
-        raise
+    root_node = run_scan(
+        target_folder, excluded_names, top_files_heap, top_files_limit, errors
+    )
 
     end_time = time.time()
 
     print_tree(root_node, max_depth)
     print_top_files(top_files_heap, top_files_limit)
     print_errors(errors)
-
-    print("\n" + "=" * 70)
-    print("✅ ANALYSE TERMINÉE")
-    print("=" * 70)
-    print(f"📂 Dossier analysé     : {target_folder}")
-    print(f"📦 Taille totale       : {format_size(root_node.size)}")
-    print(f"📄 Nombre de fichiers  : {root_node.file_count}")
-    print(f"📁 Nombre de dossiers  : {root_node.dir_count}")
-    print(f"⚠️  Erreurs rencontrées : {len(errors)}")
-    print(f"⏱️  Temps écoulé        : {end_time - start_time:.2f} secondes")
-    print("=" * 70)
+    print_summary(target_folder, root_node, errors, end_time - start_time)
 
 
 if __name__ == "__main__":

@@ -96,17 +96,8 @@ def convert_image(
         return False, 0, 0
 
 
-def main():
-    print_banner()
-
-    paths = sys.argv[1:]
-    if not paths:
-        answer = ask_path("Glissez une image ou un dossier (ou entrez le chemin)")
-        if answer is None:
-            return
-        paths = [answer]
-
-    # 1. Collecte des fichiers
+def _collect_images(paths):
+    """Collecte les images à convertir (quitte si aucune)."""
     print("🔍 Analyse des fichiers...")
     files = collect_target_files(
         paths,
@@ -123,8 +114,11 @@ def main():
         sys.exit(1)
 
     print(f"🚀 {len(files)} images détectées.")
+    return files
 
-    # 2. Sélection du format cible
+
+def _ask_target_format():
+    """Demande le format cible et retourne (format, extension)."""
     print("\n--- 🎯 SÉLECTION DU FORMAT CIBLE ---")
     for k, v in SUPPORTED_OUTPUT_FORMATS.items():
         print(f"{k}. {v[0]}")
@@ -133,37 +127,11 @@ def main():
     if choix not in SUPPORTED_OUTPUT_FORMATS:
         print("❌ Choix invalide.")
         sys.exit(1)
+    return SUPPORTED_OUTPUT_FORMATS[choix]
 
-    target_format, target_ext = SUPPORTED_OUTPUT_FORMATS[choix]
 
-    # 3. Détermination du dossier de sortie
-    first_arg = paths[0]
-    if os.path.isdir(first_arg):
-        output_dir = first_arg.rstrip("/\\") + "_convert"
-    else:
-        output_dir = os.path.join(
-            os.path.dirname(os.path.abspath(first_arg)), "converted"
-        )
-
-    # 4. Confirmation
-    print(f"\n📂 Dossier de sortie : {output_dir}")
-    confirm = (
-        input(
-            f"⚠️  Les images seront converties en {target_format}. Continuer ? (O/n) : "
-        )
-        .strip()
-        .lower()
-    )
-    if confirm == "n":
-        print("🚫 Opération annulée.")
-        sys.exit(0)
-
-    # Création du dossier si besoin
-    if not os.path.exists(output_dir):
-        os.makedirs(output_dir)
-
-    # 5. Traitement
-    print("\n--- ⚙️ TRAITEMENT EN COURS ---")
+def _convert_all(files, target_format, target_ext, output_dir):
+    """Convertit toutes les images avec progression et statistiques."""
     total_files = len(files)
     stats = ProcessingStats(total_files)
     reserved_paths = set()
@@ -194,8 +162,48 @@ def main():
     except KeyboardInterrupt:
         progress.abort()
         print("\n\n⚠️  Interruption par l'utilisateur. Arrêt du traitement...")
+    return stats
 
-    # 6. Bilan
+
+def main():
+    print_banner()
+
+    paths = sys.argv[1:]
+    if not paths:
+        answer = ask_path("Glissez une image ou un dossier (ou entrez le chemin)")
+        if answer is None:
+            return
+        paths = [answer]
+
+    files = _collect_images(paths)
+    target_format, target_ext = _ask_target_format()
+
+    first_arg = paths[0]
+    if os.path.isdir(first_arg):
+        output_dir = first_arg.rstrip("/\\") + "_convert"
+    else:
+        output_dir = os.path.join(
+            os.path.dirname(os.path.abspath(first_arg)), "converted"
+        )
+
+    print(f"\n📂 Dossier de sortie : {output_dir}")
+    confirm = (
+        input(
+            f"⚠️  Les images seront converties en {target_format}. Continuer ? (O/n) : "
+        )
+        .strip()
+        .lower()
+    )
+    if confirm == "n":
+        print("🚫 Opération annulée.")
+        sys.exit(0)
+
+    if not os.path.exists(output_dir):
+        os.makedirs(output_dir)
+
+    print("\n--- ⚙️ TRAITEMENT EN COURS ---")
+    stats = _convert_all(files, target_format, target_ext, output_dir)
+
     print_processing_summary(
         stats,
         item_label="Images converties",

@@ -467,6 +467,163 @@ def verify_docx_package(path: str | os.PathLike[str]) -> None:
         raise DocxOptimizationError(f"Archive DOCX invalide : {document}") from error
 
 
+def _resolve_optimization_paths(
+    source: str | os.PathLike[str],
+    output: str | os.PathLike[str] | None,
+) -> tuple[Path, Path]:
+    source_path = Path(source).expanduser().resolve()
+    if not source_path.is_file():
+        raise DocxOptimizationError(f"Document introuvable : {source_path}")
+    if source_path.suffix.lower() != ".docx":
+        raise DocxOptimizationError("Seuls les fichiers .docx sont pris en charge.")
+
+    output_path = (
+        Path(output).expanduser().resolve()
+        if output is not None
+        else _default_output_path(source_path).resolve()
+    )
+    if output_path.suffix.lower() != ".docx":
+        output_path = output_path.with_suffix(".docx")
+    if output_path == source_path:
+        raise DocxOptimizationError("Le fichier de sortie ne peut pas écraser le DOCX original.")
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    if output_path.exists():
+        output_path = unique_path(output_path)
+    return source_path, output_path
+
+
+def _analyze_media(
+    archive: zipfile.ZipFile,
+    media_names: list[str],
+    used_names: set[str],
+    *,
+    mode: str,
+    jpeg_quality: int,
+    min_savings_percent: float,
+) -> tuple[dict[str, tuple[str, bytes]], dict[str, str], list[DocxMediaChange]]:
+    replacements: dict[str, tuple[str, bytes]] = {}
+    rename_map: dict[str, str] = {}
+    changes: list[DocxMediaChange] = []
+
+    for name in media_names:
+        suffix = PurePosixPath(name).suffix.lower()
+        if suffix not in {".png", ".jpg", ".jpeg"}:
+            continue
+        data = archive.read(name)
+        try:
+            if suffix == ".png":
+                candidate = _candidate_png(
+                    name,
+                    data,
+                    mode=mode,
+                    jpeg_quality=jpeg_quality,
+                    min_savings_percent=min_savings_percent,
+                )
+                if candidate is None:
+                    continue
+                optimized, action, transparent, photographic = candidate
+                if action == "png_to_jpeg":
+                    output_name = _choose_media_name(name, used_names)
+                    rename_map[name] = output_name
+                else:
+                    output_name = name
+                replacements[name] = (output_name, optimized)
+                changes.append(
+                    DocxMediaChange(
+                        source_name=name,
+                        output_name=output_name,
+                        action=action,
+                        original_size=len(data),
+                        optimized_size=len(optimized),
+                        transparent=transparent,
+                        photographic=photographic,
+                    )
+                )
+            elif mode == "aggressive":
+                candidate = _candidate_jpeg(
+                    data,
+                    jpeg_quality=jpeg_quality,
+                    min_savings_percent=min_savings_percent,
+                )
+                if candidate is not None:
+                    replacements[name] = (name, candidate)
+                    changes.append(
+                        DocxMediaChange(
+                            source_name=name,
+                            output_name=name,
+                            action="jpeg_recompressed",
+                            original_size=len(data),
+                            optimized_size=len(candidate),
+                        )
+                    )
+        except Exception as error:
+            raise DocxOptimizationError(
+                f"Impossible d'analyser le média {name} : {error}"
+            ) from error
+
+    return replacements, rename_map, changes
+
+
+def _build_xml_replacements(
+    archive: zipfile.ZipFile,
+    names: set[str],
+    rename_map: dict[str, str],
+) -> dict[str, bytes]:
+    xml_replacements: dict[str, bytes] = {}
+    if rename_map:
+        for rels_name in sorted(name for name in names if name.endswith(".rels")):
+            updated, changed_count = _update_relationships(
+                rels_name, archive.read(rels_name), rename_map
+            )
+            if changed_count:
+                xml_replacements[rels_name] = updated
+        xml_replacements["[Content_Types].xml"] = _update_content_types(
+            archive.read("[Content_Types].xml"), rename_map
+        )
+    return xml_replacements
+
+
+def _write_optimized_package(
+    archive: zipfile.ZipFile,
+    infos: list[zipfile.ZipInfo],
+    replacements: dict[str, tuple[str, bytes]],
+    xml_replacements: dict[str, bytes],
+    output_path: Path,
+) -> None:
+    file_descriptor, temporary_name = tempfile.mkstemp(
+        prefix=".sudmedia_docx_",
+        suffix=".tmp",
+        dir=output_path.parent,
+    )
+    os.close(file_descriptor)
+    temporary_path = Path(temporary_name)
+    try:
+        with zipfile.ZipFile(
+            temporary_path,
+            "w",
+            allowZip64=True,
+        ) as output_archive:
+            for info in infos:
+                name = info.filename
+                if name in replacements:
+                    output_name, data = replacements[name]
+                    target_info = _clone_zip_info(info, output_name)
+                    _write_entry(output_archive, target_info, data)
+                    continue
+                data = xml_replacements.get(name)
+                if data is None:
+                    data = archive.read(name)
+                _write_entry(
+                    output_archive,
+                    _clone_zip_info(info, name),
+                    data,
+                )
+        verify_docx_package(temporary_path)
+        os.replace(temporary_path, output_path)
+    finally:
+        temporary_path.unlink(missing_ok=True)
+
+
 def optimize_docx(
     source: str | os.PathLike[str],
     output: str | os.PathLike[str] | None = None,
@@ -487,145 +644,36 @@ def optimize_docx(
     quality = _validate_quality(jpeg_quality)
     min_gain = _validate_min_gain(min_savings_percent)
 
-    source_path = Path(source).expanduser().resolve()
-    if not source_path.is_file():
-        raise DocxOptimizationError(f"Document introuvable : {source_path}")
-    if source_path.suffix.lower() != ".docx":
-        raise DocxOptimizationError("Seuls les fichiers .docx sont pris en charge.")
-
-    output_path = (
-        Path(output).expanduser().resolve()
-        if output is not None
-        else _default_output_path(source_path).resolve()
-    )
-    if output_path.suffix.lower() != ".docx":
-        output_path = output_path.with_suffix(".docx")
-    if output_path == source_path:
-        raise DocxOptimizationError("Le fichier de sortie ne peut pas écraser le DOCX original.")
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    if output_path.exists():
-        output_path = unique_path(output_path)
-
+    source_path, output_path = _resolve_optimization_paths(source, output)
     original_size = source_path.stat().st_size
-    replacements: dict[str, tuple[str, bytes]] = {}
-    xml_replacements: dict[str, bytes] = {}
-    rename_map: dict[str, str] = {}
-    changes: list[DocxMediaChange] = []
 
     try:
         with zipfile.ZipFile(source_path, "r") as archive:
             _validate_docx_structure(archive, source_path)
             infos = archive.infolist()
             names = {info.filename for info in infos}
-            used_names = set(names)
             media_names = sorted(
                 name
                 for name in names
                 if name.startswith("word/media/") and not name.endswith("/")
             )
 
-            for name in media_names:
-                suffix = PurePosixPath(name).suffix.lower()
-                if suffix not in {".png", ".jpg", ".jpeg"}:
-                    continue
-                data = archive.read(name)
-                try:
-                    if suffix == ".png":
-                        candidate = _candidate_png(
-                            name,
-                            data,
-                            mode=normalized_mode,
-                            jpeg_quality=quality,
-                            min_savings_percent=min_gain,
-                        )
-                        if candidate is None:
-                            continue
-                        optimized, action, transparent, photographic = candidate
-                        if action == "png_to_jpeg":
-                            output_name = _choose_media_name(name, used_names)
-                            rename_map[name] = output_name
-                        else:
-                            output_name = name
-                        replacements[name] = (output_name, optimized)
-                        changes.append(
-                            DocxMediaChange(
-                                source_name=name,
-                                output_name=output_name,
-                                action=action,
-                                original_size=len(data),
-                                optimized_size=len(optimized),
-                                transparent=transparent,
-                                photographic=photographic,
-                            )
-                        )
-                    elif normalized_mode == "aggressive":
-                        candidate = _candidate_jpeg(
-                            data,
-                            jpeg_quality=quality,
-                            min_savings_percent=min_gain,
-                        )
-                        if candidate is not None:
-                            replacements[name] = (name, candidate)
-                            changes.append(
-                                DocxMediaChange(
-                                    source_name=name,
-                                    output_name=name,
-                                    action="jpeg_recompressed",
-                                    original_size=len(data),
-                                    optimized_size=len(candidate),
-                                )
-                            )
-                except Exception as error:
-                    raise DocxOptimizationError(
-                        f"Impossible d'analyser le média {name} : {error}"
-                    ) from error
-
-            if rename_map:
-                for rels_name in sorted(name for name in names if name.endswith(".rels")):
-                    updated, changed_count = _update_relationships(
-                        rels_name, archive.read(rels_name), rename_map
-                    )
-                    if changed_count:
-                        xml_replacements[rels_name] = updated
-                xml_replacements["[Content_Types].xml"] = _update_content_types(
-                    archive.read("[Content_Types].xml"), rename_map
-                )
+            replacements, rename_map, changes = _analyze_media(
+                archive,
+                media_names,
+                set(names),
+                mode=normalized_mode,
+                jpeg_quality=quality,
+                min_savings_percent=min_gain,
+            )
+            xml_replacements = _build_xml_replacements(archive, names, rename_map)
 
             if not replacements:
                 shutil.copy2(source_path, output_path)
             else:
-                file_descriptor, temporary_name = tempfile.mkstemp(
-                    prefix=".sudmedia_docx_",
-                    suffix=".tmp",
-                    dir=output_path.parent,
+                _write_optimized_package(
+                    archive, infos, replacements, xml_replacements, output_path
                 )
-                os.close(file_descriptor)
-                temporary_path = Path(temporary_name)
-                try:
-                    with zipfile.ZipFile(
-                        temporary_path,
-                        "w",
-                        allowZip64=True,
-                    ) as output_archive:
-                        for info in infos:
-                            name = info.filename
-                            if name in replacements:
-                                output_name, data = replacements[name]
-                                target_info = _clone_zip_info(info, output_name)
-                                _write_entry(output_archive, target_info, data)
-                                continue
-                            data = xml_replacements.get(name)
-                            if data is None:
-                                data = archive.read(name)
-                            _write_entry(
-                                output_archive,
-                                _clone_zip_info(info, name),
-                                data,
-                            )
-                    verify_docx_package(temporary_path)
-                    os.replace(temporary_path, output_path)
-                finally:
-                    temporary_path.unlink(missing_ok=True)
     except zipfile.BadZipFile as error:
         raise DocxOptimizationError(f"Archive DOCX invalide : {source_path}") from error
 

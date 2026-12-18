@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shlex
 import tempfile
 from collections.abc import Callable, Iterable
 from pathlib import Path
@@ -36,6 +37,31 @@ def clean_input_path(value: str | None) -> str:
     if len(cleaned) >= 2 and cleaned[0] == cleaned[-1] and cleaned[0] in {'"', "'"}:
         cleaned = cleaned[1:-1]
     return cleaned
+
+
+def split_input_paths(raw_value: str | list[str] | tuple[str, ...] | None) -> list[str]:
+    """Sépare une saisie de chemins glissés-déposés en chemins individuels nettoyés."""
+    if not raw_value:
+        return []
+    if isinstance(raw_value, (list, tuple)):
+        return [clean_input_path(part) for part in raw_value if clean_input_path(part)]
+    raw_text = str(raw_value)
+    try:
+        parts = shlex.split(raw_text, posix=False)
+    except ValueError:
+        parts = [raw_text]
+    return [clean_input_path(part) for part in parts if clean_input_path(part)]
+
+
+def resolve_input_path(raw_path: str) -> Path:
+    """Nettoie un chemin saisi et le résout en chemin absolu."""
+    path = Path(clean_input_path(raw_path)).expanduser()
+    return (path if path.is_absolute() else Path.cwd() / path).resolve()
+
+
+def resolve_input_paths(raw_value: str | list[str] | tuple[str, ...] | None) -> list[Path]:
+    """Sépare une saisie de chemins et résout chacun en chemin absolu."""
+    return [resolve_input_path(path) for path in split_input_paths(raw_value)]
 
 
 def paths_overlap(

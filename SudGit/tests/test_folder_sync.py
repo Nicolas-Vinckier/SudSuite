@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from SudGit import sud_folder_sync as sync
+from SudGit.folder_sync import engine, live, models, scan, state, trash
 
 
 class DeletionSafetyTests(unittest.TestCase):
@@ -18,7 +19,7 @@ class DeletionSafetyTests(unittest.TestCase):
         self.left.mkdir()
         self.right.mkdir()
         self.state = base / "state"
-        state_patch = patch.object(sync, "STATE_DIR", self.state)
+        state_patch = patch.object(state, "STATE_DIR", self.state)
         state_patch.start()
         self.addCleanup(state_patch.stop)
 
@@ -29,15 +30,15 @@ class DeletionSafetyTests(unittest.TestCase):
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(name, encoding="utf-8")
                 os.utime(path, (1000000000, 1000000000))
-        sync.save_state(
+        state.save_state(
             self.left,
             self.right,
-            sync.scan_folder(self.left, set()),
-            sync.scan_folder(self.right, set()),
+            scan.scan_folder(self.left, set()),
+            scan.scan_folder(self.right, set()),
         )
 
     def run_sync(self):
-        return sync.sync_once(
+        return engine.sync_once(
             self.left, self.right, set(), propagate_deletes=True, verbose=False
         )
 
@@ -58,18 +59,18 @@ class DeletionSafetyTests(unittest.TestCase):
         self.seed(["a.txt", "b.txt"])
         (self.right / "a.txt").unlink()
         (self.right / "b.txt").unlink()
-        state_before = sync.state_file_for(self.left, self.right).read_bytes()
+        state_before = state.state_file_for(self.left, self.right).read_bytes()
         with self.assertRaisesRegex(RuntimeError, "Suppression totale bloquée"):
             self.run_sync()
         self.assertTrue((self.left / "a.txt").exists())
-        self.assertEqual(sync.state_file_for(self.left, self.right).read_bytes(), state_before)
+        self.assertEqual(state.state_file_for(self.left, self.right).read_bytes(), state_before)
         manifest = next((self.state / "deletion_plans").rglob("*.txt"))
         self.assertIn("left | a.txt", manifest.read_text(encoding="utf-8"))
 
     def test_dry_run_keeps_files(self):
         self.seed(["keep.txt", "remove.txt"])
         (self.right / "remove.txt").unlink()
-        stats = sync.sync_once(
+        stats = engine.sync_once(
             self.left, self.right, set(), dry_run=True,
             propagate_deletes=True, verbose=False,
         )
@@ -80,13 +81,13 @@ class DeletionSafetyTests(unittest.TestCase):
     def test_manifest_exists_before_first_move(self):
         self.seed(["keep.txt", "remove.txt"])
         (self.right / "remove.txt").unlink()
-        actual_archive = sync.archive_file
+        actual_archive = trash.archive_file
 
         def check_then_archive(*args):
             self.assertEqual(len(list((self.state / "deletion_plans").rglob("*.txt"))), 1)
             return actual_archive(*args)
 
-        with patch.object(sync, "archive_file", side_effect=check_then_archive):
+        with patch.object(engine, "archive_file", side_effect=check_then_archive):
             self.run_sync()
 
     def check_one_way(self, direction):
@@ -97,7 +98,7 @@ class DeletionSafetyTests(unittest.TestCase):
         os.utime(destination / "shared.txt", (1100000000, 1100000000))
         (source / "source-only.txt").write_text("copy me", encoding="utf-8")
         (destination / "destination-only.txt").write_text("leave me", encoding="utf-8")
-        stats = sync.sync_once(
+        stats = engine.sync_once(
             self.left, self.right, set(), direction=direction,
             prefer="right" if direction == "left-to-right" else "left", verbose=False,
         )
@@ -109,7 +110,7 @@ class DeletionSafetyTests(unittest.TestCase):
         self.assertEqual(stats.changes, 2)
         reverse_copies = stats.copied_right_to_left if direction == "left-to-right" else stats.copied_left_to_right
         self.assertEqual(reverse_copies, 0)
-        repeated = sync.sync_once(self.left, self.right, set(), direction=direction, verbose=False)
+        repeated = engine.sync_once(self.left, self.right, set(), direction=direction, verbose=False)
         self.assertEqual(repeated.changes, 0)
 
     def test_left_to_right_source_is_authoritative(self):
@@ -125,7 +126,7 @@ class DeletionSafetyTests(unittest.TestCase):
                 source, destination = (self.left, self.right) if direction == "left-to-right" else (self.right, self.left)
                 (source / "removed-source.txt").unlink()
                 (destination / "removed-destination.txt").unlink()
-                stats = sync.sync_once(
+                stats = engine.sync_once(
                     self.left, self.right, set(), direction=direction,
                     propagate_deletes=True, verbose=False,
                 )
@@ -142,8 +143,8 @@ class DeletionSafetyTests(unittest.TestCase):
         self.seed(["keep.txt", "remove.txt"])
         (self.left / "remove.txt").unlink()
         (self.left / "new.txt").write_text("new")
-        state_before = sync.state_file_for(self.left, self.right).read_bytes()
-        stats = sync.sync_once(
+        state_before = state.state_file_for(self.left, self.right).read_bytes()
+        stats = engine.sync_once(
             self.left, self.right, set(), direction="left-to-right",
             propagate_deletes=True, dry_run=True, verbose=False,
         )
@@ -152,13 +153,13 @@ class DeletionSafetyTests(unittest.TestCase):
         self.assertTrue((self.right / "remove.txt").exists())
         self.assertFalse((self.state / "trash").exists())
         self.assertFalse((self.state / "deletion_plans").exists())
-        self.assertEqual(sync.state_file_for(self.left, self.right).read_bytes(), state_before)
+        self.assertEqual(state.state_file_for(self.left, self.right).read_bytes(), state_before)
 
     def test_one_way_total_deletion_stays_blocked(self):
         self.seed(["a.txt"])
         (self.left / "a.txt").unlink()
         with self.assertRaisesRegex(RuntimeError, "Suppression totale bloquée"):
-            sync.sync_once(self.left, self.right, set(), direction="left-to-right", propagate_deletes=True, verbose=False)
+            engine.sync_once(self.left, self.right, set(), direction="left-to-right", propagate_deletes=True, verbose=False)
         self.assertTrue((self.right / "a.txt").exists())
 
     def test_destination_only_files_survive_repeated_delete_runs(self):
@@ -168,7 +169,7 @@ class DeletionSafetyTests(unittest.TestCase):
                 name = direction + ".txt"
                 (destination / name).write_text("destination only")
                 for _ in range(2):
-                    sync.sync_once(self.left, self.right, set(), direction=direction, propagate_deletes=True, verbose=False)
+                    engine.sync_once(self.left, self.right, set(), direction=direction, propagate_deletes=True, verbose=False)
                 self.assertTrue((destination / name).exists())
                 self.assertFalse((source / name).exists())
 
@@ -204,10 +205,10 @@ class ConfigurationTests(unittest.TestCase):
                     sync.load_labels(self.config_path)
 
     def test_labels_in_stats_and_compact_output(self):
-        with patch.object(sync, "safe_print") as output:
-            sync.print_stats(sync.SyncStats(), 0, ("serveur", "local"))
+        with patch.object(engine, "safe_print") as output:
+            engine.print_stats(models.SyncStats(), 0, ("serveur", "local"))
         self.assertIn("serveur -> local", "\n".join(call.args[0] for call in output.call_args_list))
-        line = sync.compact_status_line(1, "ok", sync.SyncStats(), sync.SyncStats(), 0, 10, 5, ("serveur", "local"))
+        line = live.compact_status_line(1, "ok", models.SyncStats(), models.SyncStats(), 0, 10, 5, ("serveur", "local"))
         self.assertIn("serveur>local", line)
 
     def test_cli_passes_direction_and_labels_to_once_and_live(self):
