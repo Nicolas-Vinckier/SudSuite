@@ -1,6 +1,7 @@
 import contextlib
 import datetime
 import io
+import json
 import os
 import tempfile
 import unittest
@@ -27,12 +28,8 @@ from SudMedia.utils.filesystem import (
     safe_member_path,
     scan_folder,
 )
-from SudMedia.utils.folder_archive import (
-    ExtractionBackendError,
-    Toolchain,
-    compress_zip_python,
-    extract_zip_python,
-)
+from SudMedia.utils.folder_archive import ExtractionBackendError
+from SudMedia.utils.folder_archive import compress_zip_python, extract_zip_python, Toolchain
 from SudMedia.utils.folder_archive.extraction import inspect_zip_for_extraction
 from SudMedia.folder_weight import scan_folder as scan_folder_weights
 from SudMedia.image_renamer import format_timestamp, get_unique_filename
@@ -504,8 +501,7 @@ class MediaOrganizationToolTests(unittest.TestCase):
 
             self.assertTrue(config_directory.is_dir())
             self.assertEqual(
-                config_file.read_text(encoding="utf-8"),
-                '{\n    "source": "photos",\n    "destination": "tri"\n}',
+                json.loads(config_file.read_text(encoding="utf-8")), config
             )
 
     def test_filename_date_detection(self):

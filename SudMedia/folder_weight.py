@@ -9,7 +9,10 @@ from dataclasses import dataclass, field
 if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from SudMedia.utils import Progress, clean_input_path, configure_console_output, format_size
+from SudCore.console import configure_console_output
+from SudCore.files import clean_input_path
+from SudCore.format import format_size
+from SudMedia.utils.progress import Progress
 
 configure_console_output()
 

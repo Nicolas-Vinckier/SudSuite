@@ -6,22 +6,10 @@ import os
 from collections.abc import Callable, Iterable
 from pathlib import Path
 
-from SudCore.files import IGNORED_DIRECTORY_NAMES, clean_input_path
+from SudCore.files import IGNORED_DIRECTORY_NAMES, clean_input_path, normalize_extensions
 
 from .paths import detect_archive_format
 from .scanner import walk_filtered
-
-
-def _normalized_extensions(extensions: Iterable[str] | None) -> tuple[str, ...] | None:
-    if extensions is None:
-        return None
-    normalized = []
-    for ext in extensions:
-        clean_ext = str(ext).lower()
-        if not clean_ext.startswith("."):
-            clean_ext = f".{clean_ext}"
-        normalized.append(clean_ext)
-    return tuple(normalized)
 
 
 def collect_target_files(
@@ -37,7 +25,7 @@ def collect_target_files(
     Les chemins retournés conservent leur forme d'origine afin que les dossiers
     de sortie calculés par les scripts restent inchangés.
     """
-    accepted = _normalized_extensions(extensions)
+    accepted = normalize_extensions(extensions)
     if accepted is None:
         accepted = ()
     collected: list[str] = []

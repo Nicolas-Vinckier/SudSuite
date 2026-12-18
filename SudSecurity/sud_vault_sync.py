@@ -1,13 +1,14 @@
 import os
 import sys
 import time
-import json
 from pathlib import Path
 
 if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from SudCore.files import atomic_write_json
+from SudCore.console import console_supports_utf8, get_emojis, safe_print
+from SudCore.files import atomic_write_json, read_json
+from SudCore.format import format_size
 
 
 def print_header():
@@ -40,46 +41,7 @@ STATE_FILE = ".sudvault_state.json"
 EXTENSION = ".sud"
 IGNORED_DIRS = {".git", "node_modules", "__pycache__"}
 
-# Emojis supportés ou fallback text
-UTF_8 = (getattr(sys.stdout, "encoding", "") or "").lower() == "utf-8"
-E = {
-    "LOCK": "🔒" if UTF_8 else "[LOCK]",
-    "UNLOCK": "🔓" if UTF_8 else "[UNLOCK]",
-    "CLOUD": "☁️" if UTF_8 else "[CLOUD]",
-    "FOLDER": "📁" if UTF_8 else "[FOLDER]",
-    "SYNC": "🔄" if UTF_8 else "[SYNC]",
-    "SUCCESS": "✅" if UTF_8 else "[OK]",
-    "ERROR": "❌" if UTF_8 else "[ERROR]",
-    "WARN": "⚠️" if UTF_8 else "[WARN]",
-    "ROCKET": "🚀" if UTF_8 else "[START]",
-    "FILE": "📄" if UTF_8 else "[FILE]",
-    "BOX": "📦" if UTF_8 else "[SIZE]",
-    "TRASH": "🗑️" if UTF_8 else "[DEL]",
-    "SHIELD": "🛡️" if UTF_8 else "[SHIELD]",
-    "STOP": "⏹️" if UTF_8 else "[STOP]",
-    "BYE": "👋" if UTF_8 else "[BYE]",
-    "ALERT": "🚨" if UTF_8 else "[ALERT]",
-    "POINTER": "👉" if UTF_8 else ">",
-}
-
-
-def safe_print(msg, end="\n"):
-    """Imprime un message en gérant les erreurs d'encodage sur Windows."""
-    try:
-        print(msg, end=end)
-    except UnicodeEncodeError:
-        # Si ça crash, on nettoie les caractères non-ASCII
-        clean_msg = msg.encode("ascii", "ignore").decode("ascii")
-        print(clean_msg, end=end)
-
-
-def format_size(size_bytes):
-    """Formate une taille en octets vers une unité lisible."""
-    for unit in ["B", "KB", "MB", "GB", "TB"]:
-        if size_bytes < 1024.0:
-            return f"{size_bytes:.2f} {unit}"
-        size_bytes /= 1024.0
-    return f"{size_bytes:.2f} PB"
+E = get_emojis(console_supports_utf8())
 
 
 def manage_key():
@@ -335,14 +297,8 @@ def get_state_path(local_dir):
 
 
 def load_state(local_dir):
-    path = get_state_path(local_dir)
-    if os.path.exists(path):
-        try:
-            with open(path, "r", encoding="utf-8") as f:
-                return json.load(f)
-        except (OSError, ValueError):
-            return {}
-    return {}
+    state = read_json(get_state_path(local_dir), {})
+    return state if isinstance(state, dict) else {}
 
 
 def save_state(local_dir, state):

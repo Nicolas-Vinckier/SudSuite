@@ -11,7 +11,8 @@ if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from SudCore.console import ask_path
-from SudMedia.utils import configure_console_output, format_size
+from SudCore.console import configure_console_output
+from SudCore.format import format_size
 from SudMedia.utils.duplicate import quarantine_duplicates, scan_duplicates
 
 

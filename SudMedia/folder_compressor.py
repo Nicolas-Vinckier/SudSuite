@@ -29,8 +29,8 @@ from SudMedia.utils.folder_archive import (
 )
 from SudMedia.utils.folder_archive.toolchain import safe_unlink
 from SudCore.console import configure_console_output
+from SudCore.files import clean_input_path, unique_path
 from SudMedia.utils.filesystem import (
-    clean_input_path,
     detect_archive_format,
     find_archive_files,
     make_staging_folder,
@@ -40,10 +40,10 @@ from SudMedia.utils.filesystem import (
     safe_member_path,
     scan_folder,
     ScannedEntry,
-    unique_path,
 )
 from SudMedia.utils.hashing import content_hash, file_crc32
-from SudMedia.utils.metrics import analyze_size_change, format_size
+from SudCore.format import format_size
+from SudMedia.utils.metrics import analyze_size_change
 
 
 def print_diagnostics(tools, requested_threads, effective_threads):

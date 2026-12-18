@@ -11,7 +11,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable
 
-from ..filesystem import collect_target_files, unique_path
+from SudCore.files import unique_path
+from ..filesystem import collect_target_files
 
 SPREADSHEET_EXTENSIONS = (".xls", ".xlsx", ".xlsm", ".ods")
 PDF_EXPORT_FILTER = "calc_pdf_Export"

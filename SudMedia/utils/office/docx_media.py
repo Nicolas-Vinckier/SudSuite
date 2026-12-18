@@ -16,7 +16,8 @@ from typing import Iterable
 from urllib.parse import quote, unquote, urlsplit, urlunsplit
 import xml.etree.ElementTree as ET
 
-from ..filesystem import collect_target_files, unique_path
+from SudCore.files import unique_path
+from ..filesystem import collect_target_files
 
 try:
     from PIL import Image

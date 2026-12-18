@@ -47,13 +47,17 @@ def paths_overlap(
     return first == second or first in second.parents or second in first.parents
 
 
-def _normalized_extensions(extensions: Iterable[str] | None) -> tuple[str, ...] | None:
+def normalize_extensions(extensions: Iterable[str] | None) -> tuple[str, ...] | None:
+    """Normalise des extensions en ``.ext`` minuscules ; ignore les valeurs vides."""
     if extensions is None:
         return None
-    return tuple(
-        extension.lower() if extension.startswith(".") else f".{extension.lower()}"
-        for extension in (str(item) for item in extensions)
-    )
+    normalized: list[str] = []
+    for item in extensions:
+        value = str(item).strip().casefold()
+        if not value:
+            continue
+        normalized.append(value if value.startswith(".") else f".{value}")
+    return tuple(normalized)
 
 
 def collect_files(
@@ -63,13 +67,13 @@ def collect_files(
     ignored_directories: Iterable[str] = IGNORED_DIRECTORY_NAMES,
 ) -> list[Path]:
     """Retourne les fichiers uniques d'une sélection, dans un ordre stable."""
-    accepted = _normalized_extensions(extensions)
+    accepted = normalize_extensions(extensions)
     ignored = set(ignored_directories)
     files: list[Path] = []
     seen: set[str] = set()
 
     def add(path: Path) -> None:
-        if accepted is not None and path.suffix.lower() not in accepted:
+        if accepted is not None and path.suffix.casefold() not in accepted:
             return
         identity = os.path.normcase(os.path.realpath(path))
         if identity not in seen:
@@ -167,6 +171,15 @@ def atomic_write_text(
     destination = unique_path(path) if make_unique else Path(path)
     data = text.replace("\r\n", "\n").encode(encoding)
     return atomic_write_bytes(destination, lambda stream: stream.write(data))
+
+
+def read_json(path: str | os.PathLike[str], default: Any = None) -> Any:
+    """Lit un document JSON ; renvoie ``default`` si le fichier manque ou est illisible."""
+    try:
+        with open(path, encoding="utf-8") as stream:
+            return json.load(stream)
+    except (OSError, ValueError):
+        return default
 
 
 def atomic_write_json(

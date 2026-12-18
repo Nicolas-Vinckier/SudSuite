@@ -7,20 +7,18 @@ if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from SudCore.console import ask_path
-from SudMedia.utils import (
-    analyze_quality,
-    analyze_size_change,
-    collect_target_files,
-    configure_console_output,
+from SudCore.console import configure_console_output
+from SudCore.format import format_size
+from SudMedia.utils.filesystem import collect_target_files
+from SudMedia.utils.image import (
     configure_pillow,
-    format_size,
     get_original_image_quality,
     image_save_options,
-    Progress,
     prepare_image_for_format,
     prepare_image_for_quality,
-    print_quality_analysis,
 )
+from SudMedia.utils.metrics import analyze_quality, analyze_size_change, print_quality_analysis
+from SudMedia.utils.progress import Progress
 
 configure_console_output()
 
@@ -111,7 +109,7 @@ def compress_image(input_path, settings=None):
 
         new_size = buffer.tell()
         if not settings:
-            print(f"✓ Optimisation terminée.")
+            print("✓ Optimisation terminée.")
 
     elif choix == "2":
         if not settings:

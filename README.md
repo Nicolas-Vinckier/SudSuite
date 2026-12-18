@@ -267,7 +267,7 @@ La CI GitHub (`.github/workflows/tests.yml`) exécute la même commande.
 
 ### Fonctions partagées et architecture modulaire (`SudMedia/utils/`)
 
-Les primitives de fichiers (`collect_files`, `hash_file`, `unique_path`, `clean_input_path`, `paths_overlap`, écritures atomiques) et la configuration de la console vivent dans **`SudCore`**, partagé par tous les packages ; `SudMedia.utils` les ré-exporte. Les utilitaires et moteurs de SudMedia sont centralisés et organisés par **thèmes de fonctionnalités généralistes** dans le package `SudMedia/utils/` :
+Les primitives de fichiers (`collect_files`, `hash_file`, `unique_path`, `clean_input_path`, `paths_overlap`, écritures atomiques), les formats (`format_size`, `format_duration`) et la console (`safe_print`, `get_emojis`, `ask_path`) vivent dans **`SudCore`**, partagé par tous les packages ; chaque sous-package de `SudMedia.utils` s'importe directement, sans façade. Les utilitaires et moteurs de SudMedia sont centralisés et organisés par **thèmes de fonctionnalités généralistes** dans le package `SudMedia/utils/` :
 
 - **`SudMedia/utils/filesystem/`** : Parcours filtré (`walk_filtered`, `scan_folder`), collecte de fichiers (`collect_files`, `collect_target_files`), gestion sécurisée des chemins (`clean_input_path`, `unique_path`, `safe_member_path`), écritures atomiques (`atomic_write_text`, `atomic_write_json`) et mise en quarantaine (`quarantine_files`).
 - **`SudMedia/utils/hashing/`** : Empreintes binaires (`hash_file`, `content_hash`), empreintes perceptuelles pour images (`difference_hash`, `hamming_distance`) et indexation métrique par BK-Tree (`HammingIndex`).

@@ -8,7 +8,7 @@ import threading
 import time
 from pathlib import Path
 
-from .formatters import format_duration, format_size_short
+from SudCore.format import format_duration, format_size_short
 
 
 class ProgressReader:

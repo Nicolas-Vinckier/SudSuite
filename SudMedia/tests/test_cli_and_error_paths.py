@@ -22,13 +22,13 @@ from SudMedia.utils.office import (
     SpreadsheetPdfResult,
     convert_spreadsheet_to_pdf,
 )
-from SudMedia.utils.filesystem.paths import (
-    ExtractionBackendError,
+from SudMedia.utils.filesystem import (
     detect_archive_format,
     safe_member_path,
 )
+from SudMedia.utils.folder_archive import ExtractionBackendError
 from SudMedia.utils.ocr import process_documents
-from SudMedia.utils.ocr.models import OCRResult
+from SudMedia.utils.ocr import OCRResult
 
 
 class DuplicateCliTests(unittest.TestCase):

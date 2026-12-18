@@ -11,61 +11,30 @@ except ImportError:
 
 add_project_root()
 
-from SudMedia.utils import (
-    IMAGE_EXTENSIONS,
-    HammingIndex,
-    ProcessingStats,
-    Progress,
-    QualityAnalysis,
-    SizeAnalysis,
-    analyze_quality,
-    analyze_size_change,
-    folder_archive,
+from SudCore.console import configure_console_output
+from SudCore.files import (
     atomic_write_json,
     atomic_write_text,
-    clean_input_path,
-    collect_files,
-    collect_target_files,
-    configure_console_output,
-    content_hash,
-    describe_backend,
-    difference_hash,
-    duplicate,
-    filesystem,
-    format_duration,
-    format_size,
-    format_size_short,
-    hamming_distance,
     hash_file,
-    hashing,
-    image,
-    metrics,
-    normalize_quality,
-    paths_overlap,
-    progress,
-    quarantine_duplicates,
-    quarantine_files,
-    reserve_output_path,
-    resize_image,
-    scan_duplicates,
-    scan_folder,
-    ocr,
-    office,
-    unique_available_path,
-    unique_path,
-    walk_filtered,
 )
+from SudMedia.utils import (
+    office,
+)
+from SudMedia.utils.filesystem import (
+    quarantine_files,
+)
+from SudMedia.utils.hashing import content_hash, hamming_distance, HammingIndex
+from SudMedia.utils.progress import Progress
 from SudMedia.utils.duplicate import scan_duplicates as dupl_scan
-from SudMedia.utils.filesystem import clean_input_path as fs_clean
-from SudMedia.utils.hashing import hash_file as hash_f
+from SudCore.files import clean_input_path as fs_clean
+from SudCore.files import hash_file as hash_f
 from SudMedia.utils.image import resize_image as img_resize
-from SudMedia.utils.metrics import format_size as met_format_size
+from SudCore.format import format_size as met_format_size
 from SudMedia.utils.progress import Progress as Prog
-from SudMedia.utils.ocr import OCRDocument, OCRPage
 
 
 class UtilsArchitectureTests(unittest.TestCase):
-    def test_hub_reexports_and_submodules(self):
+    def test_subpackages_expose_their_public_api(self):
         self.assertTrue(callable(configure_console_output))
         self.assertTrue(callable(fs_clean))
         self.assertTrue(callable(hash_f))

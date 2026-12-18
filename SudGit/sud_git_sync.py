@@ -11,53 +11,12 @@ from pathlib import Path
 if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from SudCore.console import console_supports_utf8, get_emojis, safe_print
 from SudCore.files import atomic_write_json
 
 
-# Détection initiale du support UTF-8
-def get_emojis(use_utf8=True):
-    return {
-        "BACK": "🔙" if use_utf8 else "[BACK]",
-        "BOX": "📦" if use_utf8 else "[BOX]",
-        "BYE": "👋" if use_utf8 else "[BYE]",
-        "CHART": "📊" if use_utf8 else "[STATS]",
-        "COMPASS": "🧭" if use_utf8 else "[MENU]",
-        "DOOR": "🚪" if use_utf8 else "[EXIT]",
-        "ERROR": "❌" if use_utf8 else "[ERROR]",
-        "FOLDER": "📂" if use_utf8 else "[DIR]",
-        "GEAR": "⚙️" if use_utf8 else "[CFG]",
-        "HOURGLASS": "⏳" if use_utf8 else "[WAIT]",
-        "INBOX": "📥" if use_utf8 else "[IN]",
-        "LIGHTNING": "⚡" if use_utf8 else "[SPEED]",
-        "MINUS": "➖" if use_utf8 else "[-]",
-        "OUTBOX": "📤" if use_utf8 else "[OUT]",
-        "PENCIL": "✏️" if use_utf8 else "[EDIT]",
-        "PLUS": "➕" if use_utf8 else "[+]",
-        "POINTER": "👉" if use_utf8 else ">",
-        "RETURN": "↩️" if use_utf8 else "[RETURN]",
-        "ROCKET": "🚀" if use_utf8 else "[START]",
-        "SCALES": "⚖️" if use_utf8 else "[COMPARE]",
-        "SEARCH": "🔍" if use_utf8 else "[SCAN]",
-        "SHUFFLE": "🔀" if use_utf8 else "[SWITCH]",
-        "STOPWATCH": "⏱️" if use_utf8 else "[TIME]",
-        "SUCCESS": "✅" if use_utf8 else "[OK]",
-        "SYNC": "🔄" if use_utf8 else "[SYNC]",
-        "TARGET": "🎯" if use_utf8 else "[TARGET]",
-        "WARN": "⚠️" if use_utf8 else "[WARN]",
-    }
-
-
-_UTF8_SYSTEM = (getattr(sys.stdout, "encoding", "") or "").lower() == "utf-8"
+_UTF8_SYSTEM = console_supports_utf8()
 E = get_emojis(_UTF8_SYSTEM)
-
-
-def safe_print(msg, end="\n"):
-    """Imprime un message en gérant les erreurs d'encodage sur Windows."""
-    try:
-        print(msg, end=end)
-    except UnicodeEncodeError:
-        clean_msg = str(msg).encode("ascii", "ignore").decode("ascii")
-        print(clean_msg, end=end)
 
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))

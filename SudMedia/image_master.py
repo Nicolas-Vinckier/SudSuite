@@ -6,26 +6,27 @@ if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from SudCore.console import ask_path
-from SudMedia.utils import (
-    IMAGE_OUTPUT_FORMATS,
-    Progress,
-    ProcessingStats,
-    RESIZE_METHODS,
-    analyze_quality,
-    collect_target_files,
-    configure_console_output,
+from SudCore.console import configure_console_output
+from SudMedia.utils.filesystem import collect_target_files, reserve_output_path
+from SudMedia.utils.image import (
     configure_pillow,
-    missing_svg_renderer,
-    open_image,
     get_original_image_quality,
+    IMAGE_OUTPUT_FORMATS,
     image_save_options,
     is_svg,
+    missing_svg_renderer,
+    open_image,
     prepare_image_for_quality,
+    resize_image,
+    RESIZE_METHODS,
+)
+from SudMedia.utils.metrics import (
+    analyze_quality,
     print_processing_summary,
     print_quality_analysis,
-    reserve_output_path,
-    resize_image,
+    ProcessingStats,
 )
+from SudMedia.utils.progress import Progress
 
 configure_console_output()
 

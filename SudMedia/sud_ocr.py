@@ -11,7 +11,7 @@ if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from SudCore.console import ask_path
-from SudMedia.utils import configure_console_output
+from SudCore.console import configure_console_output
 from SudMedia.utils.ocr import TesseractBackend, find_tesseract, process_documents
 
 

@@ -7,12 +7,10 @@ import shutil
 if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from SudMedia.utils import (
-    MEDIA_EXTENSIONS,
-    Progress,
-    clean_input_path,
-    configure_console_output,
-)
+from SudCore.console import configure_console_output
+from SudCore.files import clean_input_path
+from SudMedia.utils.image import MEDIA_EXTENSIONS
+from SudMedia.utils.progress import Progress
 
 configure_console_output()
 

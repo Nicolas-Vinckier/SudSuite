@@ -6,7 +6,9 @@ import os
 import time
 from dataclasses import dataclass, field
 
-from .size import SizeAnalysis, analyze_size_change, format_size
+from SudCore.format import format_size
+
+from .size import SizeAnalysis, analyze_size_change
 
 
 @dataclass

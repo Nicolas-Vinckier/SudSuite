@@ -17,24 +17,27 @@ try:
 except ImportError:
     Image = None
 
-from SudMedia.utils import (
-    Progress,
-    ProcessingStats,
-    analyze_quality,
-    analyze_size_change,
-    clean_input_path,
+from SudCore.files import clean_input_path, paths_overlap
+from SudCore.format import format_size
+from SudMedia.utils.filesystem import (
     collect_target_files,
-    format_size,
-    image_save_options,
-    normalize_quality,
-    paths_overlap,
-    prepare_image_for_format,
-    prepare_image_for_quality,
-    print_processing_summary,
     reserve_output_path,
-    resize_image,
     unique_available_path,
 )
+from SudMedia.utils.image import (
+    image_save_options,
+    prepare_image_for_format,
+    prepare_image_for_quality,
+    resize_image,
+)
+from SudMedia.utils.metrics import (
+    analyze_quality,
+    analyze_size_change,
+    normalize_quality,
+    print_processing_summary,
+    ProcessingStats,
+)
+from SudMedia.utils.progress import Progress
 
 
 class PathUtilitiesTests(unittest.TestCase):

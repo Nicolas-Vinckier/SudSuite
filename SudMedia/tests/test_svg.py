@@ -18,7 +18,7 @@ add_project_root()
 from PIL import Image
 
 from SudMedia.image_convertissor import convert_image
-from SudMedia.utils import missing_svg_renderer, open_image
+from SudMedia.utils.image import missing_svg_renderer, open_image
 
 
 def fake_renderer(calls):

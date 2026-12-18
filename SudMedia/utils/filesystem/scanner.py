@@ -7,7 +7,7 @@ import time
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-from SudCore.files import IGNORED_DIRECTORY_NAMES
+from SudCore.files import IGNORED_DIRECTORY_NAMES, normalize_extensions
 
 
 @dataclass(frozen=True)
@@ -27,20 +27,6 @@ def _normalized_name_patterns(patterns: Iterable[str] | None) -> set[str]:
             continue
         value = value.replace("\\", "/").strip("/")
         normalized.add(value.casefold())
-    return normalized
-
-
-def _normalized_extensions(extensions: Iterable[str] | None) -> set[str]:
-    normalized: set[str] = set()
-    if not extensions:
-        return normalized
-    for extension in extensions:
-        value = str(extension).strip().casefold()
-        if not value:
-            continue
-        if not value.startswith("."):
-            value = f".{value}"
-        normalized.add(value)
     return normalized
 
 
@@ -86,7 +72,7 @@ def scan_folder(
     excluded = _normalized_name_patterns(exclude_patterns)
     excluded_folders = _normalized_name_patterns(exclude_folders)
     excluded_files = _normalized_name_patterns(exclude_files)
-    excluded_extensions = _normalized_extensions(exclude_extensions)
+    excluded_extensions = frozenset(normalize_extensions(exclude_extensions) or ())
 
     for root, dirs, files in os.walk(folder_path, followlinks=False):
         dirs[:] = [

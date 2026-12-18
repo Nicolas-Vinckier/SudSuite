@@ -10,7 +10,9 @@ from pathlib import Path
 if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from SudMedia.utils import configure_console_output, configure_pillow, unique_available_path
+from SudCore.console import configure_console_output
+from SudMedia.utils.filesystem import unique_available_path
+from SudMedia.utils.image import configure_pillow
 
 
 ERROR_CORRECTION_LEVELS = {
@@ -494,8 +496,7 @@ def _paste_logo(image, config: QRCodeConfig):
     if not config.logo.is_file():
         raise FileNotFoundError(f"Logo introuvable : {config.logo}")
 
-    from PIL import Image
-    from SudMedia.utils import open_image
+    from SudMedia.utils.image import open_image
 
     with open_image(config.logo) as logo_source:
         logo = logo_source.convert("RGBA")

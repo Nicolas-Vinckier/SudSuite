@@ -10,28 +10,11 @@ from datetime import datetime, timedelta, timezone
 from dataclasses import dataclass
 from pathlib import Path
 
+from SudCore.console import console_supports_utf8, get_emojis, safe_print
+from SudCore.files import atomic_write_json
+from SudCore.format import format_elapsed
 
-def get_emojis(use_utf8=True):
-    return {
-        "BYE": "👋" if use_utf8 else "[BYE]",
-        "CHART": "📊" if use_utf8 else "[STATS]",
-        "COPY": "📄" if use_utf8 else "[COPY]",
-        "DOOR": "🚪" if use_utf8 else "[EXIT]",
-        "ERROR": "❌" if use_utf8 else "[ERROR]",
-        "FOLDER": "📂" if use_utf8 else "[DIR]",
-        "GEAR": "⚙️" if use_utf8 else "[CFG]",
-        "HOURGLASS": "⏳" if use_utf8 else "[WAIT]",
-        "POINTER": "👉" if use_utf8 else ">",
-        "ROCKET": "🚀" if use_utf8 else "[START]",
-        "SEARCH": "🔍" if use_utf8 else "[SCAN]",
-        "SUCCESS": "✅" if use_utf8 else "[OK]",
-        "SYNC": "🔄" if use_utf8 else "[SYNC]",
-        "TEST": "🧪" if use_utf8 else "[TEST]",
-        "WARN": "⚠️" if use_utf8 else "[WARN]",
-    }
-
-
-_UTF8_SYSTEM = (getattr(sys.stdout, "encoding", "") or "").lower() == "utf-8"
+_UTF8_SYSTEM = console_supports_utf8()
 E = get_emojis(_UTF8_SYSTEM)
 SCRIPT_DIR = Path(__file__).resolve().parent
 STATE_DIR = SCRIPT_DIR / ".sud_folder_sync_state"
@@ -87,14 +70,6 @@ class SyncStats:
         )
 
 
-def safe_print(msg="", end="\n"):
-    try:
-        print(msg, end=end, flush=True)
-    except UnicodeEncodeError:
-        clean_msg = str(msg).encode("ascii", "ignore").decode("ascii")
-        print(clean_msg, end=end, flush=True)
-
-
 class CompactRenderer:
     def __init__(self):
         self.line_length = 0
@@ -106,7 +81,7 @@ class CompactRenderer:
         clean_line = line.replace("\n", " ")
         visible = clean_line[: self.width - 1]
         padding = max(0, self.line_length - len(visible))
-        safe_print("\r" + visible + (" " * padding), end="")
+        safe_print("\r" + visible + (" " * padding), end="", flush=True)
         self.line_length = len(visible)
 
     def close(self):
@@ -135,13 +110,6 @@ def afficher_en_tete():
                                                        |___/            
     """
     )
-
-
-def format_duration(seconds):
-    if seconds < 60:
-        return f"{seconds:.1f}s"
-    minutes, sec = divmod(int(seconds), 60)
-    return f"{minutes}m{sec:02d}s"
 
 
 def normalize_root(path_text):
@@ -302,12 +270,7 @@ def save_state(left_root, right_root, left_files, right_files, dry_run=False):
         "files": files,
     }
 
-    STATE_DIR.mkdir(parents=True, exist_ok=True)
-    state_path = state_file_for(left_root, right_root)
-    temp_path = state_path.with_suffix(".tmp")
-    with temp_path.open("w", encoding="utf-8") as handle:
-        json.dump(payload, handle, indent=2, ensure_ascii=False)
-    os.replace(temp_path, state_path)
+    atomic_write_json(state_file_for(left_root, right_root), payload)
 
 
 def quick_signature(root, excluded_dirs):
@@ -517,7 +480,7 @@ def print_stats(stats, elapsed, labels=DEFAULT_LABELS):
     safe_print(f"  {E['SUCCESS']} Inchangés       : {stats.unchanged}")
     safe_print(f"  {E['WARN']}  Conflits ignorés  : {stats.conflicts}")
     safe_print(f"  {E['ERROR']} Erreurs          : {stats.errors}")
-    safe_print(f"  {E['HOURGLASS']} Durée           : {format_duration(elapsed)}")
+    safe_print(f"  {E['HOURGLASS']} Durée           : {format_elapsed(elapsed)}")
     safe_print("=" * 52)
 
 
@@ -569,7 +532,7 @@ def compact_status_line(
         f"{labels[0]}>{labels[1]}:{total_stats.copied_left_to_right} "
         f"{labels[1]}>{labels[0]}:{total_stats.copied_right_to_left} "
         f"del:{total_stats.deleted_left}/{total_stats.deleted_right} | "
-        f"scan:{format_duration(last_duration)} | {last_status}"
+        f"scan:{format_elapsed(last_duration)} | {last_status}"
     )
 
 

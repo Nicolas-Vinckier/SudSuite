@@ -10,16 +10,12 @@ from pathlib import Path
 if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from SudMedia.utils import (
-    MEDIA_EXTENSIONS,
-    Progress,
-    clean_input_path,
-    collect_target_files,
-    configure_console_output,
-    paths_overlap,
-    unique_available_path,
-    walk_filtered,
-)
+from SudCore.files import atomic_write_json
+from SudCore.console import configure_console_output
+from SudCore.files import clean_input_path, paths_overlap
+from SudMedia.utils.filesystem import collect_target_files, unique_available_path, walk_filtered
+from SudMedia.utils.image import MEDIA_EXTENSIONS
+from SudMedia.utils.progress import Progress
 
 configure_console_output()
 
@@ -81,9 +77,7 @@ def charger_config():
 
 
 def sauvegarder_config(config):
-    CONFIG_DIRECTORY.mkdir(parents=True, exist_ok=True)
-    with CONFIG_FILE.open("w", encoding="utf-8") as f:
-        json.dump(config, f, indent=4)
+    atomic_write_json(CONFIG_FILE, config, indent=4)
 
 
 def detecter_format_nom(source):
@@ -157,7 +151,7 @@ def demander_format_nom(source):
             format_nom = detecte
     else:
         print(
-            f"\n[Info] Impossible de detecter automatiquement le format (noms de fichiers inconnus)."
+            "\n[Info] Impossible de detecter automatiquement le format (noms de fichiers inconnus)."
         )
 
     if format_nom is None:
@@ -382,7 +376,7 @@ def tri_inverse(config):
         os.makedirs(source)
 
     fichiers_deplaces = 0
-    print(f"\n--- Lancement du tri inverse (Dest -> Source) ---")
+    print("\n--- Lancement du tri inverse (Dest -> Source) ---")
     media_files = collect_target_files(
         [destination], MEDIA_EXTENSIONS, item_label="un média", reporter=None
     )
@@ -443,11 +437,11 @@ def full_cleaning(config):
                 total_dirs += len(dirs)
             total_dirs += 1  # Le dossier racine lui-même
 
-    print(f"\nCette operation va supprimer :")
+    print("\nCette operation va supprimer :")
     print(f"  - Le fichier de configuration : {CONFIG_FILE}")
     print(f"  - Dossier Source      : '{source}'")
     print(f"  - Dossier Destination : '{destination}'")
-    print(f"\nBILAN DE SUPPRESSION :")
+    print("\nBILAN DE SUPPRESSION :")
     print(f"  - Env. {total_files} fichiers seront SUPPRIMES DEFINITIVEMENT.")
     print(f"  - Env. {total_dirs} dossiers seront SUPPRIMES DEFINITIVEMENT.")
 

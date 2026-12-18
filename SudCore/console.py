@@ -28,3 +28,65 @@ def ask_path(prompt: str) -> str | None:
     """Demande un chemin ; ``0`` ou une saisie vide annule et renvoie ``None``."""
     answer = input(f"{prompt} (0 = retour) : ").strip().strip("\"'").strip()
     return None if answer in {"", "0"} else answer
+
+
+def console_supports_utf8() -> bool:
+    """Indique si la sortie standard courante est en UTF-8."""
+    return (getattr(sys.stdout, "encoding", "") or "").lower() == "utf-8"
+
+
+# Emojis de l'interface : (symbole, repli ASCII quand le terminal n'est pas UTF-8).
+_EMOJIS: dict[str, tuple[str, str]] = {
+    "ALERT": ("🚨", "[ALERT]"),
+    "BACK": ("🔙", "[BACK]"),
+    "BOX": ("📦", "[BOX]"),
+    "BYE": ("👋", "[BYE]"),
+    "CHART": ("📊", "[STATS]"),
+    "CLOUD": ("☁️", "[CLOUD]"),
+    "COMPASS": ("🧭", "[MENU]"),
+    "COPY": ("📄", "[COPY]"),
+    "DOOR": ("🚪", "[EXIT]"),
+    "ERROR": ("❌", "[ERROR]"),
+    "FILE": ("📄", "[FILE]"),
+    "FOLDER": ("📂", "[DIR]"),
+    "GEAR": ("⚙️", "[CFG]"),
+    "HOURGLASS": ("⏳", "[WAIT]"),
+    "INBOX": ("📥", "[IN]"),
+    "LIGHTNING": ("⚡", "[SPEED]"),
+    "LOCK": ("🔒", "[LOCK]"),
+    "MINUS": ("➖", "[-]"),
+    "OUTBOX": ("📤", "[OUT]"),
+    "PENCIL": ("✏️", "[EDIT]"),
+    "PLUS": ("➕", "[+]"),
+    "POINTER": ("👉", ">"),
+    "RETURN": ("↩️", "[RETURN]"),
+    "ROCKET": ("🚀", "[START]"),
+    "SCALES": ("⚖️", "[COMPARE]"),
+    "SEARCH": ("🔍", "[SCAN]"),
+    "SHIELD": ("🛡️", "[SHIELD]"),
+    "SHUFFLE": ("🔀", "[SWITCH]"),
+    "STOP": ("⏹️", "[STOP]"),
+    "STOPWATCH": ("⏱️", "[TIME]"),
+    "SUCCESS": ("✅", "[OK]"),
+    "SYNC": ("🔄", "[SYNC]"),
+    "TARGET": ("🎯", "[TARGET]"),
+    "TEST": ("🧪", "[TEST]"),
+    "TRASH": ("🗑️", "[DEL]"),
+    "UNLOCK": ("🔓", "[UNLOCK]"),
+    "WARN": ("⚠️", "[WARN]"),
+}
+
+
+def get_emojis(use_utf8: bool = True) -> dict[str, str]:
+    """Renvoie la table d'emojis, avec repli ASCII si ``use_utf8`` est faux."""
+    index = 0 if use_utf8 else 1
+    return {name: variants[index] for name, variants in _EMOJIS.items()}
+
+
+def safe_print(msg: object = "", end: str = "\n", flush: bool = False) -> None:
+    """Affiche un message en retirant les caractères non encodables au besoin."""
+    try:
+        print(msg, end=end, flush=flush)
+    except UnicodeEncodeError:
+        clean_msg = str(msg).encode("ascii", "ignore").decode("ascii")
+        print(clean_msg, end=end, flush=flush)
