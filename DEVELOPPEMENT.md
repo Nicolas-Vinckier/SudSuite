@@ -1,0 +1,109 @@
+# 👩‍💻 Développer SudSuite
+
+Pour utiliser les outils, voir le [README](README.md). Les règles de conception sont dans
+[RULES.md](RULES.md).
+
+SudSuite existe en deux versions, avec les mêmes menus et les mêmes 18 outils :
+
+- **Rust**, dans `rust/` : le programme `sudsuite.exe` publié dans les Releases ;
+- **Python**, à la racine du dépôt.
+
+## 🦀 Version Rust
+
+Il faut [Rust](https://rustup.rs) et un compilateur C : Visual Studio Build Tools, ou WinLibs
+(`winget install BrechtSanders.WinLibs.POSIX.UCRT`) avec la variante GNU de Rust.
+
+```bash
+cd rust
+cargo run --release                                   # menu principal
+cargo run --release -- media weight "C:\Users\Moi"    # lance un outil
+cargo build --release                                 # crée target/release/sudsuite.exe
+```
+
+| Dossier de `rust/src/` | Contenu |
+|---|---|
+| `main.rs` | menus et déclaration des outils |
+| `core/` | code partagé : fichiers, console, lanceur, progression, parallélisme |
+| `media/`, `git/`, `security/` | outils de chaque catégorie |
+
+Les tests d'ensemble sont dans `rust/tests/`.
+
+## 🐍 Version Python
+
+```bash
+pip install -r requirements.txt    # toutes les dépendances
+pip install -e ".[all,dev]"        # ou : installation modifiable, avec pytest et ruff
+```
+
+On peut aussi n'installer que `.[media]`, `.[security]` ou `.[banner]` (bandeaux ASCII).
+
+| Package | Outils |
+|---|---|
+| `SudMedia` | `compressor`, `sorting`, `rename`, `convert`, `resize`, `master`, `pdf2img`, `excel2pdf`, `archive`, `weight`, `duplicate`, `ocr`, `docx`, `qr` |
+| `SudGit` | `git`, `folder` |
+| `SudSecurity` | `vault`, `integrity` |
+| `SudCore` | code partagé : fichiers, console, lanceur, écritures atomiques |
+
+Chaque package a son menu (`python -m SudMedia`) et chaque outil se lance seul
+(`python -m SudMedia.image_compressor`). Un nouvel outil se déclare dans `TOOLS`, dans le
+`launcher.py` de son package.
+
+Les moteurs de SudMedia sont rangés par thème dans `SudMedia/utils/` :
+
+| Dossier | Contenu |
+|---|---|
+| `filesystem/` | parcours filtré, collecte de fichiers, chemins sûrs, quarantaine |
+| `hashing/` | empreintes de fichiers et empreintes visuelles |
+| `image/` | formats, redimensionnement, sauvegarde, nombre d'images traitées à la fois |
+| `progress/` | barre de progression |
+| `metrics/` | tailles, risque de perte de qualité, bilans |
+| `folder_archive/` | compression, extraction et contrôle des archives |
+| `duplicate/` | recherche de doublons |
+| `ocr/` | extraction de texte |
+| `office/` | Excel vers PDF, optimisation DOCX |
+
+Les images sont traitées par lots de 8 au plus. Ce nombre baisse selon le processeur et la taille
+de la plus grande image, pour limiter la mémoire utilisée.
+
+## Différences entre les deux versions
+
+| Outil | Programme Rust | Version Python |
+|---|---|---|
+| `media archive` | moteur intégré | peut utiliser 7-Zip et XZ (`--engine`, `--sevenzip`, `--xz`, `--diagnostic`) |
+| `media weight` | ignore aussi les jonctions Windows, pour ne rien compter deux fois | ignore les liens symboliques |
+| `media sorting` | le nettoyage complet refuse la racine d'un disque, un lien, ou un dossier contenant le dossier personnel ou SudSuite | sans ces refus |
+| `media docx` | refuse un document signé | |
+| `security vault` | s'arrête si un dossier déjà synchronisé est vide ou introuvable ; garde les deux versions en cas de conflit | sans ces protections |
+| Réglages | `~/.sudsuite/`, ou ceux du dépôt si le programme s'y trouve | dans le dépôt (`SudGit/`, `SudMedia/configs/`) |
+
+Les fichiers `.sud` (format v1) sont chiffrés par blocs de 4 Mo, avec détection des fichiers
+tronqués, réordonnés ou altérés. Les anciens fichiers, chiffrés en un seul bloc, ne sont plus
+lus : déchiffrez-les avec une version antérieure.
+
+## ✅ Tests
+
+```bash
+python -m ruff check .
+python -m pytest -q
+
+cd rust
+cargo fmt --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+```
+
+GitHub lance ces commandes à chaque envoi sur `main` et sur chaque pull request
+([tests.yml](.github/workflows/tests.yml)).
+
+## 📦 Publier une version
+
+Envoyer un tag suffit : GitHub teste, compile et publie `sudsuite.exe` dans les Releases, en une
+quinzaine de minutes ([release.yml](.github/workflows/release.yml)).
+
+```bash
+git tag v1.2.3
+git push origin v1.2.3
+```
+
+Pour un essai sans publier : onglet **Actions** > **Programme Windows** > **Run workflow**. Le
+fichier est ensuite en bas de la page de l'exécution, sous « Artifacts ».
