@@ -1,9 +1,12 @@
 //! Outils de SudMedia.
 
+pub mod archive;
 pub mod duplicate;
 mod image;
+pub mod qr;
 pub mod rename;
 pub mod sorting;
+pub mod transform;
 pub mod weight;
 
 use std::path::Path;

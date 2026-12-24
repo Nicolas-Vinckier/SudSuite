@@ -8,15 +8,28 @@ publish = false
 [dependencies]
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 clap = { version = "4", default-features = false, features = ["std", "derive", "help", "usage", "error-context"] }
+crc32fast = "1.5.6"
 ctrlc = "3.5.4"
+fast_image_resize = { version = "6.2.0", features = ["image"] }
 fernet = { version = "0.2.2", default-features = false, features = ["rustcrypto"] }
 figlet-rs = "0.1"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "bmp", "tiff", "gif"] }
+jpeg-encoder = "0.7.1"
+liblzma = { version = "0.4.9", default-features = false, features = ["static", "parallel"] }
+oxipng = { version = "10.2.1", default-features = false, features = ["parallel"] }
+qrcodegen = "1.8.0"
 resvg = "0.51.0"
 serde_json = { version = "1", features = ["float_roundtrip"] }
 sha2 = "0.10"
+svgtypes = "0.16"
+tar = { version = "0.4.47", default-features = false }
 terminal_size = "0.4.4"
+webp = { version = "0.3.1", default-features = false }
+zip = { version = "9.10.1", default-features = false, features = ["deflate-flate2-zlib-rs", "bzip2", "deflate64", "lzma"] }
 
 [profile.release]
 lto = true
 codegen-units = 1
+
+[dev-dependencies]
+rqrr = "0.11.0"

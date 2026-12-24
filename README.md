@@ -247,8 +247,8 @@ marqués `[Python]` et lancent leur version Python.
 
 | État | Outils |
 |---|---|
-| Portés | `media weight`, `media duplicate`, `media rename`, `media sorting`, `git git`, `git folder`, `security vault`, `security integrity` |
-| À porter | `media qr`, `media archive`, `media convert`, `media resize`, `media compressor`, `media master`, `media docx`, `media pdf2img`, `media excel2pdf`, `media ocr` |
+| Portés | `media weight`, `media duplicate`, `media rename`, `media sorting`, `media qr`, `media archive`, `media convert`, `media resize`, `media compressor`, `media master`, `git git`, `git folder`, `security vault`, `security integrity` |
+| À porter | `media docx`, `media pdf2img`, `media excel2pdf`, `media ocr` |
 
 `git folder` et `media sorting` utilisent les mêmes réglages que la version Python (dans
 `SudGit/` et `SudMedia/configs/`), et `git folder` le même état et le même tampon : on
@@ -262,6 +262,12 @@ ou un dossier qui contient votre dossier personnel ou SudSuite.
 version Python. En synchronisation continue, il s'arrête sans rien supprimer si un dossier
 déjà synchronisé est vide ou introuvable, et garde les deux versions d'un fichier modifié
 des deux côtés.
+
+`media archive` compresse et décompresse avec son propre moteur parallèle : ni 7-Zip ni XZ
+ne sont nécessaires, et les options `--engine`, `--sevenzip`, `--xz` et `--diagnostic`
+n'existent pas. Les archives se lisent dans les deux versions. Les outils d'images gardent
+les profils de couleurs et préviennent quand seule la première image d'une animation est
+conservée.
 
 ```bash
 cd rust

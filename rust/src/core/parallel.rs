@@ -8,9 +8,20 @@ pub const FILE_WORKERS: usize = 4;
 
 /// Applique `work` à chaque élément depuis `workers` threads.
 pub fn map<T: Sync, R: Send>(items: &[T], workers: usize, work: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    map_with(items, workers, || (), |(), item| work(item))
+}
+
+/// Comme `map`, avec un état propre à chaque thread (un fichier ouvert, par exemple).
+pub fn map_with<T: Sync, S, R: Send>(
+    items: &[T],
+    workers: usize,
+    state: impl Fn() -> S + Sync,
+    work: impl Fn(&mut S, &T) -> R + Sync,
+) -> Vec<R> {
     let workers = workers.min(items.len());
     if workers <= 1 {
-        return items.iter().map(work).collect();
+        let mut state = state();
+        return items.iter().map(|item| work(&mut state, item)).collect();
     }
     let next = AtomicUsize::new(0);
     let mut results: Vec<(usize, R)> = thread::scope(|scope| {
@@ -18,12 +29,13 @@ pub fn map<T: Sync, R: Send>(items: &[T], workers: usize, work: impl Fn(&T) -> R
             .map(|_| {
                 scope.spawn(|| {
                     let mut done = Vec::new();
+                    let mut state = state();
                     loop {
                         let index = next.fetch_add(1, Ordering::Relaxed);
                         let Some(item) = items.get(index) else {
                             return done;
                         };
-                        done.push((index, work(item)));
+                        done.push((index, work(&mut state, item)));
                     }
                 })
             })

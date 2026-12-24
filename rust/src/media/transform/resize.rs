@@ -1,0 +1,63 @@
+//! Sud Resize : redimensionne des images et les enregistre en PNG.
+
+use std::io;
+
+use chrono::Local;
+
+use super::batch::{process, Names, Outcome};
+use super::questions::{ask_resize, confirm};
+use super::{file_size, inputs, parent, stem};
+use crate::core::console::print_banner;
+use crate::core::files::atomic_write;
+use crate::media::image::read;
+use crate::media::image::resize::resize;
+use crate::media::image::save::{encode, Format, Mode};
+
+const EXTENSIONS: [&str; 7] = ["png", "jpeg", "jpg", "webp", "bmp", "tiff", "svg"];
+
+pub fn run(arguments: &[String]) -> io::Result<u8> {
+    print_banner("SudResizer");
+    let inputs = match inputs("resize", arguments, &EXTENSIONS)? {
+        Ok(inputs) => inputs,
+        Err(code) => return Ok(code),
+    };
+    let (target, method) = ask_resize(&inputs.files)?;
+    let single = inputs.files.len() == 1;
+    let folder = if single {
+        parent(&inputs.files[0]).to_path_buf()
+    } else {
+        inputs.sibling_folder("_resized", "resized")
+    };
+    println!("\n📂 Dossier de sortie : {}", folder.display());
+    if !confirm(&format!(
+        "🚀 Prêt à traiter {} image(s) ?",
+        inputs.files.len()
+    ))? {
+        return Ok(0);
+    }
+    let date = Local::now().format("%Y%m%d_%H%M%S").to_string();
+    let names = Names::default();
+    let pixels = u64::from(target.0.unwrap_or(0)) * u64::from(target.1.unwrap_or(0));
+    let stats = process("Redimensionnement", &inputs.files, pixels, |path| {
+        let picture = read(path, target)?;
+        let image = resize(picture.image, target, method)?;
+        let name = if single {
+            format!("{}_resized.png", stem(path))
+        } else {
+            format!(
+                "{}_{}x{}_{date}.png",
+                stem(path),
+                image.width(),
+                image.height()
+            )
+        };
+        let data = encode(&image, picture.icc.as_deref(), Format::Png, Mode::Best(100))?;
+        atomic_write(&names.reserve_free(&folder.join(name)), &data)?;
+        Ok(Outcome::Done {
+            original: file_size(path)?,
+            size: data.len() as u64,
+            animated: picture.animated,
+        })
+    });
+    Ok(stats.report("Images redimensionnées", Some(&folder)))
+}

@@ -1,0 +1,67 @@
+//! Sud Convert : convertit des images d'un format à l'autre.
+
+use std::collections::HashMap;
+use std::io;
+use std::path::{Path, PathBuf};
+
+use super::batch::{process, Names, Outcome};
+use super::questions::{ask_format, confirm};
+use super::{file_size, inputs, stem};
+use crate::core::console::print_banner;
+use crate::core::files::atomic_write;
+use crate::media::image::read;
+use crate::media::image::save::{encode, Format, Mode};
+
+const EXTENSIONS: [&str; 8] = ["png", "jpeg", "jpg", "webp", "bmp", "tiff", "svg", "gif"];
+const JPEG_QUALITY: u8 = 100;
+
+fn convert(source: &Path, target: &Path, format: Format) -> io::Result<Outcome> {
+    // Une relance reprend là où la précédente s'est arrêtée.
+    if target.exists() {
+        return Ok(Outcome::Skipped);
+    }
+    let picture = read(source, (None, None))?;
+    let data = encode(
+        &picture.image,
+        picture.icc.as_deref(),
+        format,
+        Mode::Best(JPEG_QUALITY),
+    )?;
+    atomic_write(target, &data)?;
+    Ok(Outcome::Done {
+        original: file_size(source)?,
+        size: data.len() as u64,
+        animated: picture.animated,
+    })
+}
+
+pub fn run(arguments: &[String]) -> io::Result<u8> {
+    print_banner("SudConverter");
+    let inputs = match inputs("convert", arguments, &EXTENSIONS)? {
+        Ok(inputs) => inputs,
+        Err(code) => return Ok(code),
+    };
+    let format = ask_format(&Format::ALL)?;
+    let folder = inputs.sibling_folder("_convert", "converted");
+    println!("\n📂 Dossier de sortie : {}", folder.display());
+    if !confirm(&format!(
+        "⚠️  Les images seront converties en {}. Continuer ?",
+        format.name()
+    ))? {
+        return Ok(0);
+    }
+    // Noms attribués dans l'ordre du lot : une relance retrouve les mêmes.
+    let names = Names::default();
+    let targets: HashMap<&PathBuf, PathBuf> = inputs
+        .files
+        .iter()
+        .map(|path| {
+            let name = format!("{}.{}", stem(path), format.extension());
+            (path, names.reserve(&folder.join(name)))
+        })
+        .collect();
+    let stats = process("Conversion", &inputs.files, 0, |path| {
+        convert(path, &targets[&path.to_path_buf()], format)
+    });
+    Ok(stats.report("Images converties", Some(&folder)))
+}

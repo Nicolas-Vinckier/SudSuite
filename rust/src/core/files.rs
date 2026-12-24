@@ -39,6 +39,53 @@ pub fn clean_input_path(value: &str) -> String {
     value.to_string()
 }
 
+/// Sépare plusieurs chemins glissés-déposés, entre guillemets s'ils ont des espaces.
+pub fn split_paths(value: &str) -> Vec<String> {
+    let value = value.trim();
+    if expand_user(&clean_input_path(value)).exists() {
+        return vec![clean_input_path(value)];
+    }
+    let mut paths = vec![String::new()];
+    let mut quote = None;
+    for character in value.chars() {
+        match quote {
+            Some(open) if character == open => quote = None,
+            None if character == '"' || character == '\'' => quote = Some(character),
+            None if character.is_whitespace() => paths.push(String::new()),
+            _ => paths.last_mut().unwrap().push(character),
+        }
+    }
+    paths.retain(|path| !path.is_empty());
+    paths
+}
+
+/// Dossier temporaire, supprimé avec son contenu quoi qu'il arrive.
+pub struct TemporaryFolder(PathBuf);
+
+impl TemporaryFolder {
+    pub fn new(parent: &Path) -> io::Result<Self> {
+        static COUNTER: AtomicU64 = AtomicU64::new(0);
+        loop {
+            let count = COUNTER.fetch_add(1, Ordering::Relaxed);
+            let path = parent.join(format!(".sudsuite_{}_{count}", std::process::id()));
+            match fs::create_dir(&path) {
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+                result => return result.map(|()| TemporaryFolder(path)),
+            }
+        }
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for TemporaryFolder {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
 pub fn expand_user(path: &str) -> PathBuf {
     let path = PathBuf::from(path);
     let home = env::var_os("USERPROFILE").or_else(|| env::var_os("HOME"));

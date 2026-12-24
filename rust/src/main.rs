@@ -18,11 +18,11 @@ use crate::core::console;
 use crate::core::launcher::{launch, Entry, Tool};
 
 const MEDIA: &[Entry] = &[
-    python(
+    rust(
         "compressor",
         "Sud Compressor",
         "compresse les images",
-        "SudMedia.image_compressor",
+        media::transform::compress::run,
     ),
     rust(
         "sorting",
@@ -36,23 +36,23 @@ const MEDIA: &[Entry] = &[
         "renomme les fichiers en masse",
         media::rename::run,
     ),
-    python(
+    rust(
         "convert",
         "Sud Convert",
         "convertit les formats d'images",
-        "SudMedia.image_converter",
+        media::transform::convert::run,
     ),
-    python(
+    rust(
         "resize",
         "Sud Resize",
         "redimensionne les images",
-        "SudMedia.image_resizer",
+        media::transform::resize::run,
     ),
-    python(
+    rust(
         "master",
         "Sud Master",
         "resize + convert + compress",
-        "SudMedia.image_master",
+        media::transform::master::run,
     ),
     python(
         "pdf2img",
@@ -66,11 +66,11 @@ const MEDIA: &[Entry] = &[
         "tableurs vers PDF",
         "SudMedia.excel_to_pdf",
     ),
-    python(
+    rust(
         "archive",
         "Sud Archive",
         "compresse/décompresse des dossiers",
-        "SudMedia.folder_compressor",
+        media::archive::run,
     ),
     rust(
         "weight",
@@ -96,12 +96,7 @@ const MEDIA: &[Entry] = &[
         "allège les documents Word",
         "SudMedia.docx_optimizer",
     ),
-    python(
-        "qr",
-        "Sud QR Code",
-        "génère des QR codes",
-        "SudMedia.qr_code_generator",
-    ),
+    rust("qr", "Sud QR Code", "génère des QR codes", media::qr::run),
 ];
 
 const GIT: &[Entry] = &[
