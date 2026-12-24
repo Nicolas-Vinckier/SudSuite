@@ -8,6 +8,8 @@ venv/
 # Secrets et données chiffrées : ne jamais versionner
 *.key
 *.sud
+# Fichier de test chiffré avec une clé publique
+!/rust/tests/data/python.sud
 .sudvault_state.json
 
 # Médias de test ou personnels

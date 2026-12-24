@@ -1,0 +1,51 @@
+name: Programme Windows
+
+# Un tag « v1.2.3 » publie sudsuite.exe dans les Releases ; lancé à la main depuis
+# l'onglet Actions, le workflow le propose seulement en téléchargement.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Compiler sudsuite.exe
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: rust
+    env:
+      # Le programme fonctionne sans installer les bibliothèques Visual C++.
+      RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo test --locked
+      - run: cargo build --release --locked
+      - run: ./target/release/sudsuite.exe --list
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sudsuite-windows
+          path: rust/target/release/sudsuite.exe
+          if-no-files-found: error
+
+  publish:
+    name: Publier la version
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: sudsuite-windows
+      - run: sha256sum sudsuite.exe > sudsuite.exe.sha256
+      - run: gh release create "$GITHUB_REF_NAME" sudsuite.exe sudsuite.exe.sha256 --verify-tag --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

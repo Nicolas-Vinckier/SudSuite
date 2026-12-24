@@ -280,6 +280,10 @@ cargo test                                            # lance les tests
 Il faut [Rust](https://rustup.rs) et un compilateur C : Visual Studio Build Tools, ou
 WinLibs (`winget install BrechtSanders.WinLibs.POSIX.UCRT`) avec la variante GNU de Rust.
 
+GitHub peut aussi compiler le programme (`.github/workflows/release.yml`) : envoyer un tag
+`v1.2.3` publie `sudsuite.exe` dans les Releases, et lancer « Programme Windows » depuis
+l'onglet Actions le propose en téléchargement.
+
 ## 🛠️ Installation
 
 1.  Assurez-vous d'avoir [Python](https://www.python.org/) installé.
@@ -309,7 +313,8 @@ Depuis la racine de SudSuite (tests de `SudCore`, `SudMedia`, `SudGit` et `SudSe
 python -m pytest -q
 ```
 
-La CI GitHub (`.github/workflows/tests.yml`) exécute la même commande.
+À chaque envoi sur `main`, GitHub lance ces tests et ceux de la version Rust
+(`.github/workflows/tests.yml`).
 
 ### Traitement parallèle des images
 
