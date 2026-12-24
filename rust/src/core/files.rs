@@ -8,6 +8,7 @@ use std::path::{Component, Path, PathBuf, Prefix};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::UNIX_EPOCH;
 
+use chrono::{DateTime, Local};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
@@ -89,11 +90,25 @@ pub fn resolve(path: &Path) -> io::Result<PathBuf> {
     Ok(absolute)
 }
 
-/// Retourne les fichiers uniques d'un dossier, dans le même ordre que Python.
+/// Retourne les fichiers uniques d'une sélection, dans le même ordre que Python.
 ///
 /// Les dossiers techniques ou cachés et les liens vers des dossiers sont ignorés.
-pub fn collect_files(root: &Path) -> Vec<PathBuf> {
-    fn visit(folder: &Path, seen: &mut HashSet<PathBuf>, files: &mut Vec<PathBuf>) {
+/// Un fichier atteint par plusieurs chemins n'apparaît qu'une fois.
+pub fn collect_files(paths: &[PathBuf]) -> Vec<PathBuf> {
+    fn add(
+        path: PathBuf,
+        identity: PathBuf,
+        seen: &mut HashSet<PathBuf>,
+        files: &mut Vec<PathBuf>,
+    ) {
+        if seen.insert(identity) {
+            files.push(path);
+        }
+    }
+
+    /// `real` est le chemin sans lien de `folder` : ses fichiers ordinaires
+    /// sont ainsi identifiés sans accès disque supplémentaire.
+    fn visit(folder: &Path, real: &Path, seen: &mut HashSet<PathBuf>, files: &mut Vec<PathBuf>) {
         let Ok(entries) = fs::read_dir(folder) else {
             return;
         };
@@ -103,42 +118,100 @@ pub fn collect_files(root: &Path) -> Vec<PathBuf> {
             let Ok(kind) = entry.file_type() else {
                 continue;
             };
-            let path = entry.path();
+            let name = entry.file_name();
             if kind.is_dir() {
-                let name = entry.file_name();
-                let name = name.to_string_lossy();
-                if !IGNORED_DIRECTORIES.contains(&&*name)
-                    && !name.starts_with('.')
-                    && !name.starts_with("__")
+                let text = name.to_string_lossy();
+                if !IGNORED_DIRECTORIES.contains(&&*text)
+                    && !text.starts_with('.')
+                    && !text.starts_with("__")
                 {
-                    folders.push(path);
+                    folders.push(name);
                 }
-            } else if !(kind.is_symlink() && path.is_dir()) {
-                names.push((path, kind.is_symlink()));
+            } else if !(kind.is_symlink() && entry.path().is_dir()) {
+                names.push((name, kind.is_symlink()));
             }
         }
         names.sort();
         folders.sort();
-        for (path, is_link) in names {
-            // Seul un lien peut mener deux fois au même fichier : on évite
-            // un accès disque supplémentaire pour les fichiers ordinaires.
+        for (name, is_link) in names {
+            let path = folder.join(&name);
             let identity = if is_link {
                 resolve(&path).unwrap_or_else(|_| path.clone())
             } else {
-                path.clone()
+                real.join(&name)
             };
-            if seen.insert(identity) {
-                files.push(path);
-            }
+            add(path, identity, seen, files);
         }
-        for path in folders {
-            visit(&path, seen, files);
+        for name in folders {
+            visit(&folder.join(&name), &real.join(&name), seen, files);
         }
     }
 
+    let mut seen = HashSet::new();
     let mut files = Vec::new();
-    visit(root, &mut HashSet::new(), &mut files);
+    for path in paths {
+        let real = resolve(path).unwrap_or_else(|_| path.clone());
+        if path.is_file() {
+            add(path.clone(), real, &mut seen, &mut files);
+        } else {
+            visit(path, &real, &mut seen, &mut files);
+        }
+    }
     files
+}
+
+/// Trouve un nom disponible (`nom_2.ext`, `nom_3.ext`...) sans rien écraser.
+pub fn unique_path(path: &Path) -> PathBuf {
+    let taken = |path: &Path| path.symlink_metadata().is_ok();
+    if !taken(path) {
+        return path.to_path_buf();
+    }
+    let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+    let extension = path
+        .extension()
+        .map(|extension| format!(".{}", extension.to_string_lossy()))
+        .unwrap_or_default();
+    let mut index = 2;
+    loop {
+        let candidate = path.with_file_name(format!("{stem}_{index}{extension}"));
+        if !taken(&candidate) {
+            return candidate;
+        }
+        index += 1;
+    }
+}
+
+/// Déplace un fichier, par copie puis suppression si le disque est différent.
+pub fn move_file(source: &Path, target: &Path) -> io::Result<()> {
+    match fs::rename(source, target) {
+        Err(error) if error.kind() == io::ErrorKind::CrossesDevices => {
+            copy_then_remove(source, target)
+        }
+        result => result,
+    }
+}
+
+fn copy_then_remove(source: &Path, target: &Path) -> io::Result<()> {
+    let copy = || {
+        fs::copy(source, target)?;
+        let modified = fs::metadata(source)?.modified()?;
+        let file = OpenOptions::new().write(true).open(target)?;
+        file.set_modified(modified)?;
+        file.sync_all()?;
+        // L'original n'est supprimé qu'après relecture de la copie.
+        if sha256_file(source)? != sha256_file(target)? {
+            return Err(io::Error::other("la copie diffère de l'original"));
+        }
+        fs::remove_file(source)
+    };
+    copy().inspect_err(|_| {
+        let _ = fs::remove_file(target);
+    })
+}
+
+/// Date ISO 8601 au format de `datetime.isoformat()` de Python.
+pub fn iso_timestamp(date: &DateTime<Local>) -> String {
+    date.format("%Y-%m-%dT%H:%M:%S%.6f%:z").to_string()
 }
 
 /// Empreinte SHA-256 calculée en flux, sans charger le fichier en mémoire.
@@ -233,6 +306,37 @@ mod tests {
             .unwrap()
             .to_string_lossy()
             .contains('?'));
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn noms_libres_et_deplacement_par_copie() {
+        let folder = env::temp_dir().join(format!("sudsuite_move_{}", std::process::id()));
+        let source = folder.join("a.txt");
+        atomic_write(&source, b"abc").unwrap();
+        let old = UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
+        let file = OpenOptions::new().write(true).open(&source).unwrap();
+        file.set_modified(old).unwrap();
+        drop(file);
+        let target = unique_path(&source);
+        assert_eq!(target, folder.join("a_2.txt"));
+        copy_then_remove(&source, &target).unwrap();
+        assert!(!source.exists());
+        assert_eq!(fs::read(&target).unwrap(), b"abc");
+        assert_eq!(fs::metadata(&target).unwrap().modified().unwrap(), old);
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn meme_fichier_par_plusieurs_chemins() {
+        let folder = env::temp_dir().join(format!("sudsuite_collect_{}", std::process::id()));
+        atomic_write(&folder.join("sous").join("a.txt"), b"abc").unwrap();
+        let selection = [
+            folder.clone(),
+            folder.join("sous"),
+            folder.join("sous").join("..").join("sous").join("a.txt"),
+        ];
+        assert_eq!(collect_files(&selection).len(), 1);
         fs::remove_dir_all(folder).unwrap();
     }
 }

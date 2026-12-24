@@ -77,11 +77,11 @@ const MEDIA: &[Entry] = &[
         "analyse le poids d'un dossier",
         media::weight::run,
     ),
-    python(
+    rust(
         "duplicate",
         "Sud Duplicate",
         "détecte les doublons",
-        "SudMedia.sud_duplicate",
+        media::duplicate::run,
     ),
     python(
         "ocr",

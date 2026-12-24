@@ -247,8 +247,8 @@ marqués `[Python]` et lancent leur version Python.
 
 | État | Outils |
 |---|---|
-| Portés | `media weight`, `security integrity` |
-| À porter | `media duplicate`, `git folder`, `media rename`, `media sorting`, `git git`, `security vault`, `media qr`, `media archive`, `media convert`, `media resize`, `media compressor`, `media master`, `media docx`, `media pdf2img`, `media excel2pdf`, `media ocr` |
+| Portés | `media weight`, `media duplicate`, `security integrity` |
+| À porter | `git folder`, `media rename`, `media sorting`, `git git`, `security vault`, `media qr`, `media archive`, `media convert`, `media resize`, `media compressor`, `media master`, `media docx`, `media pdf2img`, `media excel2pdf`, `media ocr` |
 
 ```bash
 cd rust

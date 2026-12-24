@@ -14,8 +14,8 @@ use serde_json::{json, Value};
 
 use crate::core::console::{ask, ask_path, parse_args, print_banner};
 use crate::core::files::{
-    atomic_write_json, clean_input_path, collect_files, expand_user, modified_ns, resolve,
-    sha256_file,
+    atomic_write_json, clean_input_path, collect_files, expand_user, iso_timestamp, modified_ns,
+    resolve, sha256_file,
 };
 use crate::core::parallel::{self, FILE_WORKERS};
 
@@ -123,7 +123,7 @@ fn safe_manifest_path(root: &Path, relative: &str) -> io::Result<PathBuf> {
 
 fn create_manifest(root: &Path, output: &Path) -> io::Result<usize> {
     let mut files = Vec::new();
-    for path in collect_files(root) {
+    for path in collect_files(&[root.to_path_buf()]) {
         if resolve(&path)? != output {
             files.push(path);
         }
@@ -150,7 +150,7 @@ fn create_manifest(root: &Path, output: &Path) -> io::Result<usize> {
     let manifest = json!({
         "format": FORMAT,
         "algorithm": ALGORITHM,
-        "created_at": Local::now().format("%Y-%m-%dT%H:%M:%S%.6f%:z").to_string(),
+        "created_at": iso_timestamp(&Local::now()),
         "root_name": root.file_name().unwrap_or_default().to_string_lossy(),
         "file_count": count,
         "files": entries,
@@ -233,7 +233,7 @@ fn verify_manifest(manifest: &Path, root: &Path, detect_unexpected: bool) -> io:
     let unchanged_files = checked_files - issues.len();
 
     if detect_unexpected {
-        for path in collect_files(root) {
+        for path in collect_files(&[root.to_path_buf()]) {
             if resolve(&path)? == manifest {
                 continue;
             }
