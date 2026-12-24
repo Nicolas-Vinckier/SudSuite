@@ -19,3 +19,14 @@ jobs:
       - run: pip install -r requirements.txt ruff
       - run: python -m ruff check .
       - run: python -m pytest -q
+
+  rust:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: rust/sud_weight
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test

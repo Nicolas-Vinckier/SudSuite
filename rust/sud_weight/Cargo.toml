@@ -1,0 +1,12 @@
+[package]
+name = "sud_weight"
+version = "1.0.0"
+edition = "2021"
+description = "Analyse le poids d'un dossier (portage Rust de SudMedia/folder_weight.py)"
+publish = false
+
+[dependencies]
+
+[profile.release]
+lto = true
+codegen-units = 1

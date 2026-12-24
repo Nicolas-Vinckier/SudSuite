@@ -36,3 +36,6 @@ venv/
 
 *.egg-info/
 .coverage
+
+# Rust
+/rust/**/target/

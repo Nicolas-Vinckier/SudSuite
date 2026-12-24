@@ -134,6 +134,20 @@ Analyse le poids d'un dossier, affiche son arborescence triée par taille et peu
 - **Affichage configurable** : Profondeur, top des fichiers et exclusions techniques réglables.
 - **Mode automatisable** : Interface interactive ou arguments en ligne de commande.
 
+Une version Rust, expérimentale et autonome, se trouve dans `rust/sud_weight/`. Elle
+accepte les mêmes options et parcourt les dossiers en parallèle. Avec
+[Rust](https://rustup.rs) installé :
+
+```bash
+cd rust/sud_weight
+cargo run --release -- "C:\Users\Moi\Documents" --depth 2 --top 10   # compile puis lance
+cargo build --release                                                 # crée target/release/sud_weight.exe
+cargo test                                                            # lance les tests
+```
+
+Différence avec la version Python : les jonctions Windows sont ignorées, comme les
+liens symboliques, pour ne pas compter deux fois un même dossier.
+
 ### 10. 📊 Sud Excel to PDF (`excel_to_pdf.py`)
 
 Convertit des fichiers Excel en PDF en ajustant chaque feuille sur une seule
@@ -266,6 +280,13 @@ python -m pytest -q
 ```
 
 La CI GitHub (`.github/workflows/tests.yml`) exécute la même commande.
+
+### Traitement parallèle des images
+
+Compressor (réglages groupés), Convert, Resize, Master et la recherche d'images
+similaires traitent jusqu'à 8 images à la fois. Ce nombre baisse automatiquement
+selon le processeur et la taille de la plus grande image, pour limiter la mémoire
+utilisée (`SudMedia/utils/image/workers.py`).
 
 ### Fonctions partagées et architecture modulaire (`SudMedia/utils/`)
 
