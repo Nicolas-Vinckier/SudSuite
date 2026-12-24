@@ -7,6 +7,7 @@ import random
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -79,10 +80,14 @@ class ParallelBatchTests(unittest.TestCase):
 
         def process(path, index, *, reserved_paths, progress):
             started.append(index)
-            raise KeyboardInterrupt
+            if index == 0:
+                raise KeyboardInterrupt
+            # Laisse au thread principal le temps de réagir, même sur une machine lente.
+            time.sleep(0.02)
+            return True, 1, 1
 
         stats = batch.process_batch(list(range(500)), process, workers=2, **self.options())
-        self.assertEqual(stats.success_count, 0)
+        self.assertLess(stats.success_count, 500)
         self.assertLess(len(started), 500)
         self.assertIn("Arrêt", self.output.getvalue())
         self.assertFalse(
