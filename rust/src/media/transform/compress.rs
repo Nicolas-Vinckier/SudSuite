@@ -4,14 +4,14 @@ use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use super::batch::{process, Names, Outcome};
+use super::batch::{process, Outcome};
 use super::questions::ask_quality;
 use super::{file_name, file_size, inputs, stem};
 use crate::core::console::{ask, ask_choice, ask_yes_no, print_banner};
-use crate::core::files::atomic_write;
+use crate::core::files::{atomic_write, Names};
 use crate::core::format::format_size;
 use crate::media::image::save::{encode, Format, Mode};
-use crate::media::image::{format_of, read};
+use crate::media::image::{format_of, read, workers};
 
 const EXTENSIONS: [&str; 6] = ["png", "jpeg", "jpg", "webp", "mpo", "gif"];
 
@@ -118,7 +118,7 @@ fn compress_all(files: &[PathBuf], settings: Settings) -> u8 {
         .iter()
         .map(|path| (path, names.reserve(&settings.output(path))))
         .collect();
-    let stats = process("Compression", &files[1..], 0, |path| {
+    let stats = process("Compression", &files[1..], workers(files), |path| {
         let original = file_size(path)?;
         let (data, animated) = settings.encode(path)?;
         let size = data.len() as u64;

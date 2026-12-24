@@ -239,16 +239,11 @@ Crée des QR codes fonctionnels avec un niveau de personnalisation simple ou tr�
 
 ---
 
-## 🦀 Version Rust (portage en cours)
+## 🦀 Version Rust
 
-Le dossier `rust/` contient un programme unique, `sudsuite`, avec les mêmes menus que
-`sudsuite.py`. Les outils sont portés un par un ; ceux qui ne le sont pas encore sont
-marqués `[Python]` et lancent leur version Python.
-
-| État | Outils |
-|---|---|
-| Portés | `media weight`, `media duplicate`, `media rename`, `media sorting`, `media qr`, `media archive`, `media convert`, `media resize`, `media compressor`, `media master`, `git git`, `git folder`, `security vault`, `security integrity` |
-| À porter | `media docx`, `media pdf2img`, `media excel2pdf`, `media ocr` |
+Le dossier `rust/` contient un programme unique, `sudsuite`, avec les mêmes menus et les
+mêmes 18 outils que `sudsuite.py`. Il fonctionne sans Python. La version Python reste
+disponible en parallèle.
 
 `git folder` et `media sorting` utilisent les mêmes réglages que la version Python (dans
 `SudGit/` et `SudMedia/configs/`), et `git folder` le même état et le même tampon : on
@@ -268,6 +263,11 @@ ne sont nécessaires, et les options `--engine`, `--sevenzip`, `--xz` et `--diag
 n'existent pas. Les archives se lisent dans les deux versions. Les outils d'images gardent
 les profils de couleurs et préviennent quand seule la première image d'une animation est
 conservée.
+
+`media pdf2img` et `media ocr` lisent les PDF sans bibliothèque externe. L'OCR des images et
+des pages scannées demande toujours **Tesseract**, et `media excel2pdf` demande **Excel** ou
+**LibreOffice** ; les macros des classeurs ne sont pas exécutées. `media docx` ne modifie que
+les images et leurs liens, et refuse un document signé.
 
 ```bash
 cd rust

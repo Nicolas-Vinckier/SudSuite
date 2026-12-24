@@ -13,12 +13,15 @@ ctrlc = "3.5.4"
 fast_image_resize = { version = "6.2.0", features = ["image"] }
 fernet = { version = "0.2.2", default-features = false, features = ["rustcrypto"] }
 figlet-rs = "0.1"
+hayro = "0.10"
+hayro-interpret = "0.10"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "bmp", "tiff", "gif"] }
 jpeg-encoder = "0.7.1"
 liblzma = { version = "0.4.9", default-features = false, features = ["static", "parallel"] }
 oxipng = { version = "10.2.1", default-features = false, features = ["parallel"] }
 qrcodegen = "1.8.0"
 resvg = "0.51.0"
+roxmltree = "0.21.3"
 serde_json = { version = "1", features = ["float_roundtrip"] }
 sha2 = "0.10"
 svgtypes = "0.16"

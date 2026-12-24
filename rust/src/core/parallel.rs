@@ -6,6 +6,12 @@ use std::thread;
 /// Lectures simultanées : profite des SSD sans trop disperser un disque dur.
 pub const FILE_WORKERS: usize = 4;
 
+/// Répartit `limit` threads entre `files` fichiers et les pages de chacun.
+pub fn split(files: usize, limit: usize) -> (usize, usize) {
+    let outer = files.min(limit).max(1);
+    (outer, limit.div_ceil(outer))
+}
+
 /// Applique `work` à chaque élément depuis `workers` threads.
 pub fn map<T: Sync, R: Send>(items: &[T], workers: usize, work: impl Fn(&T) -> R + Sync) -> Vec<R> {
     map_with(items, workers, || (), |(), item| work(item))

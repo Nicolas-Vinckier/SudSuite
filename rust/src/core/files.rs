@@ -6,6 +6,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::{Component, Path, PathBuf, Prefix};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, PoisonError};
 use std::time::UNIX_EPOCH;
 
 use chrono::{DateTime, Local};
@@ -222,24 +223,46 @@ pub fn collect_files(paths: &[PathBuf]) -> Vec<PathBuf> {
     files
 }
 
-/// Trouve un nom disponible (`nom_2.ext`, `nom_3.ext`...) sans rien écraser.
-pub fn unique_path(path: &Path) -> PathBuf {
-    let taken = |path: &Path| path.symlink_metadata().is_ok();
-    if !taken(path) {
-        return path.to_path_buf();
-    }
+/// `nom.ext` devient `nom_2.ext`.
+fn numbered(path: &Path, index: usize) -> PathBuf {
     let stem = path.file_stem().unwrap_or_default().to_string_lossy();
     let extension = path
         .extension()
         .map(|extension| format!(".{}", extension.to_string_lossy()))
         .unwrap_or_default();
-    let mut index = 2;
-    loop {
-        let candidate = path.with_file_name(format!("{stem}_{index}{extension}"));
-        if !taken(&candidate) {
-            return candidate;
+    path.with_file_name(format!("{stem}_{index}{extension}"))
+}
+
+/// Trouve un nom disponible (`nom_2.ext`, `nom_3.ext`...) sans rien écraser.
+pub fn unique_path(path: &Path) -> PathBuf {
+    Names::default().reserve_free(path)
+}
+
+/// Noms de sortie déjà attribués pendant ce lot.
+#[derive(Default)]
+pub struct Names(Mutex<HashSet<String>>);
+
+impl Names {
+    /// Réserve un nom unique dans le lot, qu'il existe déjà ou non sur le disque.
+    pub fn reserve(&self, path: &Path) -> PathBuf {
+        self.find(path, |_| true)
+    }
+
+    /// Réserve un nom absent du lot et du disque.
+    pub fn reserve_free(&self, path: &Path) -> PathBuf {
+        self.find(path, |path| path.symlink_metadata().is_err())
+    }
+
+    fn find(&self, path: &Path, accept: impl Fn(&Path) -> bool) -> PathBuf {
+        let mut used = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut candidate = path.to_path_buf();
+        let mut index = 2;
+        // Le nom est réservé sans tenir compte de la casse, comme sous Windows.
+        while !accept(&candidate) || !used.insert(candidate.to_string_lossy().to_lowercase()) {
+            candidate = numbered(path, index);
+            index += 1;
         }
-        index += 1;
+        candidate
     }
 }
 
@@ -464,6 +487,29 @@ mod tests {
             folder.join("sous").join("..").join("sous").join("a.txt"),
         ];
         assert_eq!(collect_files(&selection).len(), 1);
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn noms_uniques_entre_threads() {
+        let folder = std::env::temp_dir().join(format!("sudsuite_noms_{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("a.png"), "").unwrap();
+        fs::write(folder.join("a_3.png"), "").unwrap();
+        let names = Names::default();
+        let items: Vec<usize> = (0..40).collect();
+        let paths = crate::core::parallel::map(&items, 8, |index| {
+            names.reserve_free(&folder.join(if index % 2 == 0 { "a.png" } else { "A.png" }))
+        });
+        let unique: HashSet<_> = paths
+            .iter()
+            .map(|path| path.to_string_lossy().to_lowercase())
+            .collect();
+        assert_eq!(unique.len(), 40);
+        assert!(paths.iter().all(|path| !path.exists()));
+        let names = Names::default();
+        assert_eq!(names.reserve(&folder.join("a.png")), folder.join("a.png"));
+        assert_eq!(names.reserve(&folder.join("a.png")), folder.join("a_2.png"));
         fs::remove_dir_all(folder).unwrap();
     }
 }

@@ -1,0 +1,139 @@
+//! Lancement de programmes externes avec délai maximum.
+
+use std::env;
+use std::ffi::OsStr;
+use std::io::{self, Read};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Output, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use super::interrupt;
+
+/// Cherche un programme dans le PATH, puis dans des sous-dossiers de Program Files.
+pub fn find_program(names: &[&str], folders: &[&str]) -> Option<PathBuf> {
+    let path = env::var_os("PATH").unwrap_or_default();
+    let installed = ["ProgramFiles", "ProgramFiles(x86)"]
+        .into_iter()
+        .filter_map(env::var_os)
+        .flat_map(|base| {
+            folders
+                .iter()
+                .map(move |folder| Path::new(&base).join(folder))
+        });
+    env::split_paths(&path)
+        .chain(installed)
+        .flat_map(|folder| {
+            names
+                .iter()
+                .map(move |name| folder.join(format!("{name}{}", env::consts::EXE_SUFFIX)))
+        })
+        .find(|program| program.is_file())
+}
+
+/// Exécute la commande et récupère sa sortie. Au-delà de `timeout`, ou sur
+/// Ctrl+C, le programme et ceux qu'il a lancés sont arrêtés.
+pub fn run(command: &mut Command, timeout: Duration) -> io::Result<Output> {
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    let stdout = read_all(child.stdout.take());
+    let stderr = read_all(child.stderr.take());
+    let started = Instant::now();
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break Ok(status);
+        }
+        if interrupt::requested() {
+            break Err(io::Error::new(
+                io::ErrorKind::Interrupted,
+                "Opération interrompue.",
+            ));
+        }
+        if started.elapsed() >= timeout {
+            let message = format!("délai de {} secondes dépassé", timeout.as_secs());
+            break Err(io::Error::new(io::ErrorKind::TimedOut, message));
+        }
+        thread::sleep(Duration::from_millis(20));
+    };
+    if status.is_err() {
+        stop(&mut child);
+    }
+    let text = |thread: thread::JoinHandle<Vec<u8>>| thread.join().unwrap_or_default();
+    let (stdout, stderr) = (text(stdout), text(stderr));
+    Ok(Output {
+        status: status?,
+        stdout,
+        stderr,
+    })
+}
+
+fn read_all(stream: Option<impl Read + Send + 'static>) -> thread::JoinHandle<Vec<u8>> {
+    thread::spawn(move || {
+        let mut data = Vec::new();
+        if let Some(mut stream) = stream {
+            let _ = stream.read_to_end(&mut data);
+        }
+        data
+    })
+}
+
+fn stop(child: &mut Child) {
+    stop_tree(child.id().to_string());
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+/// Arrête un programme et ses descendants (sous Windows uniquement).
+pub fn stop_tree(id: impl AsRef<OsStr>) {
+    if cfg!(windows) {
+        let _ = Command::new("taskkill")
+            .args(["/T", "/F", "/PID"])
+            .arg(id)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+}
+
+/// Message d'erreur d'un programme : la fin de sa sortie, sinon son code.
+pub fn failure(output: &Output) -> String {
+    let text = |data: &[u8]| String::from_utf8_lossy(data).trim().to_string();
+    let detail = Some(text(&output.stderr))
+        .filter(|detail| !detail.is_empty())
+        .unwrap_or_else(|| text(&output.stdout));
+    if detail.is_empty() {
+        return output.status.to_string();
+    }
+    let skipped = detail.chars().count().saturating_sub(1000);
+    detail.chars().skip(skipped).collect()
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn delai_et_descendants() {
+        // `ping` hérite des sorties : sans arrêt complet, la lecture bloquerait.
+        let started = Instant::now();
+        let mut command = Command::new("cmd");
+        command.args(["/c", "ping -n 20 127.0.0.1"]);
+        let error = run(&mut command, Duration::from_millis(300)).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+        assert!(started.elapsed() < Duration::from_secs(10));
+        let output = run(
+            Command::new("cmd").args(["/c", "echo oui& exit 3"]),
+            Duration::from_secs(20),
+        );
+        let output = output.unwrap();
+        assert_eq!(
+            (output.status.code(), failure(&output).as_str()),
+            (Some(3), "oui")
+        );
+        assert!(find_program(&["absent"], &[]).is_none());
+        assert!(find_program(&["absent", "cmd"], &[]).is_some());
+    }
+}

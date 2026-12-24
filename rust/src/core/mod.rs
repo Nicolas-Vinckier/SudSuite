@@ -6,4 +6,5 @@ pub mod format;
 pub mod interrupt;
 pub mod launcher;
 pub mod parallel;
+pub mod process;
 pub mod progress;

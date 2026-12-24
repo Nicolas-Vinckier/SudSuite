@@ -1,0 +1,222 @@
+//! Sud DOCX Optimizer : allège les images d'un document Word.
+
+mod package;
+mod pictures;
+
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+
+use chrono::Local;
+use clap::{Parser, ValueEnum};
+
+use super::image::extension;
+use crate::core::console::{ask, ask_path, parse_args, print_banner};
+use crate::core::files::{
+    atomic_write, clean_input_path, collect_files, expand_user, resolve, unique_path,
+};
+use crate::core::format::format_size;
+use package::Package;
+use pictures::{optimize, Action, Settings};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum Mode {
+    /// Recompression PNG uniquement
+    Lossless,
+    /// Conversion JPEG prudente des photos en PNG
+    Smart,
+    /// Tous les PNG opaques et les JPEG existants
+    Aggressive,
+}
+
+impl Mode {
+    fn name(self) -> &'static str {
+        match self {
+            Mode::Lossless => "sans perte",
+            Mode::Smart => "intelligent",
+            Mode::Aggressive => "agressif",
+        }
+    }
+
+    fn default_gain(self) -> f64 {
+        match self {
+            Mode::Lossless => 0.0,
+            Mode::Smart => 10.0,
+            Mode::Aggressive => 1.0,
+        }
+    }
+}
+
+#[derive(Parser)]
+#[command(about = "Réduit la taille des documents Word en traitant leurs images.")]
+struct Cli {
+    /// Fichiers DOCX ou dossiers
+    paths: Vec<String>,
+    /// Fichier de sortie (un seul DOCX) ou dossier
+    #[arg(short, long)]
+    output: Option<String>,
+    /// Mode d'optimisation (smart par défaut)
+    #[arg(long, value_enum)]
+    mode: Option<Mode>,
+    /// Qualité JPEG
+    #[arg(long, default_value_t = 85, value_parser = clap::value_parser!(u8).range(1..=100))]
+    quality: u8,
+    /// Gain minimum en % pour accepter une perte de qualité
+    #[arg(long, value_parser = percent)]
+    min_gain: Option<f64>,
+}
+
+fn percent(text: &str) -> Result<f64, String> {
+    match text.parse() {
+        Ok(value) if (0.0..=100.0).contains(&value) => Ok(value),
+        _ => Err("un nombre entre 0 et 100 est attendu".to_string()),
+    }
+}
+
+fn ask_mode() -> io::Result<Mode> {
+    println!("\n🎚️  MODE D'OPTIMISATION");
+    println!("1. Sans perte  : recompression PNG uniquement");
+    println!("2. Intelligent : PNG et conversion JPEG prudente (recommandé)");
+    println!("3. Agressif    : tous les PNG opaques et les JPEG existants");
+    Ok(match &*ask("Votre choix [2] : ")? {
+        "1" => Mode::Lossless,
+        "3" => Mode::Aggressive,
+        _ => Mode::Smart,
+    })
+}
+
+fn target(source: &Path, output: Option<&str>, multiple: bool) -> io::Result<PathBuf> {
+    let stem = source.file_stem().unwrap_or_default().to_string_lossy();
+    let path = match output.map(|output| expand_user(&clean_input_path(output))) {
+        None => {
+            let date = Local::now().format("%Y%m%d_%H%M%S");
+            source.with_file_name(format!("{stem}_Optimized_{date}.docx"))
+        }
+        Some(folder) if multiple || extension(&folder) != "docx" => {
+            folder.join(format!("{stem}_Optimized.docx"))
+        }
+        Some(file) => file,
+    };
+    // L'original et les fichiers existants ne sont jamais remplacés.
+    Ok(unique_path(&std::path::absolute(path)?))
+}
+
+/// Écrit une copie allégée et renvoie les tailles avant et après.
+fn process(source: &Path, target: &Path, settings: &Settings) -> io::Result<(u64, u64)> {
+    let data = fs::read(source)?;
+    let mut package = Package::open(&data)?;
+    let media = package.media();
+    let changes = optimize(&media, settings)?;
+    let result = if changes.is_empty() {
+        None
+    } else {
+        Some(package.rewrite(&changes)?)
+    };
+    let optimized = result.as_deref().unwrap_or(&data);
+    atomic_write(target, optimized)?;
+    let (before, after) = (data.len() as u64, optimized.len() as u64);
+
+    let count = |action| {
+        changes
+            .iter()
+            .filter(|change| change.action == action)
+            .count()
+    };
+    println!("   Médias internes       : {}", media.len());
+    println!("   Médias optimisés      : {}", changes.len());
+    println!("   PNG → JPEG            : {}", count(Action::PngToJpeg));
+    println!("   PNG sans perte        : {}", count(Action::Png));
+    println!("   JPEG recompressés     : {}", count(Action::Jpeg));
+    println!("   Taille avant          : {}", format_size(before));
+    println!("   Taille après          : {}", format_size(after));
+    if after < before {
+        let percent = 100.0 * (before - after) as f64 / before as f64;
+        println!(
+            "   ✅ Gain               : {} ({percent:.2} %)",
+            format_size(before - after)
+        );
+    } else {
+        println!("   ℹ️  Gain               : aucun changement utile");
+    }
+    println!("   📂 Sortie             : {}", target.display());
+    Ok((before, after))
+}
+
+pub fn run(arguments: &[String]) -> io::Result<u8> {
+    print_banner("SudDOCX");
+    let cli: Cli = match parse_args("docx", arguments) {
+        Ok(cli) => cli,
+        Err(code) => return Ok(code),
+    };
+    let interactive = cli.paths.is_empty();
+    let mut paths = cli.paths;
+    if interactive {
+        match ask_path("📄 DOCX ou dossier à optimiser")? {
+            Some(path) => paths.push(path),
+            None => return Ok(0),
+        }
+    }
+    let paths: Vec<PathBuf> = paths
+        .iter()
+        .map(|path| expand_user(&clean_input_path(path)))
+        .collect();
+    for path in paths.iter().filter(|path| !path.exists()) {
+        println!("⚠️ Introuvable : {}", path.display());
+    }
+    let mut files = collect_files(&paths);
+    files.retain(|path| {
+        // `~$nom.docx` est le verrou d'un document ouvert dans Word.
+        let locked = path
+            .file_name()
+            .is_some_and(|name| name.to_string_lossy().starts_with("~$"));
+        extension(path) == "docx" && !locked
+    });
+    if files.is_empty() {
+        println!("❌ Aucun fichier DOCX trouvé.");
+        return Ok(1);
+    }
+    let mode = match cli.mode {
+        Some(mode) => mode,
+        None if interactive => ask_mode()?,
+        None => Mode::Smart,
+    };
+    let settings = Settings {
+        mode,
+        quality: cli.quality,
+        min_gain: cli.min_gain.unwrap_or(mode.default_gain()),
+    };
+    println!("\n🔒 L'original ne sera jamais modifié.");
+    println!(
+        "⚙️  Mode : {} | qualité JPEG : {} | gain min. : {} %",
+        mode.name(),
+        settings.quality,
+        settings.min_gain
+    );
+
+    let line = "=".repeat(60);
+    let (mut done, mut before, mut after) = (0, 0, 0);
+    for path in &files {
+        println!("\n{line}\n📄 {}", path.display());
+        let result = resolve(path).and_then(|source| {
+            let target = target(&source, cli.output.as_deref(), files.len() > 1)?;
+            process(&source, &target, &settings)
+        });
+        match result {
+            Ok(sizes) => {
+                done += 1;
+                before += sizes.0;
+                after += sizes.1;
+            }
+            Err(error) => println!("❌ {error}"),
+        }
+    }
+    let errors = files.len() - done;
+    println!("\n{line}\n📊 BILAN SUD DOCX OPTIMIZER");
+    println!("   Documents réussis     : {done}/{}", files.len());
+    if errors > 0 {
+        println!("   Erreurs               : {errors}");
+    }
+    println!("   Taille totale avant   : {}", format_size(before));
+    println!("   Taille totale après   : {}\n{line}", format_size(after));
+    Ok(u8::from(errors > 0))
+}

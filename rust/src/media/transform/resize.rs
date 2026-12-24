@@ -4,14 +4,14 @@ use std::io;
 
 use chrono::Local;
 
-use super::batch::{process, Names, Outcome};
+use super::batch::{process, Outcome};
 use super::questions::{ask_resize, confirm};
 use super::{file_size, inputs, parent, stem};
 use crate::core::console::print_banner;
-use crate::core::files::atomic_write;
-use crate::media::image::read;
+use crate::core::files::{atomic_write, Names};
 use crate::media::image::resize::resize;
 use crate::media::image::save::{encode, Format, Mode};
+use crate::media::image::{read, workers_for};
 
 const EXTENSIONS: [&str; 7] = ["png", "jpeg", "jpg", "webp", "bmp", "tiff", "svg"];
 
@@ -38,26 +38,31 @@ pub fn run(arguments: &[String]) -> io::Result<u8> {
     let date = Local::now().format("%Y%m%d_%H%M%S").to_string();
     let names = Names::default();
     let pixels = u64::from(target.0.unwrap_or(0)) * u64::from(target.1.unwrap_or(0));
-    let stats = process("Redimensionnement", &inputs.files, pixels, |path| {
-        let picture = read(path, target)?;
-        let image = resize(picture.image, target, method)?;
-        let name = if single {
-            format!("{}_resized.png", stem(path))
-        } else {
-            format!(
-                "{}_{}x{}_{date}.png",
-                stem(path),
-                image.width(),
-                image.height()
-            )
-        };
-        let data = encode(&image, picture.icc.as_deref(), Format::Png, Mode::Best(100))?;
-        atomic_write(&names.reserve_free(&folder.join(name)), &data)?;
-        Ok(Outcome::Done {
-            original: file_size(path)?,
-            size: data.len() as u64,
-            animated: picture.animated,
-        })
-    });
+    let stats = process(
+        "Redimensionnement",
+        &inputs.files,
+        workers_for(&inputs.files, pixels),
+        |path| {
+            let picture = read(path, target)?;
+            let image = resize(picture.image, target, method)?;
+            let name = if single {
+                format!("{}_resized.png", stem(path))
+            } else {
+                format!(
+                    "{}_{}x{}_{date}.png",
+                    stem(path),
+                    image.width(),
+                    image.height()
+                )
+            };
+            let data = encode(&image, picture.icc.as_deref(), Format::Png, Mode::Best(100))?;
+            atomic_write(&names.reserve_free(&folder.join(name)), &data)?;
+            Ok(Outcome::Done {
+                original: file_size(path)?,
+                size: data.len() as u64,
+                animated: picture.animated,
+            })
+        },
+    );
     Ok(stats.report("Images redimensionnées", Some(&folder)))
 }

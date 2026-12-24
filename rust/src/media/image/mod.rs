@@ -5,7 +5,7 @@ pub mod resize;
 pub mod save;
 
 use std::fs::File;
-use std::io::{self, BufReader};
+use std::io::{self, BufRead, BufReader, Cursor, Seek};
 use std::path::Path;
 use std::sync::OnceLock;
 use std::thread;
@@ -66,27 +66,48 @@ pub fn read(path: &Path, target: (Option<u32>, Option<u32>)) -> io::Result<Pictu
             animated: false,
         });
     }
-    let mut reader = ImageReader::open(path)?.with_guessed_format()?;
+    let (mut picture, orientation, _) = decode(ImageReader::open(path)?)?;
+    picture.image.apply_orientation(orientation);
+    picture.animated = is_animated(path, picture.format).unwrap_or(false);
+    Ok(picture)
+}
+
+/// Lit une image en mémoire, sans la tourner ; renvoie aussi ses données EXIF.
+pub fn read_data(data: &[u8]) -> io::Result<(Picture, Option<Vec<u8>>)> {
+    let (picture, _, exif) = decode(ImageReader::new(Cursor::new(data)))?;
+    Ok((picture, exif))
+}
+
+pub fn data_dimensions(data: &[u8]) -> io::Result<(u32, u32)> {
+    let reader = ImageReader::new(Cursor::new(data)).with_guessed_format()?;
+    reader.into_dimensions().map_err(invalid)
+}
+
+fn decode<R: BufRead + Seek>(
+    reader: ImageReader<R>,
+) -> io::Result<(Picture, Orientation, Option<Vec<u8>>)> {
+    let mut reader = reader.with_guessed_format()?;
     // Pas de limite ici : `workers` réduit déjà le nombre d'images simultanées.
     reader.limits(Limits::no_limits());
     let format = reader.format();
     let mut decoder = reader.into_decoder().map_err(invalid)?;
     let orientation = decoder.orientation().map_err(invalid)?;
     let icc = decoder.icc_profile().ok().flatten();
-    let mut image = DynamicImage::from_decoder(decoder).map_err(invalid)?;
-    image.apply_orientation(orientation);
+    let exif = decoder.exif_metadata().ok().flatten();
+    let image = DynamicImage::from_decoder(decoder).map_err(invalid)?;
     // Le profil d'un JPEG CMJN ne vaut plus rien une fois les pixels en RVB.
     let space: &[u8] = if image.color().has_color() {
         b"RGB "
     } else {
         b"GRAY"
     };
-    Ok(Picture {
+    let picture = Picture {
         icc: icc.filter(|icc| icc.get(16..20) == Some(space)),
         format,
-        animated: is_animated(path, format).unwrap_or(false),
+        animated: false,
         image,
-    })
+    };
+    Ok((picture, orientation, exif))
 }
 
 fn is_animated(path: &Path, format: Option<ImageFormat>) -> ImageResult<bool> {
@@ -193,6 +214,12 @@ pub fn workers_for<P: AsRef<Path>>(files: &[P], target_pixels: u64) -> usize {
         .max()
         .unwrap_or(0);
     limit_by_memory(limit, largest)
+}
+
+/// Comme `workers`, pour des images de `pixels` pixels au plus.
+pub fn workers_for_pixels(pixels: u64) -> usize {
+    let cpus = thread::available_parallelism().map_or(1, |count| count.get());
+    limit_by_memory(MAX_WORKERS.min(cpus), pixels)
 }
 
 fn limit_by_memory(limit: usize, largest_pixels: u64) -> usize {

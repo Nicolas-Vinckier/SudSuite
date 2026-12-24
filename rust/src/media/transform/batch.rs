@@ -1,9 +1,8 @@
 //! Traitement parallèle d'un lot d'images, avec avancement et bilan.
 
-use std::collections::HashSet;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+use std::sync::Mutex;
 use std::time::Instant;
 
 use super::file_name;
@@ -11,7 +10,6 @@ use crate::core::format::format_size;
 use crate::core::interrupt;
 use crate::core::parallel;
 use crate::core::progress::Progress;
-use crate::media::image;
 
 pub enum Outcome {
     Done {
@@ -35,49 +33,17 @@ pub struct Stats {
     seconds: f64,
 }
 
-/// Noms de sortie déjà attribués pendant ce lot.
-#[derive(Default)]
-pub struct Names(Mutex<HashSet<String>>);
-
-impl Names {
-    /// Réserve un nom unique dans le lot, qu'il existe déjà ou non sur le disque.
-    pub fn reserve(&self, path: &Path) -> PathBuf {
-        self.find(path, |_| true)
-    }
-
-    /// Réserve un nom absent du lot et du disque.
-    pub fn reserve_free(&self, path: &Path) -> PathBuf {
-        self.find(path, |path| path.symlink_metadata().is_err())
-    }
-
-    fn find(&self, path: &Path, accept: impl Fn(&Path) -> bool) -> PathBuf {
-        let mut used = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut candidate = path.to_path_buf();
-        let mut index = 2;
-        // Le nom est réservé sans tenir compte de la casse, comme sous Windows.
-        while !accept(&candidate) || !used.insert(candidate.to_string_lossy().to_lowercase()) {
-            let extension = path.extension().unwrap_or_default().to_string_lossy();
-            candidate = path.with_file_name(format!("{}_{index}.{extension}", super::stem(path)));
-            index += 1;
-        }
-        candidate
-    }
-}
-
 /// Traite chaque fichier ; une erreur n'arrête pas les autres.
-///
-/// `target_pixels` est la taille de sortie si elle est connue, pour limiter la
-/// mémoire utilisée.
 pub fn process(
     label: &'static str,
     files: &[PathBuf],
-    target_pixels: u64,
+    workers: usize,
     work: impl Fn(&Path) -> io::Result<Outcome> + Sync,
 ) -> Stats {
     let started = Instant::now();
     let _guard = interrupt::guard();
     let progress = Mutex::new(Progress::new(label, files.len()));
-    let results = parallel::map(files, image::workers_for(files, target_pixels), |path| {
+    let results = parallel::map(files, workers, |path| {
         if interrupt::requested() {
             return None;
         }
@@ -157,33 +123,5 @@ impl Stats {
         } else {
             u8::from(self.errors > 0)
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn noms_uniques_entre_threads() {
-        let folder = std::env::temp_dir().join(format!("sudsuite_noms_{}", std::process::id()));
-        std::fs::create_dir_all(&folder).unwrap();
-        std::fs::write(folder.join("a.png"), "").unwrap();
-        std::fs::write(folder.join("a_3.png"), "").unwrap();
-        let names = Names::default();
-        let items: Vec<usize> = (0..40).collect();
-        let paths = parallel::map(&items, 8, |index| {
-            names.reserve_free(&folder.join(if index % 2 == 0 { "a.png" } else { "A.png" }))
-        });
-        let unique: HashSet<_> = paths
-            .iter()
-            .map(|path| path.to_string_lossy().to_lowercase())
-            .collect();
-        assert_eq!(unique.len(), 40);
-        assert!(paths.iter().all(|path| !path.exists()));
-        let names = Names::default();
-        assert_eq!(names.reserve(&folder.join("a.png")), folder.join("a.png"));
-        assert_eq!(names.reserve(&folder.join("a.png")), folder.join("a_2.png"));
-        std::fs::remove_dir_all(folder).unwrap();
     }
 }

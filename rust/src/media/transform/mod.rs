@@ -4,6 +4,7 @@ mod batch;
 pub mod compress;
 pub mod convert;
 pub mod master;
+pub mod pdf;
 mod questions;
 pub mod resize;
 
@@ -20,7 +21,7 @@ use crate::core::files::{clean_input_path, collect_files, expand_user};
 #[derive(Parser)]
 #[command(about = "Transforme des images ; les réglages sont demandés ensuite.")]
 struct Cli {
-    /// Images ou dossiers
+    /// Fichiers ou dossiers
     paths: Vec<String>,
 }
 
@@ -42,7 +43,7 @@ fn inputs(
     };
     let mut paths = cli.paths;
     if paths.is_empty() {
-        match ask_path("Glissez une image ou un dossier (ou entrez le chemin)")? {
+        match ask_path("Glissez un fichier ou un dossier (ou entrez le chemin)")? {
             Some(path) => paths.push(path),
             None => return Ok(Err(0)),
         }
@@ -57,10 +58,10 @@ fn inputs(
     let mut files = collect_files(&paths);
     files.retain(|path| extensions.contains(&&*extension(path)));
     if files.is_empty() {
-        println!("❌ Aucune image prise en charge à traiter.");
+        println!("❌ Aucun fichier pris en charge à traiter.");
         return Ok(Err(1));
     }
-    println!("✅ {} image(s) détectée(s).", files.len());
+    println!("✅ {} fichier(s) détecté(s).", files.len());
     Ok(Ok(Inputs {
         first: paths[0].clone(),
         files,

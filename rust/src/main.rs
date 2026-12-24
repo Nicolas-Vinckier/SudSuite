@@ -18,95 +18,95 @@ use crate::core::console;
 use crate::core::launcher::{launch, Entry, Tool};
 
 const MEDIA: &[Entry] = &[
-    rust(
+    tool(
         "compressor",
         "Sud Compressor",
         "compresse les images",
         media::transform::compress::run,
     ),
-    rust(
+    tool(
         "sorting",
         "Sud Sorting",
         "trie les médias par date",
         media::sorting::run,
     ),
-    rust(
+    tool(
         "rename",
         "Sud Rename",
         "renomme les fichiers en masse",
         media::rename::run,
     ),
-    rust(
+    tool(
         "convert",
         "Sud Convert",
         "convertit les formats d'images",
         media::transform::convert::run,
     ),
-    rust(
+    tool(
         "resize",
         "Sud Resize",
         "redimensionne les images",
         media::transform::resize::run,
     ),
-    rust(
+    tool(
         "master",
         "Sud Master",
         "resize + convert + compress",
         media::transform::master::run,
     ),
-    python(
+    tool(
         "pdf2img",
         "Sud PDF to Image",
         "PDF vers images",
-        "SudMedia.pdf_to_image",
+        media::transform::pdf::run,
     ),
-    python(
+    tool(
         "excel2pdf",
         "Sud Excel to PDF",
         "tableurs vers PDF",
-        "SudMedia.excel_to_pdf",
+        media::excel::run,
     ),
-    rust(
+    tool(
         "archive",
         "Sud Archive",
         "compresse/décompresse des dossiers",
         media::archive::run,
     ),
-    rust(
+    tool(
         "weight",
         "Sud Weight",
         "analyse le poids d'un dossier",
         media::weight::run,
     ),
-    rust(
+    tool(
         "duplicate",
         "Sud Duplicate",
         "détecte les doublons",
         media::duplicate::run,
     ),
-    python(
+    tool(
         "ocr",
         "Sud OCR",
         "extrait le texte des documents",
-        "SudMedia.sud_ocr",
+        media::ocr::run,
     ),
-    python(
+    tool(
         "docx",
         "Sud DOCX Optimizer",
         "allège les documents Word",
-        "SudMedia.docx_optimizer",
+        media::docx::run,
     ),
-    rust("qr", "Sud QR Code", "génère des QR codes", media::qr::run),
+    tool("qr", "Sud QR Code", "génère des QR codes", media::qr::run),
 ];
 
 const GIT: &[Entry] = &[
-    rust(
+    tool(
         "git",
         "SudGit Sync",
         "synchronise vos dépôts Git",
         git::repos::run,
     ),
-    rust(
+    tool(
         "folder",
         "SudFolder Sync",
         "synchronise deux dossiers",
@@ -115,13 +115,13 @@ const GIT: &[Entry] = &[
 ];
 
 const SECURITY: &[Entry] = &[
-    rust(
+    tool(
         "vault",
         "Sud Vault Sync",
         "chiffre et synchronise vers le cloud",
         security::vault::run,
     ),
-    rust(
+    tool(
         "integrity",
         "Sud Integrity",
         "manifeste et vérification d'empreintes",
@@ -150,7 +150,7 @@ const PACKAGES: &[Entry] = &[
     ),
 ];
 
-const fn rust(
+const fn tool(
     key: &'static str,
     title: &'static str,
     description: &'static str,
@@ -160,22 +160,7 @@ const fn rust(
         key,
         title,
         description,
-        tool: Tool::Rust(run),
-    }
-}
-
-/// Outil pas encore porté : le menu lance sa version Python.
-const fn python(
-    key: &'static str,
-    title: &'static str,
-    description: &'static str,
-    module: &'static str,
-) -> Entry {
-    Entry {
-        key,
-        title,
-        description,
-        tool: Tool::Python(module),
+        tool: Tool::Run(run),
     }
 }
 

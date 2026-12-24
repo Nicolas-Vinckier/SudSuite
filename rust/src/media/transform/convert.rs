@@ -4,13 +4,13 @@ use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use super::batch::{process, Names, Outcome};
+use super::batch::{process, Outcome};
 use super::questions::{ask_format, confirm};
 use super::{file_size, inputs, stem};
 use crate::core::console::print_banner;
-use crate::core::files::atomic_write;
-use crate::media::image::read;
+use crate::core::files::{atomic_write, Names};
 use crate::media::image::save::{encode, Format, Mode};
+use crate::media::image::{read, workers};
 
 const EXTENSIONS: [&str; 8] = ["png", "jpeg", "jpg", "webp", "bmp", "tiff", "svg", "gif"];
 const JPEG_QUALITY: u8 = 100;
@@ -60,8 +60,11 @@ pub fn run(arguments: &[String]) -> io::Result<u8> {
             (path, names.reserve(&folder.join(name)))
         })
         .collect();
-    let stats = process("Conversion", &inputs.files, 0, |path| {
-        convert(path, &targets[&path.to_path_buf()], format)
-    });
+    let stats = process(
+        "Conversion",
+        &inputs.files,
+        workers(&inputs.files),
+        |path| convert(path, &targets[&path.to_path_buf()], format),
+    );
     Ok(stats.report("Images converties", Some(&folder)))
 }

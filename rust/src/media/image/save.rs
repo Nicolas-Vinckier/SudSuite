@@ -140,6 +140,11 @@ pub fn flatten(image: &DynamicImage) -> RgbImage {
     result
 }
 
+/// Recompresse un PNG sans perte, en gardant ses métadonnées.
+pub fn optimize_png(data: &[u8]) -> io::Result<Vec<u8>> {
+    oxipng::optimize_from_memory(data, &Options::from_preset(2)).map_err(invalid)
+}
+
 fn encode_png(image: &DynamicImage, icc: Option<&[u8]>, mode: Mode) -> io::Result<Vec<u8>> {
     use oxipng::ColorType::{Grayscale, GrayscaleAlpha, RGB, RGBA};
 

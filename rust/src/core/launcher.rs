@@ -3,7 +3,6 @@
 use std::env;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use super::console::{ask, run_cli};
 use super::files::expand_user;
@@ -12,8 +11,7 @@ pub type Run = fn(&[String]) -> io::Result<u8>;
 
 #[derive(Clone, Copy)]
 pub enum Tool {
-    Rust(Run),
-    Python(&'static str),
+    Run(Run),
     Menu(&'static [Entry]),
 }
 
@@ -37,13 +35,8 @@ fn find_entry<'a>(entries: &'a [Entry], token: &str) -> Option<&'a Entry> {
 fn print_catalog(title: &str, entries: &[Entry]) {
     println!("\n=== {title} ===");
     for (index, entry) in entries.iter().enumerate() {
-        let origin = if matches!(entry.tool, Tool::Python(_)) {
-            " [Python]"
-        } else {
-            ""
-        };
         println!(
-            "  {:>2}. {:<12} {} - {}{origin}",
+            "  {:>2}. {:<12} {} - {}",
             index + 1,
             entry.key,
             entry.title,
@@ -52,22 +45,15 @@ fn print_catalog(title: &str, entries: &[Entry]) {
     }
 }
 
-fn find_python_root(start: &Path) -> Option<PathBuf> {
+/// Dossier du dépôt, reconnu à `sudsuite.py`.
+fn find_root(start: &Path) -> Option<PathBuf> {
     start
         .ancestors()
         .find(|folder| folder.join("sudsuite.py").is_file())
         .map(PathBuf::from)
 }
 
-/// Dossier contenant `sudsuite.py`, cherché depuis le programme puis le dossier courant.
-fn python_root() -> Option<PathBuf> {
-    [env::current_exe().ok(), env::current_dir().ok()]
-        .into_iter()
-        .flatten()
-        .find_map(|start| find_python_root(&start))
-}
-
-/// Dossier où un package Python garde ses réglages et son état.
+/// Dossier où un package garde ses réglages et son état.
 ///
 /// Il est partagé avec la version Python. Il ne dépend jamais du dossier
 /// courant : l'historique d'une synchronisation doit rester retrouvable.
@@ -77,45 +63,14 @@ pub fn data_folder(package: &str) -> PathBuf {
         return PathBuf::from(folder).join(package);
     }
     let program = env::current_exe().ok();
-    let root = program.as_deref().and_then(find_python_root);
+    let root = program.as_deref().and_then(find_root);
     root.unwrap_or_else(|| expand_user("~/.sudsuite"))
         .join(package)
 }
 
-fn run_python(module: &str, arguments: &[String]) -> io::Result<u8> {
-    let Some(root) = python_root() else {
-        println!("❌ Cet outil n'est pas encore porté en Rust et sudsuite.py est introuvable.");
-        return Ok(1);
-    };
-    // Le dossier courant est conservé : les chemins relatifs restent valables.
-    let mut search_path = vec![root];
-    if let Some(existing) = env::var_os("PYTHONPATH") {
-        search_path.extend(env::split_paths(&existing));
-    }
-    let search_path = env::join_paths(search_path).map_err(io::Error::other)?;
-    let program = if cfg!(windows) { "python" } else { "python3" };
-    match Command::new(program)
-        .args(["-m", module])
-        .args(arguments)
-        .env("PYTHONPATH", search_path)
-        .status()
-    {
-        Ok(status) => Ok(status
-            .code()
-            .and_then(|code| u8::try_from(code).ok())
-            .unwrap_or(1)),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            println!("❌ Cet outil n'est pas encore porté en Rust et Python est introuvable.");
-            Ok(1)
-        }
-        Err(error) => Err(error),
-    }
-}
-
 fn run_entry(entry: &Entry, arguments: &[String]) -> io::Result<u8> {
     match entry.tool {
-        Tool::Rust(run) => Ok(run_cli(|| run(arguments))),
-        Tool::Python(module) => run_python(module, arguments),
+        Tool::Run(run) => Ok(run_cli(|| run(arguments))),
         Tool::Menu(entries) => launch(entry.title, entries, arguments),
     }
 }

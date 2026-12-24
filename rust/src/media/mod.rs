@@ -1,8 +1,12 @@
 //! Outils de SudMedia.
 
 pub mod archive;
+pub mod docx;
 pub mod duplicate;
+pub mod excel;
 mod image;
+pub mod ocr;
+mod pdf;
 pub mod qr;
 pub mod rename;
 pub mod sorting;

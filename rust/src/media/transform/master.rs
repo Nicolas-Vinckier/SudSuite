@@ -3,14 +3,14 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
-use super::batch::{process, Names, Outcome};
+use super::batch::{process, Outcome};
 use super::questions::{ask_format, ask_quality, ask_resize, Dimensions};
 use super::{file_size, inputs, parent, stem, Inputs};
 use crate::core::console::{ask, ask_choice, ask_yes_no, print_banner};
-use crate::core::files::{atomic_write, clean_input_path, expand_user};
+use crate::core::files::{atomic_write, clean_input_path, expand_user, Names};
 use crate::media::image::resize::{resize, Method};
 use crate::media::image::save::{encode, Format, Mode};
-use crate::media::image::{extension, read};
+use crate::media::image::{extension, read, workers_for};
 
 const EXTENSIONS: [&str; 8] = ["png", "jpeg", "jpg", "webp", "bmp", "tiff", "svg", "gif"];
 const OUTPUTS: [Format; 5] = [
@@ -130,8 +130,11 @@ pub fn run(arguments: &[String]) -> io::Result<u8> {
     let names = Names::default();
     let target = workflow.resize.map_or((None, None), |(target, _)| target);
     let pixels = u64::from(target.0.unwrap_or(0)) * u64::from(target.1.unwrap_or(0));
-    let stats = process("Image Master", &inputs.files, pixels, |path| {
-        transform(path, &workflow, &folder, &names)
-    });
+    let stats = process(
+        "Image Master",
+        &inputs.files,
+        workers_for(&inputs.files, pixels),
+        |path| transform(path, &workflow, &folder, &names),
+    );
     Ok(stats.report("Images traitées", Some(&folder)))
 }
