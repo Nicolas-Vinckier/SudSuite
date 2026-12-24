@@ -21,6 +21,28 @@ Dans un terminal, un outil se lance aussi directement :
 
 Le programme contient les 18 outils et fonctionne sans Python (voir « Version Rust »).
 
+### Mettre à jour
+
+Le programme ne se met pas à jour tout seul :
+
+1.  Fermez SudSuite, y compris une synchronisation continue en cours.
+2.  Téléchargez le nouveau `sudsuite.exe` depuis la page
+    [Releases](https://github.com/Nicolas-Vinckier/SudSuite/releases/latest).
+3.  Remplacez l'ancien fichier par le nouveau, au même endroit.
+
+Vos réglages et votre clé de chiffrement sont conservés : ils sont dans le dossier
+`.sudsuite` de votre dossier personnel, pas dans le programme.
+
+Pour être prévenu des nouvelles versions : sur la page du dépôt GitHub, **Watch** >
+**Custom** > **Releases**.
+
+Avec la version Python, dans le dossier de SudSuite :
+
+```bash
+git pull
+pip install --upgrade -r requirements.txt
+```
+
 ## ▶️ Lancer SudSuite avec Python
 
 Un point d'entrée unique et un point d'entrée par package :
