@@ -24,17 +24,17 @@ const MEDIA: &[Entry] = &[
         "compresse les images",
         "SudMedia.image_compressor",
     ),
-    python(
+    rust(
         "sorting",
         "Sud Sorting",
         "trie les médias par date",
-        "SudMedia.image_sorting",
+        media::sorting::run,
     ),
-    python(
+    rust(
         "rename",
         "Sud Rename",
         "renomme les fichiers en masse",
-        "SudMedia.image_renamer",
+        media::rename::run,
     ),
     python(
         "convert",

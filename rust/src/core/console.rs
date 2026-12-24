@@ -22,6 +22,17 @@ pub fn ask_path(prompt: &str) -> io::Result<Option<String>> {
     Ok((!path.is_empty() && path != "0").then(|| path.to_string()))
 }
 
+/// Demande un numéro, à partir de 1, et renvoie l'option correspondante.
+pub fn ask_choice<T: Copy>(prompt: &str, options: &[T]) -> io::Result<T> {
+    loop {
+        let number = ask(prompt)?.parse::<usize>().unwrap_or(0);
+        if let Some(option) = number.checked_sub(1).and_then(|index| options.get(index)) {
+            return Ok(*option);
+        }
+        println!("❌ Choix invalide.");
+    }
+}
+
 pub fn ask_yes_no(prompt: &str, default: bool) -> io::Result<bool> {
     let suffix = if default { "O/n" } else { "o/N" };
     loop {

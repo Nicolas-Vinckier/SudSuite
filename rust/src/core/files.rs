@@ -90,6 +90,25 @@ pub fn resolve(path: &Path) -> io::Result<PathBuf> {
     Ok(absolute)
 }
 
+/// Indique si deux chemins sont identiques ou imbriqués l'un dans l'autre.
+pub fn paths_overlap(first: &Path, second: &Path) -> io::Result<bool> {
+    let normalize = |path| -> io::Result<PathBuf> {
+        let path = resolve(path)?;
+        Ok(if cfg!(windows) {
+            PathBuf::from(path.to_string_lossy().to_lowercase())
+        } else {
+            path
+        })
+    };
+    let (first, second) = (normalize(first)?, normalize(second)?);
+    Ok(first.starts_with(&second) || second.starts_with(&first))
+}
+
+/// Dossier technique ou caché, ignoré par les outils.
+pub fn is_ignored_directory(name: &str) -> bool {
+    IGNORED_DIRECTORIES.contains(&name) || name.starts_with('.') || name.starts_with("__")
+}
+
 /// Retourne les fichiers uniques d'une sélection, dans le même ordre que Python.
 ///
 /// Les dossiers techniques ou cachés et les liens vers des dossiers sont ignorés.
@@ -120,11 +139,7 @@ pub fn collect_files(paths: &[PathBuf]) -> Vec<PathBuf> {
             };
             let name = entry.file_name();
             if kind.is_dir() {
-                let text = name.to_string_lossy();
-                if !IGNORED_DIRECTORIES.contains(&&*text)
-                    && !text.starts_with('.')
-                    && !text.starts_with("__")
-                {
+                if !is_ignored_directory(&name.to_string_lossy()) {
                     folders.push(name);
                 }
             } else if !(kind.is_symlink() && entry.path().is_dir()) {
@@ -179,6 +194,39 @@ pub fn unique_path(path: &Path) -> PathBuf {
         }
         index += 1;
     }
+}
+
+/// Copie un fichier avec sa date de modification.
+pub fn copy_with_date(source: &Path, target: &Path) -> io::Result<()> {
+    let copied = fs::copy(source, target)?;
+    let metadata = fs::metadata(source)?;
+    if copied != metadata.len() {
+        return Err(io::Error::other("source modifiée pendant la copie"));
+    }
+    // Windows conserve déjà la date de modification pendant la copie.
+    if cfg!(not(windows)) {
+        let file = OpenOptions::new().write(true).open(target)?;
+        file.set_modified(metadata.modified()?)?;
+    }
+    Ok(())
+}
+
+/// Copie vers un nouveau fichier : jamais de copie partielle ni d'écrasement.
+pub fn copy_new(source: &Path, target: &Path) -> io::Result<()> {
+    let mut name = std::ffi::OsString::from(".");
+    name.push(target.file_name().unwrap_or_default());
+    name.push(format!(".{}.tmp", std::process::id()));
+    let temporary = target.with_file_name(name);
+    let copy = || {
+        copy_with_date(source, &temporary)?;
+        if target.symlink_metadata().is_ok() {
+            return Err(io::ErrorKind::AlreadyExists.into());
+        }
+        fs::rename(&temporary, target)
+    };
+    copy().inspect_err(|_| {
+        let _ = fs::remove_file(&temporary);
+    })
 }
 
 /// Déplace un fichier, par copie puis suppression si le disque est différent.
@@ -328,6 +376,26 @@ mod tests {
         assert!(!source.exists());
         assert_eq!(fs::read(&target).unwrap(), b"abc");
         assert_eq!(fs::metadata(&target).unwrap().modified().unwrap(), old);
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn copie_sans_ecrasement_et_dossiers_imbriques() {
+        let folder = env::temp_dir().join(format!("sudsuite_copy_{}", std::process::id()));
+        let (source, target) = (folder.join("a"), folder.join("b"));
+        atomic_write(&source, b"abc").unwrap();
+        copy_new(&source, &target).unwrap();
+        fs::write(&source, "nouveau").unwrap();
+        assert!(copy_new(&source, &target).is_err());
+        assert_eq!(fs::read(&target).unwrap(), b"abc");
+        assert_eq!(fs::read_dir(&folder).unwrap().count(), 2);
+        let overlap = |first: &str, second: &str| {
+            paths_overlap(&folder.join(first), &folder.join(second)).unwrap()
+        };
+        assert!(overlap("x", "x") && overlap("x", "x/y") && overlap("x/y/z", "x"));
+        assert!(overlap("x", "z/../x/y"));
+        assert!(!overlap("x", "xy") && !overlap("x/a", "x/b"));
+        assert_eq!(overlap("Photos", "photos/tri"), cfg!(windows));
         fs::remove_dir_all(folder).unwrap();
     }
 

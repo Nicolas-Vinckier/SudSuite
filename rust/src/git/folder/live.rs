@@ -1,6 +1,6 @@
 //! Mode live : répète la synchronisation tant que les dossiers changent.
 
-use std::io::{self, Write};
+use std::io;
 use std::time::{Duration, Instant};
 
 use super::engine::{interrupted, Job, Stats};
@@ -8,27 +8,7 @@ use super::scan::Files;
 use super::Labels;
 use crate::core::format::format_elapsed;
 use crate::core::interrupt;
-
-#[derive(Default)]
-struct Renderer {
-    line_length: usize,
-}
-
-impl Renderer {
-    fn render(&mut self, line: &str) {
-        let width = terminal_size::terminal_size().map_or(100, |(width, _)| usize::from(width.0));
-        let visible = fit(line, width.max(20) - 1);
-        let length = visible.chars().count();
-        let padding = " ".repeat(self.line_length.saturating_sub(length));
-        print!("\r{visible}{padding}");
-        let _ = io::stdout().flush();
-        self.line_length = length;
-    }
-}
-
-fn fit(line: &str, width: usize) -> String {
-    line.replace('\n', " ").chars().take(width).collect()
-}
+use crate::core::progress::StatusLine;
 
 fn status_for(stats: &Stats) -> &'static str {
     if stats.errors > 0 {
@@ -113,7 +93,7 @@ impl Live {
     }
 }
 
-fn run_loop(job: &Job, interval: u64, compact: bool, renderer: &mut Renderer) -> io::Result<()> {
+fn run_loop(job: &Job, interval: u64, compact: bool, renderer: &mut StatusLine) -> io::Result<()> {
     let mut live = Live::default();
     loop {
         if !compact {
@@ -146,11 +126,9 @@ pub fn run_live(job: &Job, interval: u64, compact: bool) -> io::Result<()> {
         println!("\n🔄 Mode live actif : vérification toutes les {interval}s.");
         println!("Appuyez sur Ctrl+C pour arrêter.\n");
     }
-    let mut renderer = Renderer::default();
+    let mut renderer = StatusLine::default();
     let result = run_loop(job, interval, compact, &mut renderer);
-    if renderer.line_length > 0 {
-        println!();
-    }
+    renderer.close();
     result
 }
 
@@ -188,6 +166,5 @@ mod tests {
         let line = live.status_line(10, 5, &labels);
         assert!(line.contains("next 5/10s") && line.contains("total chg:1 err:1"));
         assert!(line.contains("Local>Serveur:1"));
-        assert_eq!(fit("éà\nb🔄c", 4), "éà b");
     }
 }

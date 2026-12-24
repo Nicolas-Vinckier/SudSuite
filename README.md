@@ -247,13 +247,16 @@ marqués `[Python]` et lancent leur version Python.
 
 | État | Outils |
 |---|---|
-| Portés | `media weight`, `media duplicate`, `git folder`, `security integrity` |
-| À porter | `media rename`, `media sorting`, `git git`, `security vault`, `media qr`, `media archive`, `media convert`, `media resize`, `media compressor`, `media master`, `media docx`, `media pdf2img`, `media excel2pdf`, `media ocr` |
+| Portés | `media weight`, `media duplicate`, `media rename`, `media sorting`, `git folder`, `security integrity` |
+| À porter | `git git`, `security vault`, `media qr`, `media archive`, `media convert`, `media resize`, `media compressor`, `media master`, `media docx`, `media pdf2img`, `media excel2pdf`, `media ocr` |
 
-`git folder` utilise le même état, le même tampon et la même configuration que la
-version Python (dans `SudGit/`) : on peut passer de l'une à l'autre. Hors du dépôt,
-ces fichiers vont dans `~/.sudsuite/SudGit/`, ou dans le dossier donné par la
-variable `SUDSUITE_DATA_DIR`.
+`git folder` et `media sorting` utilisent les mêmes réglages que la version Python (dans
+`SudGit/` et `SudMedia/configs/`), et `git folder` le même état et le même tampon : on
+peut passer de l'une à l'autre. Hors du dépôt, ces fichiers vont dans `~/.sudsuite/`, ou
+dans le dossier donné par la variable `SUDSUITE_DATA_DIR`.
+
+Le nettoyage complet de `media sorting` refuse de supprimer la racine d'un disque, un lien
+ou un dossier qui contient votre dossier personnel ou SudSuite.
 
 ```bash
 cd rust

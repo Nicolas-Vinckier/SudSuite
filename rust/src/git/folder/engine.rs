@@ -9,6 +9,7 @@ use std::time::Instant;
 use super::scan::{ensure_available, scan_folder, FileInfo, Files, TEMPORARY_SUFFIX};
 use super::state::{archive_file, write_manifest, DeletionRun, Store};
 use super::{Labels, Prefer, Side};
+use crate::core::files::copy_with_date;
 use crate::core::format::format_elapsed;
 use crate::core::interrupt;
 
@@ -94,18 +95,7 @@ fn copy_file(
     let temporary = folder.join(format!(".{}{TEMPORARY_SUFFIX}", name.to_string_lossy()));
     let _ = fs::remove_file(&temporary);
     let copy = || {
-        let copied = fs::copy(source, &temporary)?;
-        let metadata = fs::metadata(source)?;
-        if copied != metadata.len() {
-            return Err(io::Error::other("source modifiée pendant la copie"));
-        }
-        // Windows conserve déjà la date de modification pendant la copie.
-        if cfg!(not(windows)) {
-            fs::OpenOptions::new()
-                .write(true)
-                .open(&temporary)?
-                .set_modified(metadata.modified()?)?;
-        }
+        copy_with_date(source, &temporary)?;
         let unchanged = match expected {
             Some(info) => info.is_current(root),
             None => destination.symlink_metadata().is_err(),
