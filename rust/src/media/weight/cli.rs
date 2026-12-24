@@ -1,8 +1,10 @@
 //! Lecture des arguments, sans dépendance externe.
 
+use crate::core::files::clean_input_path;
+
 pub const HELP: &str = r#"Analyse le poids d'un dossier et affiche une arborescence par taille.
 
-Usage : sud_weight [dossier] [options]
+Usage : sudsuite media weight [dossier] [options]
 
   -p, --dossier DOSSIER   Dossier à analyser (alternative à l'argument positionnel)
   -d, --depth N           Profondeur affichée (0 = racine seule) ; alias --max-depth
@@ -14,7 +16,7 @@ Usage : sud_weight [dossier] [options]
   -h, --help              Affiche cette aide
 
 Sans option, le programme pose les questions une par une.
-Exemple : sud_weight "C:\Users\Moi\Documents" --depth 2 --top 10 --exclude"#;
+Exemple : sudsuite media weight "C:\Users\Moi\Documents" --depth 2 --top 10 --exclude"#;
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Args {
@@ -25,14 +27,6 @@ pub struct Args {
     pub exclude: Option<bool>,
     pub no_interactive: bool,
     pub help: bool,
-}
-
-/// Retire les espaces et guillemets ajoutés par un glisser-déposer.
-pub fn clean_path(value: &str) -> String {
-    value
-        .trim()
-        .trim_matches(|c| c == '"' || c == '\'')
-        .to_string()
 }
 
 fn parse_number(option: &str, value: &str) -> Result<usize, String> {
@@ -98,8 +92,8 @@ pub fn parse(arguments: impl IntoIterator<Item = String>) -> Result<Args, String
     if args.depth.is_some() && args.no_depth_limit {
         return Err("--depth et --no-depth-limit sont incompatibles.".into());
     }
-    let positional = positional.map(|path| clean_path(&path));
-    let named = named.map(|path| clean_path(&path));
+    let positional = positional.map(|path| clean_input_path(&path));
+    let named = named.map(|path| clean_input_path(&path));
     if let (Some(first), Some(second)) = (&positional, &named) {
         if first != second {
             return Err("Le dossier est indiqué deux fois avec deux valeurs différentes.".into());

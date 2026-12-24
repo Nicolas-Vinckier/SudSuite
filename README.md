@@ -134,19 +134,8 @@ Analyse le poids d'un dossier, affiche son arborescence triée par taille et peu
 - **Affichage configurable** : Profondeur, top des fichiers et exclusions techniques réglables.
 - **Mode automatisable** : Interface interactive ou arguments en ligne de commande.
 
-Une version Rust, expérimentale et autonome, se trouve dans `rust/sud_weight/`. Elle
-accepte les mêmes options et parcourt les dossiers en parallèle. Avec
-[Rust](https://rustup.rs) installé :
-
-```bash
-cd rust/sud_weight
-cargo run --release -- "C:\Users\Moi\Documents" --depth 2 --top 10   # compile puis lance
-cargo build --release                                                 # crée target/release/sud_weight.exe
-cargo test                                                            # lance les tests
-```
-
-Différence avec la version Python : les jonctions Windows sont ignorées, comme les
-liens symboliques, pour ne pas compter deux fois un même dossier.
+La version Rust ignore les jonctions Windows, comme les liens symboliques, pour ne
+pas compter deux fois un même dossier (voir « Version Rust »).
 
 ### 10. 📊 Sud Excel to PDF (`excel_to_pdf.py`)
 
@@ -249,6 +238,28 @@ Crée des QR codes fonctionnels avec un niveau de personnalisation simple ou tr�
 - **Sorties sûres** : ne remplace pas un fichier existant sauf avec `--overwrite`.
 
 ---
+
+## 🦀 Version Rust (portage en cours)
+
+Le dossier `rust/` contient un programme unique, `sudsuite`, avec les mêmes menus que
+`sudsuite.py`. Les outils sont portés un par un ; ceux qui ne le sont pas encore sont
+marqués `[Python]` et lancent leur version Python.
+
+| État | Outils |
+|---|---|
+| Portés | `media weight`, `security integrity` |
+| À porter | `media duplicate`, `git folder`, `media rename`, `media sorting`, `git git`, `security vault`, `media qr`, `media archive`, `media convert`, `media resize`, `media compressor`, `media master`, `media docx`, `media pdf2img`, `media excel2pdf`, `media ocr` |
+
+```bash
+cd rust
+cargo run --release                                   # menu principal
+cargo run --release -- media weight "C:\Users\Moi"    # lance un outil
+cargo build --release                                 # crée target/release/sudsuite.exe
+cargo test                                            # lance les tests
+```
+
+Il faut [Rust](https://rustup.rs) et un compilateur C : Visual Studio Build Tools, ou
+WinLibs (`winget install BrechtSanders.WinLibs.POSIX.UCRT`) avec la variante GNU de Rust.
 
 ## 🛠️ Installation
 

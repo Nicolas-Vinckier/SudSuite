@@ -24,9 +24,9 @@ jobs:
     runs-on: windows-latest
     defaults:
       run:
-        working-directory: rust/sud_weight
+        working-directory: rust
     steps:
       - uses: actions/checkout@v4
       - run: cargo fmt --check
-      - run: cargo clippy --all-targets -- -D warnings
-      - run: cargo test
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked

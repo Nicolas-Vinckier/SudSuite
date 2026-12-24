@@ -4,25 +4,16 @@ mod cli;
 mod report;
 mod scan;
 
-use std::env;
 use std::io::{self, BufWriter, IsTerminal, Write};
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use crate::core::console::{ask, ask_yes_no, print_banner};
+use crate::core::files::{clean_input_path, expand_user, resolve};
 use cli::Args;
-
-const BANNER: &str = r"
- ____            ___        __   _       _     _
-/ ___| _   _  __| \ \      / /__(_) __ _| |__ | |_
-\___ \| | | |/ _` |\ \ /\ / / _ \ |/ _` | '_ \| __|
- ___) | |_| | (_| | \ V  V /  __/ | (_| | | | | |_
-|____/ \__,_|\__,_|  \_/\_/ \___|_|\__, |_| |_|\__|
-                                   |___/
-";
 
 // Même liste que EXCLUDE_PATTERNS dans SudMedia/folder_weight.py.
 const EXCLUDED: [&str; 10] = [
@@ -39,16 +30,6 @@ const EXCLUDED: [&str; 10] = [
 ];
 const MAX_THREADS: usize = 8;
 
-fn ask(prompt: &str) -> io::Result<String> {
-    print!("{prompt}");
-    io::stdout().flush()?;
-    let mut answer = String::new();
-    if io::stdin().read_line(&mut answer)? == 0 {
-        return Err(io::ErrorKind::UnexpectedEof.into());
-    }
-    Ok(answer.trim().to_string())
-}
-
 fn ask_optional_number(prompt: &str) -> io::Result<Option<usize>> {
     loop {
         let answer = ask(prompt)?;
@@ -62,34 +43,17 @@ fn ask_optional_number(prompt: &str) -> io::Result<Option<usize>> {
     }
 }
 
-fn ask_yes_no(prompt: &str) -> io::Result<bool> {
-    loop {
-        match ask(prompt)?.to_lowercase().as_str() {
-            "" | "n" | "non" | "no" => return Ok(false),
-            "o" | "oui" | "y" | "yes" => return Ok(true),
-            _ => println!("[Erreur] Répondez par oui ou non."),
-        }
-    }
-}
-
 fn resolve_folder(args: &Args) -> io::Result<Result<PathBuf, String>> {
     let input = match &args.folder {
         Some(folder) => folder.clone(),
         None if args.no_interactive => String::new(),
-        None => cli::clean_path(&ask("📂 Dossier à analyser (chemin absolu ou relatif) : ")?),
+        None => clean_input_path(&ask("📂 Dossier à analyser (chemin absolu ou relatif) : ")?),
     };
     if input.is_empty() {
         return Ok(Err("Aucun dossier indiqué.".into()));
     }
 
-    let mut path = PathBuf::from(&input);
-    if let Ok(rest) = path.strip_prefix("~") {
-        let home = env::var_os("USERPROFILE").or_else(|| env::var_os("HOME"));
-        if let Some(home) = home {
-            path = PathBuf::from(home).join(rest);
-        }
-    }
-    let path = std::path::absolute(path)?;
+    let path = resolve(&expand_user(&input))?;
     Ok(match path.metadata() {
         Ok(metadata) if metadata.is_dir() => Ok(path),
         Ok(_) => Err(format!(
@@ -133,13 +97,13 @@ fn scan_with_progress(root: &Path, excluded: &[&str], top: usize) -> scan::Repor
     })
 }
 
-fn run(args: Args) -> io::Result<ExitCode> {
-    println!("{BANNER}");
+fn analyze(args: Args) -> io::Result<u8> {
+    print_banner("SudWeight");
     let folder = match resolve_folder(&args)? {
         Ok(folder) => folder,
         Err(message) => {
             println!("[Erreur] {message}");
-            return Ok(ExitCode::FAILURE);
+            return Ok(1);
         }
     };
 
@@ -161,10 +125,13 @@ fn run(args: Args) -> io::Result<ExitCode> {
     .unwrap_or(0);
     let exclude = match args.exclude {
         Some(exclude) => exclude,
-        None if interactive => ask_yes_no(&format!(
-            "Ignorer les dossiers/fichiers techniques ({}...) (o/N) : ",
-            EXCLUDED[..4].join(", ")
-        ))?,
+        None if interactive => ask_yes_no(
+            &format!(
+                "Ignorer les dossiers/fichiers techniques ({}...)",
+                EXCLUDED[..4].join(", ")
+            ),
+            false,
+        )?,
         None => false,
     };
     let excluded: &[&str] = if exclude { &EXCLUDED } else { &[] };
@@ -190,46 +157,26 @@ fn run(args: Args) -> io::Result<ExitCode> {
     let result = scan_with_progress(&folder, excluded, top);
     let elapsed = started.elapsed().as_secs_f64();
     report::write_report(&mut out, &result, max_depth, top, elapsed)?;
-    Ok(ExitCode::SUCCESS)
+    Ok(0)
 }
 
-fn main() -> ExitCode {
-    let arguments = env::args_os()
-        .skip(1)
-        .map(|value| value.to_string_lossy().into_owned());
-    let args = match cli::parse(arguments) {
+pub fn run(arguments: &[String]) -> io::Result<u8> {
+    let args = match cli::parse(arguments.iter().cloned()) {
         Ok(args) if args.help => {
             println!("{}", cli::HELP);
-            return ExitCode::SUCCESS;
+            return Ok(0);
         }
         Ok(args) => args,
         Err(message) => {
-            eprintln!("[Erreur] {message}\nAide : sud_weight --help");
-            return ExitCode::from(2);
+            eprintln!("[Erreur] {message}\nAide : sudsuite media weight --help");
+            return Ok(2);
         }
     };
 
     // La pile du thread principal est trop petite pour les dossiers très profonds.
-    let worker = thread::Builder::new()
+    thread::Builder::new()
         .stack_size(scan::STACK_SIZE)
-        .spawn(move || run(args));
-    let result = match worker {
-        Ok(handle) => handle
-            .join()
-            .unwrap_or_else(|_| Err(io::Error::other("arrêt inattendu"))),
-        Err(error) => Err(error),
-    };
-    match result {
-        Ok(code) => code,
-        Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => {
-            println!("\n⏹️  Interrompu.");
-            ExitCode::from(130)
-        }
-        // La sortie a été fermée par le programme suivant (ex. « | more »).
-        Err(error) if error.kind() == io::ErrorKind::BrokenPipe => ExitCode::SUCCESS,
-        Err(error) => {
-            eprintln!("[Erreur] {error}");
-            ExitCode::FAILURE
-        }
-    }
+        .spawn(move || analyze(args))?
+        .join()
+        .unwrap_or_else(|_| Err(io::Error::other("arrêt inattendu")))
 }

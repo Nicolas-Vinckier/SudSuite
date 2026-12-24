@@ -3,20 +3,11 @@
 use std::io::{self, Write};
 use std::path::Path;
 
-use crate::scan::{FolderNode, Report, TopFile};
+use crate::core::format::format_size;
+
+use super::scan::{FolderNode, Report, TopFile};
 
 const MAX_ERRORS_SHOWN: usize = 20;
-
-pub fn format_size(bytes: u64) -> String {
-    let mut value = bytes as f64;
-    for unit in ["O", "Ko", "Mo", "Go"] {
-        if value < 1024.0 {
-            return format!("{value:.2} {unit}");
-        }
-        value /= 1024.0;
-    }
-    format!("{value:.2} To")
-}
 
 pub fn title(out: &mut impl Write, text: &str) -> io::Result<()> {
     let line = "=".repeat(70);
@@ -137,18 +128,4 @@ pub fn write_report(
     writeln!(out, "⏱️  Temps écoulé        : {elapsed:.2} secondes")?;
     writeln!(out, "{}", "=".repeat(70))?;
     out.flush()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::format_size;
-
-    #[test]
-    fn tailles_comme_en_python() {
-        assert_eq!(format_size(0), "0.00 O");
-        assert_eq!(format_size(1023), "1023.00 O");
-        assert_eq!(format_size(1536), "1.50 Ko");
-        assert_eq!(format_size(5 * 1024 * 1024), "5.00 Mo");
-        assert_eq!(format_size(2048 * 1024_u64.pow(4)), "2048.00 To");
-    }
 }

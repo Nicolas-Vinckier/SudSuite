@@ -1,0 +1,17 @@
+[package]
+name = "sudsuite"
+version = "1.0.0"
+edition = "2021"
+description = "Portage Rust de SudSuite : médias, synchronisation et sécurité"
+publish = false
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+clap = { version = "4", default-features = false, features = ["std", "derive", "help", "usage", "error-context"] }
+figlet-rs = "0.1"
+serde_json = "1"
+sha2 = "0.10"
+
+[profile.release]
+lto = true
+codegen-units = 1
