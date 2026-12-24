@@ -247,8 +247,13 @@ marqués `[Python]` et lancent leur version Python.
 
 | État | Outils |
 |---|---|
-| Portés | `media weight`, `media duplicate`, `security integrity` |
-| À porter | `git folder`, `media rename`, `media sorting`, `git git`, `security vault`, `media qr`, `media archive`, `media convert`, `media resize`, `media compressor`, `media master`, `media docx`, `media pdf2img`, `media excel2pdf`, `media ocr` |
+| Portés | `media weight`, `media duplicate`, `git folder`, `security integrity` |
+| À porter | `media rename`, `media sorting`, `git git`, `security vault`, `media qr`, `media archive`, `media convert`, `media resize`, `media compressor`, `media master`, `media docx`, `media pdf2img`, `media excel2pdf`, `media ocr` |
+
+`git folder` utilise le même état, le même tampon et la même configuration que la
+version Python (dans `SudGit/`) : on peut passer de l'une à l'autre. Hors du dépôt,
+ces fichiers vont dans `~/.sudsuite/SudGit/`, ou dans le dossier donné par la
+variable `SUDSUITE_DATA_DIR`.
 
 ```bash
 cd rust

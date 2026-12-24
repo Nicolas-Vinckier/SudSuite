@@ -2,10 +2,11 @@
 
 use std::env;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use super::console::{ask, run_cli};
+use super::files::expand_user;
 
 pub type Run = fn(&[String]) -> io::Result<u8>;
 
@@ -51,17 +52,34 @@ fn print_catalog(title: &str, entries: &[Entry]) {
     }
 }
 
+fn find_python_root(start: &Path) -> Option<PathBuf> {
+    start
+        .ancestors()
+        .find(|folder| folder.join("sudsuite.py").is_file())
+        .map(PathBuf::from)
+}
+
 /// Dossier contenant `sudsuite.py`, cherché depuis le programme puis le dossier courant.
 fn python_root() -> Option<PathBuf> {
     [env::current_exe().ok(), env::current_dir().ok()]
         .into_iter()
         .flatten()
-        .find_map(|start| {
-            start
-                .ancestors()
-                .find(|folder| folder.join("sudsuite.py").is_file())
-                .map(PathBuf::from)
-        })
+        .find_map(|start| find_python_root(&start))
+}
+
+/// Dossier où un package Python garde ses réglages et son état.
+///
+/// Il est partagé avec la version Python. Il ne dépend jamais du dossier
+/// courant : l'historique d'une synchronisation doit rester retrouvable.
+/// Hors du dépôt, `~/.sudsuite` est utilisé.
+pub fn data_folder(package: &str) -> PathBuf {
+    if let Some(folder) = env::var_os("SUDSUITE_DATA_DIR") {
+        return PathBuf::from(folder).join(package);
+    }
+    let program = env::current_exe().ok();
+    let root = program.as_deref().and_then(find_python_root);
+    root.unwrap_or_else(|| expand_user("~/.sudsuite"))
+        .join(package)
 }
 
 fn run_python(module: &str, arguments: &[String]) -> io::Result<u8> {

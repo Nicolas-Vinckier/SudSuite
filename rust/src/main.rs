@@ -8,6 +8,7 @@
 //! ```
 
 mod core;
+mod git;
 mod media;
 mod security;
 
@@ -110,11 +111,11 @@ const GIT: &[Entry] = &[
         "synchronise vos dépôts Git",
         "SudGit.sud_git_sync",
     ),
-    python(
+    rust(
         "folder",
         "SudFolder Sync",
         "synchronise deux dossiers",
-        "SudGit.sud_folder_sync",
+        git::folder::run,
     ),
 ];
 

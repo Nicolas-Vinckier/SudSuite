@@ -230,6 +230,10 @@ pub fn sha256_file(path: &Path) -> io::Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
+pub fn sha256_hex(data: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(data))
+}
+
 /// Date de modification en nanosecondes depuis 1970 (négative avant).
 pub fn modified_ns(metadata: &fs::Metadata) -> io::Result<i64> {
     let modified = metadata.modified()?;

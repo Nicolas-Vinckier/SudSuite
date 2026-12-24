@@ -33,8 +33,18 @@ impl Drop for Folder {
 
 /// Lance `sudsuite` avec `input` comme saisie ; renvoie le code et la sortie.
 pub fn run(arguments: &[&str], input: &str) -> (Option<i32>, String) {
+    run_with(arguments, input, &[])
+}
+
+/// Comme `run`, avec des variables d'environnement supplémentaires.
+pub fn run_with(
+    arguments: &[&str],
+    input: &str,
+    variables: &[(&str, &str)],
+) -> (Option<i32>, String) {
     let mut child = Command::new(env!("CARGO_BIN_EXE_sudsuite"))
         .args(arguments)
+        .envs(variables.iter().copied())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

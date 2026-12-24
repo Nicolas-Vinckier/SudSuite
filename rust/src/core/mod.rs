@@ -3,5 +3,6 @@
 pub mod console;
 pub mod files;
 pub mod format;
+pub mod interrupt;
 pub mod launcher;
 pub mod parallel;
