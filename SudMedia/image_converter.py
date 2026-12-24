@@ -9,6 +9,7 @@ from SudMedia.utils.image import (
     configure_pillow,
     IMAGE_OUTPUT_FORMATS,
     image_save_options,
+    image_workers,
     missing_svg_renderer,
     open_image,
     prepare_image_for_format,
@@ -31,26 +32,26 @@ except ImportError:
 VALID_EXTENSIONS = (".png", ".jpeg", ".jpg", ".webp", ".bmp", ".tiff", ".svg", ".gif")
 
 
+def _output_path(input_path, target_ext, output_dir):
+    """Nom de fichier prévisible, sans horodatage, pour permettre l'idempotence."""
+    base_name = os.path.splitext(os.path.basename(input_path))[0]
+    return os.path.join(output_dir, f"{base_name}{target_ext}")
+
+
 def convert_image(
     input_path,
     target_format,
     target_ext,
     output_dir,
     silent=False,
-    reserved_paths=None,
+    output_path=None,
     progress=None,
 ):
     """Convertit une image unique ou l'ignore si elle existe déjà."""
     try:
         original_size = os.path.getsize(input_path)
 
-        # Nom de fichier prévisible sans horodatage pour permettre l'idempotence
-        base_name = os.path.splitext(os.path.basename(input_path))[0]
-        output_filename = f"{base_name}{target_ext}"
-        output_path = reserve_output_path(
-            os.path.join(output_dir, output_filename),
-            reserved_paths,
-        )
+        output_path = output_path or _output_path(input_path, target_ext, output_dir)
 
         # Vérification si déjà fait
         if os.path.exists(output_path):
@@ -112,14 +113,21 @@ def _ask_target_format():
 
 
 def _convert_all(files, target_format, target_ext, output_dir):
-    def convert(path, _index, *, reserved_paths, progress):
+    # Noms attribués dans l'ordre du lot : une relance retrouve les mêmes.
+    names = set()
+    output_paths = [
+        reserve_output_path(_output_path(path, target_ext, output_dir), names)
+        for path in files
+    ]
+
+    def convert(path, index, *, reserved_paths, progress):
         return convert_image(
             path,
             target_format,
             target_ext,
             output_dir,
             silent=True,
-            reserved_paths=reserved_paths,
+            output_path=output_paths[index],
             progress=progress,
         )
 
@@ -129,6 +137,7 @@ def _convert_all(files, target_format, target_ext, output_dir):
         label="Conversion",
         success_status="Converti",
         interrupt_message="\n\n⚠️  Interruption par l'utilisateur. Arrêt du traitement...",
+        workers=image_workers(files),
     )
 
 

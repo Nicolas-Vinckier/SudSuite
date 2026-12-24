@@ -2,16 +2,16 @@ import os
 import sys
 
 from SudCore.console import configure_console_output, print_banner, run_cli
-from SudCore.files import unique_path
 from SudMedia.utils.batch import process_batch
 from SudMedia.utils.cli import paths_or_prompt
-from SudMedia.utils.filesystem import reserve_output_path
+from SudMedia.utils.filesystem import reserve_free_path
 from SudMedia.utils.image import (
     collect_image_inputs,
     configure_pillow,
     get_original_image_quality,
     IMAGE_OUTPUT_FORMATS,
     image_save_options,
+    image_workers,
     is_svg,
     open_image,
     prepare_image_for_quality,
@@ -110,7 +110,7 @@ def _ask_output_dir(files, paths):
     return output_dir
 
 
-def _process_image(f_path, index, workflow, output_dir, reserved_paths, progress):
+def _process_image(f_path, workflow, output_dir, reserved_paths, progress):
     """Applique le workflow à une image et retourne le chemin de sortie."""
     do_resize = workflow["do_resize"]
     do_convert = workflow["do_convert"]
@@ -119,7 +119,14 @@ def _process_image(f_path, index, workflow, output_dir, reserved_paths, progress
     convert_config = workflow["convert"]
     compress_config = workflow["compress"]
 
-    progress.update_item(index, item=f_path, step=0, status="Ouverture")
+    def show_step(status, step):
+        if workflow["is_single_file"]:
+            progress.update_item(0, item=f_path, step=step, status=status)
+        else:
+            # En parallèle, seul le nombre d'images terminées fait avancer la barre
+            progress.set_item(f_path, status)
+
+    show_step("Ouverture", 0)
     with open_image(
         f_path, resize_config.get("w"), resize_config.get("h")
     ) as source_image:
@@ -128,7 +135,7 @@ def _process_image(f_path, index, workflow, output_dir, reserved_paths, progress
         img = ImageOps.exif_transpose(source_image)
 
     if do_resize:
-        progress.update_item(index, item=f_path, step=30, status="Redimensionnement")
+        show_step("Redimensionnement", 30)
         img = resize_image(
             img,
             resize_config["w"],
@@ -136,7 +143,7 @@ def _process_image(f_path, index, workflow, output_dir, reserved_paths, progress
             resize_config["method"],
         )
 
-    progress.update_item(index, item=f_path, step=70, status="Optimisation")
+    show_step("Optimisation", 70)
 
     save_fmt = source_format
     ext = os.path.splitext(f_path)[1]
@@ -181,16 +188,19 @@ def _process_image(f_path, index, workflow, output_dir, reserved_paths, progress
     if os.path.normcase(os.path.realpath(out_path)) == os.path.normcase(os.path.realpath(f_path)):
         out_path = os.path.join(output_dir, f"{base_name}_final{ext}")
 
-    out_path = unique_path(reserve_output_path(out_path, reserved_paths))
+    out_path = reserve_free_path(out_path, reserved_paths)
     save_image(img, out_path, save_fmt, **save_params)
     return out_path
 
 
 def _process_all(files, workflow, output_dir):
     """Traite toutes les images avec barre de progression et statistiques."""
-    def process(path, index, *, reserved_paths, progress):
+    resize = workflow["resize"]
+    target_pixels = (resize.get("w") or 0) * (resize.get("h") or 0)
+
+    def process(path, _index, *, reserved_paths, progress):
         original_size = os.path.getsize(path)
-        output_path = _process_image(path, index, workflow, output_dir, reserved_paths, progress)
+        output_path = _process_image(path, workflow, output_dir, reserved_paths, progress)
         return True, original_size, os.path.getsize(output_path)
 
     def report_error(path, error):
@@ -203,6 +213,7 @@ def _process_all(files, workflow, output_dir):
         success_status="Terminé",
         interrupt_message="\n\n⚠️ Interruption utilisateur.",
         report_error=report_error,
+        workers=image_workers(files, target_pixels),
     )
 
 

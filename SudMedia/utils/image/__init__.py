@@ -17,6 +17,7 @@ from .pillow import (
 )
 from .resize import resize_image
 from .svg import is_svg, missing_svg_renderer, open_image
+from .workers import image_workers
 
 __all__ = [
     "IMAGE_EXTENSIONS",
@@ -28,6 +29,7 @@ __all__ = [
     "configure_pillow",
     "get_original_image_quality",
     "image_save_options",
+    "image_workers",
     "is_svg",
     "missing_svg_renderer",
     "open_image",

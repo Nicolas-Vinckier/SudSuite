@@ -3,13 +3,13 @@ import sys
 from datetime import datetime
 
 from SudCore.console import configure_console_output, print_banner, run_cli
-from SudCore.files import unique_path
 from SudMedia.utils.batch import process_batch
 from SudMedia.utils.cli import paths_or_prompt
-from SudMedia.utils.filesystem import reserve_output_path
+from SudMedia.utils.filesystem import reserve_free_path
 from SudMedia.utils.image import (
     collect_image_inputs,
     configure_pillow,
+    image_workers,
     open_image,
     prepare_image_for_format,
     resize_image,
@@ -61,14 +61,14 @@ def process_file(
             timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
             output_filename = f"{base_name}_{img.width}x{img.height}_{timestamp}.png"
 
-        output_path = reserve_output_path(
+        output_path = reserve_free_path(
             os.path.join(output_dir, output_filename),
             reserved_paths,
         )
 
         if progress:
             progress.set_item(file_path, "Sauvegarde")
-        save_image(prepare_image_for_format(img, "PNG"), unique_path(output_path), "PNG", optimize=True)
+        save_image(prepare_image_for_format(img, "PNG"), output_path, "PNG", optimize=True)
 
         new_size = os.path.getsize(output_path)
         return True, original_size, new_size
@@ -134,6 +134,7 @@ def _resize_all(files, target_w, target_h, method_choice, output_dir):
         label="Redimensionnement",
         success_status="Redimensionné",
         interrupt_message="\n⚠️ Interruption utilisateur.",
+        workers=image_workers(files, (target_w or 0) * (target_h or 0)),
     )
 
 

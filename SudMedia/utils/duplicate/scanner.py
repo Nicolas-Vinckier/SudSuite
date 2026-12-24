@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Iterable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from SudCore.files import collect_files
@@ -11,6 +12,7 @@ from ..hashing.binary import content_hash
 from ..hashing.index import HammingIndex
 from ..hashing.visual import difference_hash, hamming_distance
 from ..image.constants import IMAGE_EXTENSIONS
+from ..image.workers import image_workers
 from .models import DuplicateGroup, DuplicateReport, FileCandidate
 
 
@@ -64,12 +66,25 @@ def _similar_groups(
         if path.suffix.lower() in IMAGE_EXTENSIONS
         and str(path.resolve()) not in redundant_paths
     ]
-    candidates: list[FileCandidate] = []
-    for path in images:
+
+    def analyze(path: Path) -> FileCandidate | str:
         try:
-            candidates.append(_candidate(path, visual_hash=difference_hash(path)))
+            return _candidate(path, visual_hash=difference_hash(path))
         except (OSError, RuntimeError, ValueError) as error:
-            errors.append(f"{path}: {error}")
+            return f"{path}: {error}"
+
+    candidates: list[FileCandidate] = []
+    with ThreadPoolExecutor(max_workers=image_workers(images)) as executor:
+        try:
+            # ``map`` conserve l'ordre des images : les groupes restent stables.
+            for result in executor.map(analyze, images):
+                if isinstance(result, str):
+                    errors.append(result)
+                else:
+                    candidates.append(result)
+        except BaseException:
+            executor.shutdown(wait=False, cancel_futures=True)
+            raise
 
     parent = list(range(len(candidates)))
 

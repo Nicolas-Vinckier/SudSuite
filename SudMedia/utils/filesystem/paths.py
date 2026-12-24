@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+import threading
 import uuid
 from pathlib import Path
 
@@ -11,6 +12,9 @@ from SudCore.files import unique_path
 
 TAR_XZ_SUFFIXES = (".tar.xz", ".txz")
 ARCHIVE_SUFFIXES = (".zip", *TAR_XZ_SUFFIXES)
+
+# Les lots d'images réservent leurs noms depuis plusieurs threads.
+_RESERVATION_LOCK = threading.RLock()
 
 
 class ExtractionBackendError(RuntimeError):
@@ -37,13 +41,31 @@ def reserve_output_path(
 
     available = candidate
     counter = 2
-    while True:
-        identity = os.path.normcase(os.path.abspath(available))
-        if identity not in reserved_paths:
-            reserved_paths.add(identity)
-            return str(available)
-        available = candidate.with_name(f"{candidate.stem}_{counter}{candidate.suffix}")
-        counter += 1
+    with _RESERVATION_LOCK:
+        while True:
+            identity = os.path.normcase(os.path.abspath(available))
+            if identity not in reserved_paths:
+                reserved_paths.add(identity)
+                return str(available)
+            available = candidate.with_name(
+                f"{candidate.stem}_{counter}{candidate.suffix}"
+            )
+            counter += 1
+
+
+def reserve_free_path(
+    output_path: str | os.PathLike[str],
+    reserved_paths: set[str] | None = None,
+) -> str:
+    """Réserve un nom absent à la fois du lot en cours et du disque."""
+    if reserved_paths is None:
+        return unique_available_path(output_path)
+
+    with _RESERVATION_LOCK:
+        available = reserve_output_path(output_path, reserved_paths)
+        while os.path.exists(available):
+            available = reserve_output_path(output_path, reserved_paths)
+        return available
 
 
 def safe_member_path(destination: str | Path, member_name: str) -> Path:
