@@ -2,7 +2,26 @@
 
 Bienvenue dans la suite d'outils **Sud**, une collection de scripts Python répartis en trois packages (`SudMedia`, `SudGit`, `SudSecurity`) qui s'appuient sur une bibliothèque commune, `SudCore`.
 
-## ▶️ Lancer SudSuite
+## 📥 Télécharger SudSuite (sans rien installer)
+
+1.  Ouvrez la page [Releases](https://github.com/Nicolas-Vinckier/SudSuite/releases/latest).
+2.  Sous « Assets », téléchargez `sudsuite.exe`.
+3.  Double-cliquez dessus : le menu s'ouvre. Tapez le numéro d'un outil, `0` pour quitter.
+
+Windows peut afficher un avertissement, car le programme n'est pas signé : « Informations
+complémentaires », puis « Exécuter quand même ».
+
+Dans un terminal, un outil se lance aussi directement :
+
+```powershell
+.\sudsuite.exe                                  # menu principal
+.\sudsuite.exe media weight "C:\Users\Moi"      # lance un outil
+.\sudsuite.exe media weight --help              # aide d'un outil
+```
+
+Le programme contient les 18 outils et fonctionne sans Python (voir « Version Rust »).
+
+## ▶️ Lancer SudSuite avec Python
 
 Un point d'entrée unique et un point d'entrée par package :
 
@@ -280,9 +299,17 @@ cargo test                                            # lance les tests
 Il faut [Rust](https://rustup.rs) et un compilateur C : Visual Studio Build Tools, ou
 WinLibs (`winget install BrechtSanders.WinLibs.POSIX.UCRT`) avec la variante GNU de Rust.
 
-GitHub peut aussi compiler le programme (`.github/workflows/release.yml`) : envoyer un tag
-`v1.2.3` publie `sudsuite.exe` dans les Releases, et lancer « Programme Windows » depuis
-l'onglet Actions le propose en téléchargement.
+### Publier une nouvelle version
+
+GitHub compile le programme et le publie dans les Releases quand on envoie un tag :
+
+```bash
+git tag v1.2.3
+git push origin v1.2.3
+```
+
+Pour un essai sans publier : onglet **Actions** > **Programme Windows** > **Run workflow**. Le
+fichier est ensuite en bas de la page de l'exécution, sous « Artifacts ».
 
 ## 🛠️ Installation
 
