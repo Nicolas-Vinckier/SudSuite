@@ -293,10 +293,18 @@ pub fn modified_ns(metadata: &fs::Metadata) -> io::Result<i64> {
 
 /// Écrit dans un fichier temporaire voisin, puis remplace la destination d'un coup.
 pub fn atomic_write(path: &Path, data: &[u8]) -> io::Result<()> {
+    atomic_write_with(path, |file| file.write_all(data))
+}
+
+/// Comme `atomic_write`, pour un contenu produit au fur et à mesure.
+pub fn atomic_write_with<E: From<io::Error>>(
+    path: &Path,
+    write: impl FnOnce(&mut File) -> Result<(), E>,
+) -> Result<(), E> {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     let path = std::path::absolute(path)?;
     let (Some(folder), Some(name)) = (path.parent(), path.file_name()) else {
-        return Err(io::ErrorKind::InvalidInput.into());
+        return Err(io::Error::from(io::ErrorKind::InvalidInput).into());
     };
     fs::create_dir_all(folder)?;
     let temporary = folder.join(format!(
@@ -309,10 +317,10 @@ pub fn atomic_write(path: &Path, data: &[u8]) -> io::Result<()> {
         .write(true)
         .create_new(true)
         .open(&temporary)?;
-    let written = file.write_all(data).and_then(|()| file.sync_all());
+    let written = write(&mut file).and_then(|()| Ok(file.sync_all()?));
     drop(file);
     written
-        .and_then(|()| fs::rename(&temporary, &path))
+        .and_then(|()| Ok(fs::rename(&temporary, &path)?))
         .inspect_err(|_| {
             let _ = fs::remove_file(&temporary);
         })

@@ -105,11 +105,11 @@ const MEDIA: &[Entry] = &[
 ];
 
 const GIT: &[Entry] = &[
-    python(
+    rust(
         "git",
         "SudGit Sync",
         "synchronise vos dépôts Git",
-        "SudGit.sud_git_sync",
+        git::repos::run,
     ),
     rust(
         "folder",
@@ -120,11 +120,11 @@ const GIT: &[Entry] = &[
 ];
 
 const SECURITY: &[Entry] = &[
-    python(
+    rust(
         "vault",
         "Sud Vault Sync",
         "chiffre et synchronise vers le cloud",
-        "SudSecurity.sud_vault_sync",
+        security::vault::run,
     ),
     rust(
         "integrity",

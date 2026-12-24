@@ -247,8 +247,8 @@ marqués `[Python]` et lancent leur version Python.
 
 | État | Outils |
 |---|---|
-| Portés | `media weight`, `media duplicate`, `media rename`, `media sorting`, `git folder`, `security integrity` |
-| À porter | `git git`, `security vault`, `media qr`, `media archive`, `media convert`, `media resize`, `media compressor`, `media master`, `media docx`, `media pdf2img`, `media excel2pdf`, `media ocr` |
+| Portés | `media weight`, `media duplicate`, `media rename`, `media sorting`, `git git`, `git folder`, `security vault`, `security integrity` |
+| À porter | `media qr`, `media archive`, `media convert`, `media resize`, `media compressor`, `media master`, `media docx`, `media pdf2img`, `media excel2pdf`, `media ocr` |
 
 `git folder` et `media sorting` utilisent les mêmes réglages que la version Python (dans
 `SudGit/` et `SudMedia/configs/`), et `git folder` le même état et le même tampon : on
@@ -257,6 +257,11 @@ dans le dossier donné par la variable `SUDSUITE_DATA_DIR`.
 
 Le nettoyage complet de `media sorting` refuse de supprimer la racine d'un disque, un lien
 ou un dossier qui contient votre dossier personnel ou SudSuite.
+
+`security vault` lit et écrit les mêmes fichiers `.sud`, la même clé et le même état que la
+version Python. En synchronisation continue, il s'arrête sans rien supprimer si un dossier
+déjà synchronisé est vide ou introuvable, et garde les deux versions d'un fichier modifié
+des deux côtés.
 
 ```bash
 cd rust
