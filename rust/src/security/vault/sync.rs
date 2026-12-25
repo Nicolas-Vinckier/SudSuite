@@ -12,6 +12,7 @@ use serde_json::{json, Map, Value};
 use super::crypto::{decrypt_file, encrypt_file};
 use crate::core::files::{atomic_write_json, unique_path};
 use crate::core::interrupt;
+use crate::core::stage;
 
 const STATE_FILE: &str = ".sudvault_state.json";
 pub const EXTENSION: &str = ".sud";
@@ -178,6 +179,7 @@ impl Sync<'_> {
                 )));
             }
         }
+        stage::plan(0, 0, 0);
         let mut changed = false;
         let paths: BTreeSet<&String> = local.keys().chain(cloud.keys()).collect();
         for path in &paths {

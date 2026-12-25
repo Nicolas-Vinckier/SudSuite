@@ -58,7 +58,6 @@ struct Form {
     position: usize,
     /// Réponse que l'utilisateur est revenu changer.
     draft: String,
-    start: usize,
 }
 
 static FORM: Mutex<Form> = Mutex::new(Form {
@@ -66,7 +65,6 @@ static FORM: Mutex<Form> = Mutex::new(Form {
     answers: Vec::new(),
     position: 0,
     draft: String::new(),
-    start: 0,
 });
 
 fn form() -> MutexGuard<'static, Form> {
@@ -89,7 +87,6 @@ pub fn steps<T>(mut questions: impl FnMut() -> io::Result<T>) -> io::Result<T> {
     let start = rows();
     *form() = Form {
         active: true,
-        start,
         ..Form::default()
     };
     let result = loop {
@@ -294,10 +291,7 @@ impl<'a> Question<'a> {
             }
         };
         if stage::windowed() {
-            let form = form();
-            let step = form.active.then(|| form.position - 1);
-            drop(form);
-            stage::answered(step, self.label, self.shown(&answer, options));
+            stage::answered(self.label, self.shown(&answer, options));
         } else {
             print_lines(&[self.summary(&answer, options)]);
         }
@@ -310,28 +304,17 @@ impl<'a> Question<'a> {
             name: name.to_string(),
             detail: detail.replace("Ctrl+C", "l'arrêt"),
         });
-        let (draft, start) = {
-            let mut form = form();
-            let start = form.active.then_some(form.start);
-            (std::mem::take(&mut form.draft), start)
-        };
         let ask = Ask {
             label: self.label.into(),
             hint: self.hint.into(),
             default: self.default.into(),
             choices: choices.collect(),
             place: self.place,
-            draft,
-            error: None,
-            form: start,
+            ..Ask::default()
         };
         let check = |answer: &str| self.check.map_or(Ok(()), |check| check(answer));
         match stage::ask(ask, check) {
             Sent::Answer(answer) => Ok(answer.trim().into()),
-            Sent::BackTo(step) => {
-                form().answers.truncate(step + 1);
-                Err(io::Error::other(Leave::Back))
-            }
             Sent::Abort => Err(io::ErrorKind::UnexpectedEof.into()),
         }
     }

@@ -21,11 +21,15 @@ un terminal.
 
 2.  Double-cliquez dessus. La fenêtre propose de [s'installer](#installer-la-fenêtre) ; vous pouvez
     aussi l'utiliser telle quelle.
-3.  Choisissez une rubrique, puis un outil, et répondez aux questions.
+3.  Choisissez une rubrique, puis un outil.
 
-Les deux ont les mêmes outils et partagent leurs réglages. Dans la fenêtre, glissez vos fichiers ou
-choisissez-les ; **Modifier** corrige une réponse et **Arrêter** interrompt un traitement. Dans le
-terminal, utilisez les flèches et `Entrée`, ou les numéros ; `Échap` revient en arrière.
+Les deux ont les mêmes outils.
+
+- **Dans la fenêtre**, chaque outil tient sur une page : déposez vos fichiers, ajustez les réglages
+  si besoin, puis lancez. Chaque **?** explique un réglage, et le bas de la page annonce ce qui va
+  se passer. Quelques options avancées n'existent que dans le terminal.
+- **Dans le terminal**, répondez aux questions avec les flèches et `Entrée`, ou les numéros ;
+  `Échap` revient en arrière.
 
 > [!NOTE]
 > Le programme n'est pas signé : Windows peut afficher un avertissement au premier lancement.
@@ -395,6 +399,9 @@ introuvable. Un fichier modifié des deux côtés est gardé en deux versions.
 > La clé est créée au premier usage dans `.sudsuite\sudsuite.key`, dans votre dossier
 > personnel. **Sans elle, vos fichiers chiffrés sont perdus.** Gardez-en une copie en lieu sûr,
 > hors du dossier chiffré, et copiez-la sur vos autres PC pour y lire vos fichiers.
+
+Dans la fenêtre, « Copier la clé ailleurs » s'en charge ; sur l'autre PC, « J'en ai déjà une »
+l'installe.
 
 #### Contrôler l'intégrité d'un dossier
 

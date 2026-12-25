@@ -8,6 +8,7 @@ use super::config::Repo;
 use super::symbols::*;
 use crate::core::interrupt;
 use crate::core::parallel;
+use crate::core::stage::{self, Way};
 
 type Logs = Vec<String>;
 
@@ -184,14 +185,59 @@ pub struct Summary {
     pub seconds: f64,
 }
 
+/// Nom du dépôt et de son dossier, assez pour le reconnaître.
+fn short(path: &str) -> String {
+    let parts: Vec<&str> = path
+        .split(['/', '\\'])
+        .filter(|part| !part.is_empty())
+        .collect();
+    parts[parts.len().saturating_sub(2)..].join("\\")
+}
+
+/// Message sans couleurs ni symbole en tête.
+fn plain(log: &str) -> String {
+    let mut text = String::new();
+    let mut colored = false;
+    for character in log.chars() {
+        match character {
+            '\x1b' => colored = true,
+            'm' if colored => colored = false,
+            _ if colored => {}
+            '\n' => text.push(' '),
+            character => text.push(character),
+        }
+    }
+    text.trim_start_matches(|character: char| !character.is_alphanumeric())
+        .trim_end()
+        .into()
+}
+
 /// Synchronise les dépôts en parallèle ; chaque bilan s'affiche d'un bloc.
 pub fn sync_all(repos: &[Repo], workers: usize) -> Summary {
     let started = Instant::now();
+    stage::renew();
+    stage::plan(repos.len(), 0, 0);
     let results = parallel::map(repos, workers, |repo| {
         if interrupt::requested() {
             return false;
         }
+        stage::doing(&repo.path);
         let (succeeded, logs) = sync_repo(repo);
+        let last = logs.last().map(|log| plain(log)).unwrap_or_default();
+        let way = match succeeded {
+            false => Way::Failed,
+            true if last.contains("déjà à jour") => Way::Skipped,
+            true => Way::Done,
+        };
+        // La cause de l'échec précède parfois le retour à la branche de travail.
+        let cause = logs.iter().map(|log| plain(log));
+        let cause = cause.rev().find(|log| log.contains("Erreur"));
+        stage::deed(
+            way,
+            &short(&repo.path),
+            &cause.filter(|_| !succeeded).unwrap_or(last),
+            0,
+        );
         say!("{}", logs.join("\n"));
         succeeded
     });

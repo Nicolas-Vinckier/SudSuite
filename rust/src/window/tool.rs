@@ -1,23 +1,26 @@
-//! Écran commun aux outils : réponses, question en cours, avancement et bilan.
+//! Travail d'un outil : avancement, questions restantes et bilan.
 
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crossterm::style::Color;
 use eframe::egui::{
-    self, text::LayoutJob, vec2, Align, Color32, Context, FontId, Frame, Key, Layout, Margin,
-    Panel, RichText, Role, ScrollArea, Sense, TextFormat, Ui, WidgetInfo,
+    self, pos2, text::LayoutJob, vec2, Align, Color32, CursorIcon, FontId, Frame, Key, Layout,
+    Margin, Rect, RichText, Role, ScrollArea, Sense, Stroke, TextFormat, Ui, WidgetInfo,
 };
 
+use super::parts::{cell, figure, files, grouped, paint, segments, shape};
+use super::report::{bottom, framed, sorted_table, stop_bar, table, verdict, watching, Name};
 use super::theme::{
-    self, back, bar, button, card, link, strong, title, ALERT, AMBER, EDGE, GREY, INK, PANEL, SEA,
+    self, bar, button, card, focus, link, strong, ALERT, AMBER, EDGE, GREY, INK, PANEL, SEA,
 };
+use crate::core::format::{format_duration, format_size_short};
 use crate::core::process::{open_folder, show_file};
 use crate::core::screen::{Line, BAD, GOOD, MUTED, RULE, SUN};
-use crate::core::stage::{self, Ask, Item, Place, Reply, State};
+use crate::core::stage::{self, Answers, Ask, Item, Place, Reply, Share, State, Way, Work};
 
 /// Colonne des libellés.
 const LABELS: f32 = 230.0;
@@ -26,55 +29,113 @@ const SHOWN_ITEMS: usize = 500;
 
 type Run = Arc<dyn Fn() -> io::Result<u8> + Send + Sync>;
 
-pub struct Tool {
-    name: String,
-    detail: String,
-    /// Rubrique où revenir.
-    place: String,
+/// Mots propres à un outil pour nommer ce qui arrive aux fichiers.
+#[derive(Clone, Copy)]
+pub struct Words {
+    /// Dans le tableau : « Convertie », puis sous le chiffre : « converties ».
+    pub done: (&'static str, &'static str),
+    pub skipped: (&'static str, &'static str),
+    pub kept: (&'static str, &'static str),
+    pub failed: (&'static str, &'static str),
+}
+
+impl Words {
+    pub const fn new(one: &'static str, several: &'static str) -> Self {
+        Words {
+            done: (one, several),
+            skipped: ("Déjà fait", "déjà faits"),
+            kept: ("Gardé", "gardés"),
+            failed: ("À revoir", "à revoir"),
+        }
+    }
+}
+
+/// Outil lancé : avancement, questions restantes, puis bilan.
+pub struct Job {
     run: Run,
+    known: Answers,
+    words: Words,
+    /// Jusqu'à l'arrêt.
+    live: bool,
+    /// Des réglages peuvent être modifiés à la fin.
+    editable: bool,
+    /// Un dossier de résultats peut être ouvert à la fin.
+    results: bool,
     thread: Option<JoinHandle<()>>,
     /// Saisie en cours, et la question à laquelle elle répond.
     text: String,
     turn: usize,
+    started: Instant,
+    seconds: Option<f64>,
+    stopped: bool,
     output: Option<PathBuf>,
+    /// Montrer les messages de l'outil plutôt que le tableau.
+    messages: bool,
+    /// Liste affichée : dossiers ou fichiers.
+    list: usize,
 }
 
 /// Ce que l'utilisateur demande à l'écran.
 enum Wish {
     Reply(Reply),
-    Stop,
     Again,
-    Leave,
+    Edit,
 }
 
-impl Tool {
+impl Job {
     pub fn start(
-        name: &str,
-        detail: &str,
-        place: &str,
-        prefill: Option<&Path>,
+        words: Words,
+        known: Answers,
         run: impl Fn() -> io::Result<u8> + Send + Sync + 'static,
     ) -> Self {
-        let mut tool = Tool {
-            name: name.into(),
-            detail: detail.into(),
-            place: place.into(),
+        let mut job = Job {
             run: Arc::new(run),
+            known,
+            words,
+            live: false,
+            editable: true,
+            results: true,
             thread: None,
             text: String::new(),
             turn: 0,
+            started: Instant::now(),
+            seconds: None,
+            stopped: false,
             output: None,
+            messages: false,
+            list: 0,
         };
-        tool.launch(prefill);
-        tool
+        job.launch();
+        job
     }
 
-    fn launch(&mut self, prefill: Option<&Path>) {
-        self.leave();
+    /// Sans réglages à modifier ensuite.
+    pub fn fixed(mut self) -> Self {
+        self.editable = false;
+        self
+    }
+
+    /// Sans dossier de résultats à ouvrir.
+    pub fn in_place(mut self) -> Self {
+        self.results = false;
+        self
+    }
+
+    pub fn live(mut self, live: bool) -> Self {
+        self.live = live;
+        self
+    }
+
+    fn launch(&mut self) {
+        self.started = Instant::now();
+        self.seconds = None;
+        self.stopped = false;
         self.output = None;
+        self.messages = false;
         let run = self.run.clone();
-        let prefill = prefill.map(|path| path.display().to_string());
-        self.thread = Some(stage::start(prefill, move || run()));
+        self.thread = Some(stage::start(self.known.clone(), move || {
+            run().inspect_err(stage::failure)
+        }));
     }
 
     /// Un travail est en cours : ni question, ni bilan à l'écran.
@@ -83,103 +144,381 @@ impl Tool {
         self.thread.is_some() && state.ask.is_none() && state.finished.is_none()
     }
 
-    pub fn is_named(&self, name: &str) -> bool {
-        self.name == name
+    pub fn is_finished(&self) -> bool {
+        stage::state().finished.is_some()
     }
 
-    /// Code de fin, une fois l'outil terminé.
-    pub fn finished(&self) -> Option<u8> {
-        stage::state().finished
-    }
-
-    /// Quitte la question affichée ; à n'appeler que si rien n'est en cours.
-    pub fn leave(&mut self) {
-        stage::reply(Reply::Abort);
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
-        }
-    }
-
-    /// Prend en compte les fichiers déposés.
-    pub fn update(&mut self, ctx: &Context) {
-        let dropped = theme::dropped(ctx);
-        if dropped.is_empty() {
-            return;
-        }
-        let place = stage::state().ask.as_ref().map(|ask| ask.place);
-        if let Some(answer) = place.and_then(|place| answer(place, &dropped)) {
-            stage::reply(Reply::Answer(answer));
-        }
-    }
-
-    /// Affiche l'outil ; vrai si l'utilisateur veut revenir à la liste.
+    /// Affiche l'outil ; vrai si l'utilisateur veut revenir aux réglages.
     pub fn show(&mut self, ui: &mut Ui) -> bool {
         let mut wish = None;
         {
             let state = stage::state();
             if state.turn != self.turn {
                 self.turn = state.turn;
-                self.text = state
-                    .ask
-                    .as_ref()
-                    .map_or_else(String::new, |ask| ask.draft.clone());
+                let draft = state.ask.as_ref().map(|ask| ask.draft.clone());
+                self.text = draft.unwrap_or_default();
             }
-            let running = state.ask.is_none() && state.finished.is_none();
-            ui.add_enabled_ui(!running, |ui| {
-                if back(ui, &self.place).clicked() {
-                    wish = Some(Wish::Leave);
-                }
-            });
-            title(ui, &self.name, &self.detail);
-            ui.add_space(10.0);
-            if state.finished.is_some() {
-                let silent = !state.items.iter().any(|item| matches!(item, Item::Line(_)));
-                if silent && state.finished == Some(0) {
-                    // « Retour » choisi dans l'outil : il n'y a rien à lire.
-                    wish = Some(Wish::Leave);
-                }
+            self.stopped |= stage::is_stopping();
+            if let Some(code) = state.finished {
+                self.seconds
+                    .get_or_insert_with(|| self.started.elapsed().as_secs_f64());
                 self.output = self.output.take().or_else(|| find_output(&state.items));
+                self.report(ui, &state, code, &mut wish);
+            } else if let Some(ask) = &state.ask {
+                bottom(ui, |ui| {
+                    ui.push_id(state.turn, |ui| {
+                        question(ui, ask, &mut self.text, &mut wish)
+                    });
+                });
+                self.content(ui, &state);
+            } else {
+                self.running(ui, &state);
             }
-            Panel::bottom("état")
-                .resizable(false)
-                .show_separator_line(false)
-                .frame(Frame::new().inner_margin(Margin {
-                    top: 12,
-                    ..Margin::ZERO
-                }))
-                .show(ui, |ui| {
-                    if let Some(code) = state.finished {
-                        end(ui, code, self.output.as_deref(), &self.place, &mut wish);
-                    } else if running {
-                        progress(ui, &state, &mut wish);
-                    }
-                });
-            ScrollArea::vertical()
-                .auto_shrink(false)
-                .stick_to_bottom(true)
-                .show(ui, |ui| {
-                    ui.spacing_mut().item_spacing.y = 5.0;
-                    ui.scope(|ui| transcript(ui, &state, &mut wish));
-                    if let Some(ask) = &state.ask {
-                        ui.add_space(8.0);
-                        ui.push_id(state.turn, |ui| {
-                            question(ui, ask, &mut self.text, &mut wish)
-                        });
-                    }
-                });
         }
         match wish {
             None => {}
             Some(Wish::Reply(reply)) => stage::reply(reply),
-            Some(Wish::Stop) => stage::stop(),
-            Some(Wish::Again) => self.launch(None),
-            Some(Wish::Leave) => {
-                self.leave();
-                return true;
-            }
+            Some(Wish::Again) => self.launch(),
+            Some(Wish::Edit) => return true,
         }
         false
     }
+
+    fn running(&self, ui: &mut Ui, state: &State) {
+        let empty = Work::default();
+        let work = state.work.as_ref().unwrap_or(&empty);
+        let resting = work.next.is_some();
+        stop_bar(
+            ui,
+            if self.live {
+                "Laissez SudSuite ouvert pour continuer."
+            } else {
+                "Si vous arrêtez, ce qui est déjà fait est gardé."
+            },
+        );
+        framed(ui, |ui| {
+            if resting {
+                watching(ui, work, "Tout est à jour pour le moment.");
+                return;
+            }
+            if let Some(gauge) = state.gauges.first() {
+                let percent = (gauge.ratio * 100.0).floor();
+                ui.label(strong(format!("{percent:.0} %"), 40.0));
+                ui.horizontal(|ui| {
+                    ui.set_height(22.0);
+                    let text = format!("{} : {}", gauge.label, gauge.count);
+                    ui.label(RichText::new(text).color(GREY));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.label(strong(&gauge.left, 15.0));
+                    });
+                });
+                let size = vec2(ui.available_width(), 14.0);
+                bar(ui, gauge.ratio as f32, size, SEA);
+                current(ui, &gauge.item);
+                return;
+            }
+            let text = if state.status.is_empty() {
+                "En cours..."
+            } else {
+                &state.status
+            };
+            ui.label(strong(text, 20.0));
+            if work.total > 0 {
+                let text = format!("{} sur {}", work.done, work.total);
+                ui.label(RichText::new(text).color(GREY));
+                let ratio = work.done as f32 / work.total as f32;
+                bar(ui, ratio, vec2(ui.available_width(), 14.0), SEA);
+            }
+            current(ui, &work.current);
+        });
+        if !work.deeds.is_empty() {
+            ui.add_space(14.0);
+            self.figures(ui, work);
+            ui.add_space(14.0);
+            // Les derniers d'abord.
+            let count = work.deeds.len();
+            let deed = |row: usize| &work.deeds[count - 1 - row];
+            table(ui, count, deed, |way| self.name(way));
+        }
+        ui.ctx().request_repaint_after(Duration::from_millis(250));
+    }
+
+    fn figures(&self, ui: &mut Ui, work: &Work) {
+        let words = &self.words;
+        let mut figures = Vec::new();
+        // « 1 convertie », « 2 converties ».
+        let named = |count: usize, (one, several): (&str, &str)| match count {
+            1 => one.to_lowercase(),
+            _ => several.into(),
+        };
+        for (way, names) in [
+            (Way::Done, words.done),
+            (Way::Kept, words.kept),
+            (Way::Skipped, words.skipped),
+        ] {
+            if work.count(way) > 0 {
+                figures.push((work.count(way), named(work.count(way), names), false));
+            }
+        }
+        if work.same > 0 {
+            figures.push((work.same, "intacts".into(), false));
+        }
+        let failed = work.count(Way::Failed);
+        figures.push((failed, named(failed, words.failed), failed > 0));
+        ui.spacing_mut().item_spacing.x = 12.0;
+        ui.columns(figures.len(), |columns| {
+            for (ui, (value, text, serious)) in columns.iter_mut().zip(figures) {
+                figure(ui, value, &text, serious);
+            }
+        });
+    }
+
+    fn name(&self, way: Way) -> Name<'static> {
+        let words = &self.words;
+        match way {
+            Way::Kept => (shape::SHIELD, words.kept.0, SEA),
+            Way::Skipped => (shape::EYE, words.skipped.0, GREY),
+            Way::Failed => (shape::WARNING, words.failed.0, ALERT),
+            _ => (shape::CHECK, words.done.0, SEA),
+        }
+    }
+
+    /// Conclusion, puis tableau, répartition ou messages.
+    fn content(&mut self, ui: &mut Ui, state: &State) {
+        let empty = Work::default();
+        let work = state.work.as_ref().unwrap_or(&empty);
+        let (heading, detail, mark, color) = self.conclusion(state, work);
+        if !heading.is_empty() {
+            verdict(ui, &heading, &detail, mark, color);
+            ui.add_space(14.0);
+        }
+        let shares = work.shares.iter().any(|shares| !shares.is_empty());
+        if self.messages || work.deeds.is_empty() && !shares {
+            // Une conclusion suffit : les messages la répètent.
+            if self.messages || state.ask.is_some() {
+                messages(ui, state);
+            }
+        } else if shares {
+            if !work.shares[1].is_empty() {
+                let options = [(0, "Dossiers", None), (1, "Plus gros fichiers", None)];
+                segments(ui, &mut self.list, &options);
+                ui.add_space(8.0);
+            }
+            let list = &work.shares[self.list.min(1)];
+            let total = work.shares[0].first().map_or(0, |root| root.size);
+            weights(ui, list, total);
+        } else {
+            self.figures(ui, work);
+            ui.add_space(14.0);
+            sorted_table(ui, &work.deeds, |way| self.name(way));
+        }
+    }
+
+    fn report(&mut self, ui: &mut Ui, state: &State, code: u8, wish: &mut Option<Wish>) {
+        let work = state.work.as_ref();
+        let detailed = work.is_some_and(|work| {
+            !work.deeds.is_empty() || work.shares.iter().any(|shares| !shares.is_empty())
+        });
+        bottom(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 12.0;
+                let size = vec2(0.0, 46.0);
+                let done = work.is_some_and(|work| work.changes() > 0 || work.verdict.is_some());
+                let output = self.output.as_deref().filter(|_| code == 0 || done);
+                let output = output.filter(|_| self.results);
+                if let Some(path) = output {
+                    if button(ui, "Ouvrir le dossier", true, size).clicked() {
+                        let _ = if path.is_dir() {
+                            open_folder(path)
+                        } else {
+                            show_file(path)
+                        };
+                    }
+                }
+                if self.editable
+                    && button(ui, "Modifier les réglages", output.is_none(), size).clicked()
+                {
+                    *wish = Some(Wish::Edit);
+                }
+                if (!self.editable || code != 0) && button(ui, "Recommencer", false, size).clicked()
+                {
+                    *wish = Some(Wish::Again);
+                }
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let text = match (self.messages, detailed) {
+                        (false, _) => "Voir le détail",
+                        (_, true) => "Voir la liste",
+                        _ => "Masquer le détail",
+                    };
+                    if link(ui, text, text).clicked() {
+                        self.messages = !self.messages;
+                    }
+                });
+            });
+        });
+        self.content(ui, state);
+    }
+
+    fn conclusion(&self, state: &State, work: &Work) -> (String, String, &'static str, Color32) {
+        let failed = work.count(Way::Failed);
+        let done = work.count(Way::Done);
+        let warned = failed > 0 || state.finished.is_some_and(|code| code != 0);
+        let (mark, color) = if warned {
+            (shape::WARNING, AMBER)
+        } else {
+            (shape::CHECK, SEA)
+        };
+        if let (false, Some((title, detail))) = (self.stopped, &work.verdict) {
+            return (title.clone(), detail.clone(), mark, color);
+        }
+        let Some(code) = state.finished else {
+            return (String::new(), String::new(), mark, color);
+        };
+        let time = format_duration(self.seconds.unwrap_or_default());
+        let treated = format!("{} {} en {time}.", grouped(done), {
+            let (one, several) = self.words.done;
+            if done > 1 {
+                several.to_string()
+            } else {
+                one.to_lowercase()
+            }
+        });
+        if self.live && done == 0 {
+            return ("Arrêté".into(), "Rien n'a changé.".into(), mark, color);
+        }
+        if self.stopped || code == 130 {
+            let title = if self.live {
+                "Arrêté"
+            } else {
+                "Arrêté avant la fin"
+            };
+            return (title.into(), treated, mark, color);
+        }
+        if failed > 0 {
+            let title = if done == 0 {
+                "Rien n'a pu être fait".into()
+            } else {
+                {
+                    let plural = if failed > 1 { "s" } else { "" };
+                    format!("Terminé, sauf pour {} élément{plural}", grouped(failed))
+                }
+            };
+            return (title, treated, mark, color);
+        }
+        if code != 0 {
+            // La cause est dans l'erreur, sinon dans le dernier message.
+            let last = || state.items.iter().rev().find_map(Item::text);
+            let cause = work.failure.clone().or_else(last).unwrap_or_default();
+            let cause = cause.trim_start_matches(|letter: char| !letter.is_alphanumeric());
+            return ("Impossible de terminer".into(), cause.into(), mark, ALERT);
+        }
+        if done == 0 {
+            let detail = match work.count(Way::Skipped) {
+                0 => state.items.iter().rev().find_map(Item::text),
+                _ => Some("Tout était déjà fait.".into()),
+            };
+            return (
+                "Rien à faire".into(),
+                detail.unwrap_or_default(),
+                mark,
+                color,
+            );
+        }
+        ("C'est fait".into(), treated, mark, color)
+    }
+}
+
+impl Drop for Job {
+    fn drop(&mut self) {
+        // Un travail en cours s'arrête proprement ; une question est abandonnée.
+        if !self.is_finished() {
+            stage::stop();
+            stage::reply(Reply::Abort);
+        }
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+/// Élément en cours, avec un signe d'activité.
+fn current(ui: &mut Ui, text: &str) {
+    ui.horizontal(|ui| {
+        ui.add(egui::Spinner::new().size(16.0).color(SEA));
+        ui.add(egui::Label::new(RichText::new(text).color(GREY)).truncate());
+    });
+}
+
+fn messages(ui: &mut Ui, state: &State) {
+    ScrollArea::vertical()
+        .auto_shrink(false)
+        .stick_to_bottom(true)
+        .show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 5.0;
+            transcript(ui, state);
+        });
+}
+
+/// Poids de chaque élément ; un clic l'ouvre dans l'Explorateur.
+fn weights(ui: &mut Ui, shares: &[Share], total: u64) {
+    ui.spacing_mut().item_spacing.y = 0.0;
+    ScrollArea::vertical()
+        .auto_shrink(false)
+        .show_rows(ui, 38.0, shares.len(), |ui, rows| {
+            for share in &shares[rows] {
+                let size = vec2(ui.available_width() - 14.0, 38.0);
+                let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+                let label = format!("Ouvrir {}", share.name);
+                response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));
+                if response.hovered() {
+                    ui.painter().rect_filled(rect, 6, theme::GROUND);
+                }
+                let line = Stroke::new(1.0, theme::FAINT);
+                ui.painter().hline(rect.x_range(), rect.bottom(), line);
+                let ratio = share.size as f32 / total.max(1) as f32;
+                let right = rect.right() - 8.0;
+                let middle = rect.left() + rect.width() * 0.48;
+                let left = rect.left() + 8.0 + 20.0 * share.depth.min(8) as f32;
+                let mark = match share.files {
+                    Some(_) => shape::FOLDER,
+                    None => shape::FILE,
+                };
+                paint(ui, mark, pos2(left + 9.0, rect.center().y), 18.0, SEA);
+                let area = |from: f32, to: f32| {
+                    Rect::from_min_max(pos2(from, rect.top()), pos2(to, rect.bottom()))
+                };
+                let font = if share.depth < 2 {
+                    theme::strong_font(14.0)
+                } else {
+                    FontId::proportional(14.0)
+                };
+                cell(ui, area(left + 28.0, middle - 12.0), &share.name, font, INK);
+                let track = Rect::from_min_max(
+                    pos2(middle, rect.center().y - 5.0),
+                    pos2(right - 200.0, rect.center().y + 5.0),
+                );
+                ui.painter().rect_filled(track, 3, PANEL);
+                let filled = track.with_max_x(track.left() + track.width() * ratio.min(1.0));
+                ui.painter().rect_filled(filled, 3, SEA);
+                let size = format_size_short(share.size);
+                let bold = theme::strong_font(14.0);
+                cell(ui, area(right - 188.0, right - 104.0), &size, bold, INK);
+                let detail = match share.files {
+                    Some(count) => files(count as usize),
+                    None => format!("{:.0} %", ratio * 100.0),
+                };
+                let plain = FontId::proportional(13.0);
+                cell(ui, area(right - 100.0, right), &detail, plain, GREY);
+                focus(ui, &response, 6);
+                if response.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+                    let _ = if share.files.is_some() {
+                        open_folder(&share.path)
+                    } else {
+                        show_file(&share.path)
+                    };
+                }
+            }
+        });
 }
 
 /// Chemins choisis, sous la forme attendue par la question.
@@ -314,47 +653,22 @@ fn line(ui: &mut Ui, line: &Line) {
     row(ui, job(parts, width, tree), None);
 }
 
-fn transcript(ui: &mut Ui, state: &State, wish: &mut Option<Wish>) {
+fn transcript(ui: &mut Ui, state: &State) {
     let skipped = state.items.len().saturating_sub(SHOWN_ITEMS);
     if skipped > 0 {
         let text = format!("{skipped} lignes plus anciennes ne sont pas affichées.");
         ui.label(RichText::new(text).color(GREY));
     }
     ui.spacing_mut().interact_size.y = 0.0;
-    let form = state.ask.as_ref().and_then(|ask| ask.form);
-    for (index, item) in state.items.iter().enumerate().skip(skipped) {
+    for item in &state.items[skipped..] {
         match item {
             Item::Line(content) => line(ui, content),
-            Item::Answer { step, label, shown } => {
-                let step = step.filter(|_| form.is_some_and(|start| index >= start));
+            Item::Answer { label, shown } => {
                 let part = |text: &str, shade| [(text.to_string(), shade, false)];
-                ui.horizontal(|ui| {
-                    if let Some(step) = step {
-                        ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-                            let name = format!("Modifier : {label}");
-                            if link(ui, "Modifier", &name).clicked() {
-                                *wish = Some(Wish::Reply(Reply::BackTo(step)));
-                            }
-                            ui.with_layout(Layout::left_to_right(Align::Min), |ui| {
-                                let width = ui.available_width();
-                                let label = job(&part(label, MUTED), width, false);
-                                row(
-                                    ui,
-                                    label,
-                                    Some(job(&part(shown, Color::Reset), width, false)),
-                                );
-                            });
-                        });
-                    } else {
-                        let width = ui.available_width();
-                        let label = job(&part(label, MUTED), width, false);
-                        row(
-                            ui,
-                            label,
-                            Some(job(&part(shown, Color::Reset), width, false)),
-                        );
-                    }
-                });
+                let width = ui.available_width();
+                let label = job(&part(label, MUTED), width, false);
+                let shown = job(&part(shown, Color::Reset), width, false);
+                row(ui, label, Some(shown));
             }
         }
     }
@@ -362,7 +676,7 @@ fn transcript(ui: &mut Ui, state: &State, wish: &mut Option<Wish>) {
 
 fn question(ui: &mut Ui, ask: &Ask, text: &mut String, wish: &mut Option<Wish>) {
     let hovered = ask.place != Place::None && theme::is_dropping(ui);
-    let response = Frame::new()
+    Frame::new()
         .fill(PANEL)
         .stroke(egui::Stroke::new(
             2.0,
@@ -387,15 +701,6 @@ fn question(ui: &mut Ui, ask: &Ask, text: &mut String, wish: &mut Option<Wish>) 
                 ui.label(RichText::new(error).color(ALERT));
             }
         });
-    // Une nouvelle question est amenée à l'écran.
-    let seen = ui.scope_id().with("vue");
-    // La hauteur de la liste n'est à jour qu'après quelques passages.
-    let passes: u8 = ui.data(|data| data.get_temp(seen).unwrap_or(0));
-    if passes < 4 {
-        ui.data_mut(|data| data.insert_temp(seen, passes + 1));
-        response.response.scroll_to_me(Some(Align::Max));
-        ui.ctx().request_repaint();
-    }
 }
 
 fn choose(ui: &mut Ui, ask: &Ask, wish: &mut Option<Wish>) {
@@ -471,6 +776,7 @@ fn entry(ui: &mut Ui, ask: &Ask, text: &mut String, wish: &mut Option<Wish>) {
         } else {
             ui.available_width() - 134.0
         };
+        theme::typing(ui);
         let field = ui.add(
             egui::TextEdit::singleline(text)
                 .hint_text(RichText::new(hint).color(GREY))
@@ -492,76 +798,6 @@ fn entry(ui: &mut Ui, ask: &Ask, text: &mut String, wish: &mut Option<Wish>) {
             .inner;
         if next || entered {
             *wish = Some(Wish::Reply(Reply::Answer(text.trim().into())));
-        }
-    });
-}
-
-fn progress(ui: &mut Ui, state: &State, wish: &mut Option<Wish>) {
-    let stopping = stage::is_stopping();
-    let height = std::mem::replace(&mut ui.spacing_mut().interact_size.y, 0.0);
-    for gauge in &state.gauges {
-        ui.horizontal(|ui| {
-            ui.set_height(22.0);
-            ui.label(strong(format!("{} : {}", gauge.label, gauge.count), 15.0));
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.label(RichText::new(&gauge.left).color(GREY));
-            });
-        });
-        bar(
-            ui,
-            gauge.ratio as f32,
-            vec2(ui.available_width(), 12.0),
-            SEA,
-        );
-        if !gauge.item.is_empty() {
-            ui.add(egui::Label::new(RichText::new(&gauge.item).color(GREY)).truncate());
-        }
-        ui.add_space(6.0);
-    }
-    ui.spacing_mut().interact_size.y = height;
-    ui.horizontal(|ui| {
-        ui.add_enabled_ui(!stopping, |ui| {
-            if button(ui, "Arrêter", false, vec2(120.0, 44.0)).clicked() {
-                *wish = Some(Wish::Stop);
-            }
-        });
-        if state.gauges.is_empty() || stopping {
-            ui.add(egui::Spinner::new().size(20.0).color(SEA));
-            let text = match (stopping, &*state.status) {
-                (true, _) => "Arrêt en cours...",
-                (_, "") => "En cours...",
-                (_, status) => status,
-            };
-            ui.label(RichText::new(text).color(GREY));
-        }
-    });
-    ui.ctx().request_repaint_after(Duration::from_millis(250));
-}
-
-fn end(ui: &mut Ui, code: u8, output: Option<&Path>, place: &str, wish: &mut Option<Wish>) {
-    if code != 0 {
-        let (text, color) = match code {
-            130 => ("Arrêté avant la fin.", GREY),
-            _ => ("Terminé avec des erreurs.", ALERT),
-        };
-        ui.label(strong(text, 15.0).color(color));
-    }
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 12.0;
-        if let Some(path) = output {
-            if button(ui, "Ouvrir le dossier", true, vec2(0.0, 46.0)).clicked() {
-                let _ = if path.is_dir() {
-                    open_folder(path)
-                } else {
-                    show_file(path)
-                };
-            }
-        }
-        if button(ui, "Recommencer", output.is_none(), vec2(0.0, 46.0)).clicked() {
-            *wish = Some(Wish::Again);
-        }
-        if button(ui, &format!("Retour : {place}"), false, vec2(0.0, 46.0)).clicked() {
-            *wish = Some(Wish::Leave);
         }
     });
 }

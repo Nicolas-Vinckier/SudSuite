@@ -6,10 +6,12 @@ use std::sync::Mutex;
 use std::time::Instant;
 
 use super::file_name;
-use crate::core::format::format_size;
+use crate::core::files::reason;
+use crate::core::format::{format_size, format_size_short};
 use crate::core::interrupt;
 use crate::core::parallel;
 use crate::core::progress::Progress;
+use crate::core::stage::{self, Way};
 
 pub enum Outcome {
     Done {
@@ -33,6 +35,30 @@ pub struct Stats {
     seconds: f64,
 }
 
+/// Donne à la fenêtre le sort du fichier.
+fn tell(path: &Path, result: &io::Result<Outcome>) {
+    let (way, note) = match result {
+        Ok(Outcome::Done {
+            original,
+            size,
+            animated,
+        }) => {
+            let sizes = [*original, *size].map(format_size_short);
+            let animated = if *animated {
+                ", première image seulement"
+            } else {
+                ""
+            };
+            (Way::Done, format!("{} → {}{animated}", sizes[0], sizes[1]))
+        }
+        Ok(Outcome::Skipped) => (Way::Skipped, "Résultat déjà présent".into()),
+        // L'arrêt demandé n'est pas un échec.
+        Err(error) if error.kind() == io::ErrorKind::Interrupted => return,
+        Err(error) => (Way::Failed, reason(error)),
+    };
+    stage::deed(way, &file_name(path), &note, 0);
+}
+
 /// Traite chaque fichier ; une erreur n'arrête pas les autres.
 pub fn process(
     label: &'static str,
@@ -48,6 +74,7 @@ pub fn process(
             return None;
         }
         let result = work(path);
+        tell(path, &result);
         if let Ok(mut progress) = progress.lock() {
             progress.advance(&file_name(path));
         }

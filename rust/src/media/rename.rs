@@ -11,14 +11,14 @@ use clap::Parser;
 
 use super::is_media;
 use crate::core::console::{parse_args, print_banner};
-use crate::core::files::{clean_input_path, copy_new, expand_user};
+use crate::core::files::{clean_input_path, copy_new, expand_user, reason};
 use crate::core::interrupt;
 use crate::core::output;
 use crate::core::progress::Progress;
 use crate::core::question::{is_folder, steps, Question};
-use crate::core::stage::Place;
+use crate::core::stage::{self, Place, Way};
 
-const DEFAULT_PATTERN: &str = "YYYYMMDD_HHmmSS_#";
+pub const DEFAULT_PATTERN: &str = "YYYYMMDD_HHmmSS_#";
 const PREVIEW: usize = 5;
 const SHOWN_ERRORS: usize = 10;
 
@@ -45,6 +45,23 @@ fn format_date(date: &DateTime<Local>, pattern: &str) -> String {
     .fold(pattern.to_string(), |text, (symbol, code)| {
         text.replace(symbol, &date.format(code).to_string())
     })
+}
+
+/// Nom que ce motif donnerait à la première photo du dossier, ou à une photo
+/// prise maintenant.
+pub fn example(folder: Option<&Path>, pattern: &str) -> Result<String, String> {
+    if pattern.is_empty() || !is_valid_pattern(pattern) {
+        return Err("Un nom de fichier ne peut pas contenir / \\ : * ? \" < > |".into());
+    }
+    let first = folder.and_then(|folder| list_media(folder).ok()?.into_iter().next());
+    let (path, date) = first.unwrap_or_else(|| ("photo.jpg".into(), SystemTime::now()));
+    let copies = plan(&[(path, date)], Path::new(""), pattern);
+    let name = |path: &Path| file_name(path);
+    Ok(format!(
+        "{} devient {}",
+        name(&copies[0].source),
+        name(&copies[0].target)
+    ))
 }
 
 fn is_valid_pattern(pattern: &str) -> bool {
@@ -180,8 +197,15 @@ fn copy_all(copies: &[Copy]) -> (usize, Vec<String>) {
         }
         let name = file_name(&copy.source);
         match copy_new(&copy.source, &copy.target) {
-            Ok(()) => copied += 1,
-            Err(error) => errors.push(format!("{name} : {error}")),
+            Ok(()) => {
+                copied += 1;
+                let note = format!("Copiée sous {}", file_name(&copy.target));
+                stage::deed(Way::Done, &name, &note, 0);
+            }
+            Err(error) => {
+                stage::deed(Way::Failed, &name, &reason(&error), 0);
+                errors.push(format!("{name} : {error}"));
+            }
         }
         progress.advance(&name);
     }

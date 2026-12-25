@@ -12,14 +12,15 @@ use clap::Parser;
 use fernet::Fernet;
 
 use crate::core::console::{parse_args, print_banner};
-use crate::core::files::{clean_input_path, expand_user, paths_overlap};
+use crate::core::files::{clean_input_path, copy_new, expand_user, paths_overlap, reason, resolve};
 use crate::core::format::format_size;
 use crate::core::interrupt;
 use crate::core::parallel;
 use crate::core::question::{is_cancel, required, steps, Question};
-use crate::core::stage::Place;
+use crate::core::stage::{self, Place, Way};
 use crate::core::style::set_rows;
-use crypto::{create_key, decrypt_file, encrypt_file, key_path, load_key};
+pub use crypto::key_path;
+use crypto::{create_key, decrypt_file, encrypt_file, load_key, write_key};
 use sync::{clear_path, encrypted_path, scan, Event, Kind, State, Sync, EXTENSION};
 
 const WORKERS: usize = 4;
@@ -96,6 +97,16 @@ fn copy_folder(key: &Fernet, source: &Path, target: &Path, kind: Kind) -> io::Re
         Kind::Clear => ("🔒", "Chiffrement", "Taille totale traitée"),
         Kind::Encrypted => ("🔓", "Déchiffrement", "Taille totale restaurée"),
     };
+    if stage::windowed() {
+        let size = |path: &String| {
+            let path = match kind {
+                Kind::Clear => clear_path(source, path),
+                Kind::Encrypted => encrypted_path(source, path),
+            };
+            fs::metadata(path).map_or(0, |metadata| metadata.len())
+        };
+        stage::plan(files.len(), files.iter().map(size).sum(), 0);
+    }
     say!("\n🚀 Début du {}...", operation.to_lowercase());
     let started = Instant::now();
     let _guard = interrupt::guard();
@@ -103,6 +114,16 @@ fn copy_folder(key: &Fernet, source: &Path, target: &Path, kind: Kind) -> io::Re
         if interrupt::requested() {
             return None;
         }
+        stage::doing(path);
+        let copy = match kind {
+            Kind::Clear => encrypted_path(target, path),
+            Kind::Encrypted => clear_path(target, path),
+        };
+        let note = if copy.exists() {
+            "Remplace la copie précédente"
+        } else {
+            "Nouveau fichier"
+        };
         let result = match kind {
             Kind::Clear => encrypt_file(
                 key,
@@ -119,10 +140,17 @@ fn copy_folder(key: &Fernet, source: &Path, target: &Path, kind: Kind) -> io::Re
         match result {
             Ok(size) => {
                 say!("{symbol} {operation} : {path}{suffix}");
+                let (way, file) = match kind {
+                    Kind::Clear => (Way::Right, clear_path(source, path)),
+                    Kind::Encrypted => (Way::Left, encrypted_path(source, path)),
+                };
+                let read = fs::metadata(file).map_or(0, |metadata| metadata.len());
+                stage::deed(way, path, note, read);
                 Some(size)
             }
             Err(error) => {
                 say!("❌ {path}{suffix} : {error}");
+                stage::deed(Way::Failed, path, &reason(&error), 0);
                 None
             }
         }
@@ -144,6 +172,21 @@ fn copy_folder(key: &Fernet, source: &Path, target: &Path, kind: Kind) -> io::Re
 }
 
 fn report(path: &str, event: Result<Event, &io::Error>) {
+    match event {
+        Ok(event) => {
+            let (way, note) = match event {
+                Event::AddEncrypted => (Way::Right, "Nouveau, chiffré"),
+                Event::UpdateEncrypted => (Way::Right, "Modifié sur ce PC"),
+                Event::AddDecrypted => (Way::Left, "Nouveau, déchiffré"),
+                Event::UpdateDecrypted => (Way::Left, "Modifié dans le cloud"),
+                Event::DeleteLocal => (Way::RemovedLeft, "Supprimé dans le cloud"),
+                Event::DeleteCloud => (Way::RemovedRight, "Supprimé sur ce PC"),
+                Event::Conflict => (Way::Kept, "Copie « (conflit cloud) » ajoutée sur ce PC"),
+            };
+            stage::deed(way, path, note, 0);
+        }
+        Err(error) => stage::deed(Way::Failed, path, &reason(error), 0),
+    }
     match event {
         Ok(Event::AddEncrypted) => say!("🔒 [Local -> Cloud] Ajout chiffré : {path}"),
         Ok(Event::AddDecrypted) => say!("🔓 [Cloud -> Local] Ajout déchiffré : {path}"),
@@ -182,11 +225,90 @@ fn synchronize(key: &Fernet, local: &Path, cloud: &Path) -> io::Result<()> {
             state.save(local)?;
         }
         changed?;
+        stage::rest(POLL);
         interrupt::sleep(POLL);
     }
     say!("\n\n⏹️ Arrêt de la synchronisation continue demandé par l'utilisateur.");
     say!("✅ État sauvegardé. À bientôt !");
     Ok(())
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Action {
+    Encrypt,
+    Decrypt,
+    /// Dans les deux sens, en continu, suppressions comprises.
+    Follow,
+}
+
+/// Coffre réglé dans la fenêtre.
+#[derive(Clone)]
+pub struct Request {
+    pub action: Action,
+    /// Fichiers lisibles.
+    pub local: PathBuf,
+    /// Fichiers chiffrés.
+    pub cloud: PathBuf,
+}
+
+impl Request {
+    pub fn check(&self) -> io::Result<()> {
+        check_folders(&self.local, &self.cloud)
+    }
+
+    pub fn run(&self) -> io::Result<()> {
+        let key = load_key(&key_path())?
+            .ok_or_else(|| io::Error::other("Aucune clé sur ce PC : créez-la ou importez-la."))?;
+        match self.action {
+            Action::Encrypt => copy_folder(&key, &self.local, &self.cloud, Kind::Clear),
+            Action::Decrypt => copy_folder(&key, &self.cloud, &self.local, Kind::Encrypted),
+            Action::Follow => synchronize(&key, &self.local, &self.cloud),
+        }
+    }
+}
+
+/// Vrai si ce PC a une clé ; erreur si elle est illisible.
+pub fn has_key() -> io::Result<bool> {
+    Ok(load_key(&key_path())?.is_some())
+}
+
+pub fn new_key() -> io::Result<()> {
+    create_key(&key_path()).map(drop)
+}
+
+/// Copie la clé dans un dossier ; jamais dans `cloud`, où elle ouvrirait tout.
+pub fn copy_key(source: &Path, folder: &Path, cloud: Option<&Path>) -> io::Result<PathBuf> {
+    if let Some(cloud) = cloud {
+        if resolve(folder)?.starts_with(resolve(cloud)?) {
+            return Err(io::Error::other(
+                "Pas dans le dossier du cloud : la clé permettrait d'y ouvrir vos fichiers.",
+            ));
+        }
+    }
+    let target = folder.join(source.file_name().unwrap_or_default());
+    if target.exists() {
+        if fs::read(&target)? == fs::read(source)? {
+            return Ok(target);
+        }
+        return Err(io::Error::other(format!(
+            "Une autre clé s'y trouve déjà : {}. Elle n'a pas été remplacée.",
+            target.display()
+        )));
+    }
+    copy_new(source, &target)?;
+    Ok(target)
+}
+
+/// Installe en `target` une clé venue d'ailleurs ; n'en remplace jamais une autre.
+pub fn import_key(file: &Path, target: &Path) -> io::Result<()> {
+    if target.exists() {
+        return Err(io::Error::other("Ce PC a déjà une clé."));
+    }
+    let valid = fs::metadata(file)?.len() < 1024 && matches!(load_key(file), Ok(Some(_)));
+    if !valid {
+        return Err(io::Error::other("Ce fichier n'est pas une clé SudSuite."));
+    }
+    write_key(target, fs::read_to_string(file)?.trim())
 }
 
 fn run_choice(key: &Fernet, choice: &str) -> io::Result<()> {
@@ -264,5 +386,40 @@ pub fn run(arguments: &[String]) -> io::Result<u8> {
             Err(error) => say!("❌ {error}"),
             Ok(()) => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cle_copiee_et_importee_sans_rien_remplacer() {
+        let base = std::env::temp_dir().join(format!("sudsuite_copie_cle_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let (key, usb, cloud) = (base.join("a.key"), base.join("usb"), base.join("cloud"));
+        fs::create_dir_all(&usb).unwrap();
+        fs::create_dir_all(cloud.join("sous")).unwrap();
+        create_key(&key).unwrap();
+
+        // Dans le cloud, la clé ouvrirait tout.
+        assert!(copy_key(&key, &cloud.join("sous"), Some(&cloud)).is_err());
+        let copy = copy_key(&key, &usb, Some(&cloud)).unwrap();
+        assert_eq!(fs::read(&copy).unwrap(), fs::read(&key).unwrap());
+        assert_eq!(copy_key(&key, &usb, None).unwrap(), copy);
+
+        let other = base.join("autre/b.key");
+        import_key(&copy, &other).unwrap();
+        assert_eq!(fs::read(&other).unwrap(), fs::read(&key).unwrap());
+        assert!(import_key(&copy, &other).is_err());
+        fs::write(base.join("texte"), "pas une clé").unwrap();
+        assert!(import_key(&base.join("texte"), &base.join("c.key")).is_err());
+        assert!(!base.join("c.key").exists());
+
+        // Une autre clé du même nom reste intacte.
+        fs::write(&copy, "autre").unwrap();
+        assert!(copy_key(&key, &usb, None).is_err());
+        assert_eq!(fs::read(&copy).unwrap(), b"autre");
+        fs::remove_dir_all(&base).unwrap();
     }
 }

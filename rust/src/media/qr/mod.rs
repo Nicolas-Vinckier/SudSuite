@@ -13,7 +13,7 @@ use crate::core::files::{atomic_write, clean_input_path, expand_user, unique_pat
 use crate::core::output;
 use crate::core::question::{exists, is_cancel, required, steps, Question};
 use crate::core::screen::interactive;
-use crate::core::stage::Place;
+use crate::core::stage::{self, Place};
 use crate::media::image::extension;
 use crate::media::image::save::{encode, Format, Mode};
 
@@ -440,6 +440,15 @@ fn ask_config() -> io::Result<Config> {
     Ok(config)
 }
 
+/// Dessine le QR code que donneraient ces arguments, sans rien enregistrer.
+pub fn preview(arguments: &[String]) -> Result<image::DynamicImage, String> {
+    let args: Cli = parse_args("qr", arguments).map_err(|_| "Réglage refusé.".to_string())?;
+    let config = config_from_args(args).map_err(|error| error.to_string())?;
+    render::matrix(&config.data, config.correction.level(), config.version)
+        .and_then(|matrix| render::draw(&matrix, &config.style))
+        .map_err(|error| error.to_string())
+}
+
 fn generate(config: &Config) -> io::Result<PathBuf> {
     if config.style.transparent && config.format == Output::Jpeg {
         return Err(io::Error::other("Le JPEG ne supporte pas la transparence."));
@@ -476,6 +485,8 @@ pub fn run(arguments: &[String]) -> io::Result<u8> {
     match config.and_then(|config| Ok((generate(&config)?, config.correction))) {
         Ok((output, correction)) => {
             say!("QR code créé : {}", output.display());
+            let name = output.file_name().unwrap_or_default().to_string_lossy();
+            stage::verdict("QR code créé", &format!("Enregistré sous « {name} »."));
             say!("Correction d'erreur : {}", correction.describe());
             Ok(0)
         }

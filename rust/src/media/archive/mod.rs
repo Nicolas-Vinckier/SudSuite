@@ -15,13 +15,13 @@ use clap::{Parser, ValueEnum};
 
 use crate::core::console::{ask_yes_no, parse_args, print_banner};
 use crate::core::files::{
-    clean_input_path, collect_files, expand_user, resolve, split_paths, unique_path,
+    clean_input_path, collect_files, expand_user, reason, resolve, split_paths, unique_path,
 };
-use crate::core::format::format_size;
+use crate::core::format::{format_size, format_size_short};
 use crate::core::interrupt;
 use crate::core::output;
 use crate::core::question::{exists, is_folder, steps, Question};
-use crate::core::stage::Place;
+use crate::core::stage::{self, Place, Way};
 use compress::{Kind, Verify};
 use extract::{base_name, detect, Outcome};
 use scan::{unique_roots, Exclusions, Sources};
@@ -231,6 +231,7 @@ fn compress_one(
     }
     if sources.entries.is_empty() {
         say!("[Erreur] Aucun fichier à archiver.");
+        stage::deed(Way::Failed, &label, "Aucun fichier à compresser", 0);
         return Ok(false);
     }
 
@@ -244,10 +245,15 @@ fn compress_one(
         Err(_) if interrupt::requested() => return Ok(false),
         Err(error) => {
             say!("\n[Erreur] {error}");
+            stage::deed(Way::Failed, &label, &reason(&error), 0);
             return Ok(false);
         }
     };
     let seconds = started.elapsed().as_secs_f64();
+    let sizes = [sources.size, size].map(format_size_short);
+    let name = output.file_name().unwrap_or_default().to_string_lossy();
+    let note = format!("{} → {}", sizes[0], sizes[1]);
+    stage::deed(Way::Done, &name, &note, 0);
     title("COMPRESSION TERMINÉE");
     say!("Temps total         : {seconds:.2} s");
     say!(
@@ -457,13 +463,22 @@ fn decompress(args: &Cli) -> io::Result<u8> {
             root.to_path_buf()
         };
         say!("[Archive] {}", archive.display());
+        let name = archive.file_name().unwrap_or_default().to_string_lossy();
         match extract::extract(archive, root, &target, args.workers(), !args.quiet) {
             Ok(outcome) if outcome.already_extracted => {
                 say!("  -> Déjà extraite à l'identique dans {}", target.display());
+                stage::deed(Way::Skipped, &name, "Déjà décompressée ici", 0);
             }
             Ok(outcome) => {
                 say!("  -> Extraite dans {}", target.display());
                 total.add(&outcome);
+                let folder = target.file_name().unwrap_or_default().to_string_lossy();
+                let note = format!(
+                    "{} fichiers, {}, dans {folder}",
+                    outcome.created + outcome.identical,
+                    format_size_short(outcome.size)
+                );
+                stage::deed(Way::Done, &name, &note, 0);
             }
             Err(_) if interrupt::requested() => {
                 say!("\n[Interruption] Opération annulée. Extraction partielle supprimée.");
@@ -472,6 +487,7 @@ fn decompress(args: &Cli) -> io::Result<u8> {
             Err(error) => {
                 failures += 1;
                 say!("  -> [Erreur] {error}");
+                stage::deed(Way::Failed, &name, &reason(&error), 0);
             }
         }
     }

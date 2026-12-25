@@ -11,17 +11,19 @@ use clap::Parser;
 
 use super::image::save::flatten;
 use super::image::{extension, read, workers_for_pixels, IMAGE_EXTENSIONS};
+use super::join;
 use super::pdf::{Cache, Document};
 use crate::core::console::{ask_path, parse_args, print_banner};
 use crate::core::files::{
-    atomic_write, clean_input_path, collect_files, expand_user, Names, TemporaryFolder,
+    atomic_write, clean_input_path, collect_files, expand_user, reason, Names, TemporaryFolder,
 };
 use crate::core::interrupt;
 use crate::core::output;
 use crate::core::parallel;
 use crate::core::process;
-use crate::core::stage::Place;
+use crate::core::stage::{self, Place, Way};
 
+pub const EXTENSIONS: [&str; 11] = join(&["pdf"], &IMAGE_EXTENSIONS);
 const TIMEOUT: Duration = Duration::from_secs(300);
 /// En dessous, une page de PDF est considérée comme une image à reconnaître.
 const MIN_NATIVE_CHARACTERS: usize = 20;
@@ -142,6 +144,11 @@ impl Engine {
     }
 }
 
+/// Vrai si Tesseract peut lire les images sur ce PC.
+pub fn is_available() -> bool {
+    process::find_program(&["tesseract"], &["Tesseract-OCR"]).is_some()
+}
+
 /// Un texte dont les caractères sont inconnus ne vaut pas mieux qu'une image.
 fn is_usable(text: &str) -> bool {
     let unknown = text.matches(char::REPLACEMENT_CHARACTER).count();
@@ -188,10 +195,7 @@ pub fn run(arguments: &[String]) -> io::Result<u8> {
         say!("⚠️ Introuvable : {}", path.display());
     }
     let mut files = collect_files(&paths);
-    files.retain(|path| {
-        let extension = extension(path);
-        extension == "pdf" || IMAGE_EXTENSIONS.contains(&extension.as_str())
-    });
+    files.retain(|path| EXTENSIONS.contains(&&*extension(path)));
     if files.is_empty() {
         say!("❌ Aucune image ni aucun PDF à traiter.");
         return Ok(1);
@@ -216,11 +220,19 @@ pub fn run(arguments: &[String]) -> io::Result<u8> {
         if interrupt::requested() {
             return Err(io::Error::other("Opération interrompue."));
         }
-        let text = engine.extract(path, page_workers)?;
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        stage::status(&format!("Lecture de {name}..."));
+        let text = engine.extract(path, page_workers).inspect_err(|error| {
+            if !interrupt::requested() {
+                stage::deed(Way::Failed, &name, &reason(error), 0);
+            }
+        })?;
         let stem = path.file_stem().unwrap_or_default().to_string_lossy();
         let target = names.reserve_free(&output.join(format!("{stem}_ocr.txt")));
         atomic_write(&target, format!("{}\n", text.trim_end()).as_bytes())?;
         say!("📄 {}", target.display());
+        let shown = target.file_name().unwrap_or_default().to_string_lossy();
+        stage::deed(Way::Done, &name, &shown, 0);
         Ok(())
     });
     let errors: Vec<_> = files

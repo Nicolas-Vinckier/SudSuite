@@ -13,13 +13,13 @@ use clap::{Parser, ValueEnum};
 use super::image::extension;
 use crate::core::console::{ask_path, parse_args, print_banner};
 use crate::core::files::{
-    atomic_write, clean_input_path, collect_files, expand_user, resolve, unique_path,
+    atomic_write, clean_input_path, collect_files, expand_user, reason, resolve, unique_path,
 };
-use crate::core::format::format_size;
+use crate::core::format::{format_size, format_size_short};
 use crate::core::interrupt;
 use crate::core::output;
 use crate::core::question::Question;
-use crate::core::stage::Place;
+use crate::core::stage::{self, Place, Way};
 use package::Package;
 use pictures::{optimize, Action, Settings};
 
@@ -226,6 +226,8 @@ pub fn run(arguments: &[String]) -> io::Result<u8> {
     for path in &files {
         interrupt::checkpoint();
         say!("\n{line}\n📄 {}", path.display());
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        stage::status(&format!("Allègement de {name}..."));
         let result = resolve(path).and_then(|source| {
             let target = target(&source, cli.output.as_deref(), files.len() > 1)?;
             process(&source, &target, &settings)
@@ -235,8 +237,18 @@ pub fn run(arguments: &[String]) -> io::Result<u8> {
                 done += 1;
                 before += sizes.0;
                 after += sizes.1;
+                let shown = [sizes.0, sizes.1].map(format_size_short);
+                let note = if sizes.1 < sizes.0 {
+                    format!("{} → {}", shown[0], shown[1])
+                } else {
+                    "Déjà léger, copié tel quel".into()
+                };
+                stage::deed(Way::Done, &name, &note, 0);
             }
-            Err(error) => say!("❌ {error}"),
+            Err(error) => {
+                say!("❌ {error}");
+                stage::deed(Way::Failed, &name, &reason(&error), 0);
+            }
         }
     }
     let errors = files.len() - done;

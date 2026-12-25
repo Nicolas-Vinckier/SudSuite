@@ -15,7 +15,7 @@ use crate::media::image::resize::resize;
 use crate::media::image::save::{encode, Format, Mode};
 use crate::media::image::{read, workers_for};
 
-const EXTENSIONS: [&str; 7] = ["png", "jpeg", "jpg", "webp", "bmp", "tiff", "svg"];
+pub const EXTENSIONS: [&str; 7] = ["png", "jpeg", "jpg", "webp", "bmp", "tiff", "svg"];
 const TASK: &str = "Images redimensionnées";
 
 pub fn run(arguments: &[String]) -> io::Result<u8> {

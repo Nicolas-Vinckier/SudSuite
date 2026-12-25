@@ -281,6 +281,67 @@ fn full_cleaning(config: &Config) -> io::Result<u8> {
     Ok(0)
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Order {
+    Sort,
+    /// Remettre tout dans le dossier de départ.
+    Restore,
+    /// Supprimer les deux dossiers, après confirmation.
+    Clean,
+}
+
+/// Tri réglé dans la fenêtre ; `mode` et `format` sont des rangs dans `ALL`.
+#[derive(Clone)]
+pub struct Setup {
+    pub source: PathBuf,
+    pub destination: PathBuf,
+    pub mode: usize,
+    pub format: Option<usize>,
+}
+
+impl Setup {
+    /// Derniers réglages enregistrés.
+    pub fn saved() -> Option<Setup> {
+        let config = Config::parse(&fs::read(config_file()).ok()?)?;
+        Some(Setup {
+            source: config.source,
+            destination: config.destination,
+            mode: Mode::ALL.iter().position(|mode| *mode == config.mode)?,
+            format: NameFormat::ALL
+                .iter()
+                .position(|format| Some(*format) == config.format),
+        })
+    }
+
+    pub fn run(&self, order: Order) -> io::Result<u8> {
+        let mut config = Config {
+            source: self.source.clone(),
+            destination: self.destination.clone(),
+            mode: Mode::ALL[self.mode],
+            format: self.format.map(|index| NameFormat::ALL[index]),
+        };
+        config.save()?;
+        match order {
+            Order::Restore => return moves::restore(&config),
+            Order::Clean => return full_cleaning(&config),
+            Order::Sort => {}
+        }
+        if config.mode == Mode::Name && config.format.is_none() {
+            let files = media_files(&config.source);
+            let names: Vec<_> = files.iter().filter_map(|path| path.file_name()).collect();
+            let names: Vec<_> = names.iter().map(|name| name.to_string_lossy()).collect();
+            let format = detect_format(names.iter().map(|name| &**name)).ok_or_else(|| {
+                io::Error::other(
+                    "Aucune date reconnue dans les noms de fichiers. Choisissez leur format, ou \
+                     une autre date.",
+                )
+            })?;
+            config.format = Some(format);
+        }
+        moves::sort(&config)
+    }
+}
+
 #[derive(Clone, Copy)]
 enum Action {
     Sort,

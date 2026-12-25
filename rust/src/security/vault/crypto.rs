@@ -69,6 +69,12 @@ pub fn create_key(path: &Path) -> io::Result<Fernet> {
         ));
     }
     let key = Fernet::generate_key();
+    write_key(path, &key)?;
+    Fernet::new(&key).ok_or_else(|| invalid("Clé générée invalide."))
+}
+
+/// Écrit une clé, lisible par l'utilisateur seul.
+pub fn write_key(path: &Path, key: &str) -> io::Result<()> {
     atomic_write_with(path, |file| -> io::Result<()> {
         #[cfg(unix)]
         {
@@ -78,7 +84,7 @@ pub fn create_key(path: &Path) -> io::Result<Fernet> {
         file.write_all(key.as_bytes())
     })?;
     restrict_permissions(path);
-    Fernet::new(&key).ok_or_else(|| invalid("Clé générée invalide."))
+    Ok(())
 }
 
 /// Lit jusqu'à `size` octets ; moins seulement à la fin du fichier.

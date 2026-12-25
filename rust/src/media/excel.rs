@@ -11,14 +11,15 @@ use clap::{Parser, ValueEnum};
 use super::image::extension;
 use crate::core::console::{ask_path, parse_args, print_banner};
 use crate::core::files::{
-    clean_input_path, collect_files, expand_user, move_file, resolve, unique_path, TemporaryFolder,
+    clean_input_path, collect_files, expand_user, move_file, reason, resolve, unique_path,
+    TemporaryFolder,
 };
 use crate::core::interrupt;
 use crate::core::output;
 use crate::core::process;
-use crate::core::stage::Place;
+use crate::core::stage::{self, Place, Way};
 
-const EXTENSIONS: [&str; 4] = ["xls", "xlsx", "xlsm", "ods"];
+pub const EXTENSIONS: [&str; 4] = ["xls", "xlsx", "xlsm", "ods"];
 const PDF_FILTER: &str =
     r#"pdf:calc_pdf_Export:{"SinglePageSheets":{"type":"boolean","value":"true"}}"#;
 
@@ -162,6 +163,21 @@ impl Converter {
     }
 }
 
+/// Vrai si un logiciel peut faire la conversion sur ce PC.
+pub fn is_available() -> bool {
+    #[cfg(windows)]
+    {
+        use winreg::{enums::HKEY_CLASSES_ROOT, RegKey};
+        if RegKey::predef(HKEY_CLASSES_ROOT)
+            .open_subkey("Excel.Application")
+            .is_ok()
+        {
+            return true;
+        }
+    }
+    process::find_program(&["soffice", "libreoffice"], &["LibreOffice/program"]).is_some()
+}
+
 fn file_url(path: &Path) -> String {
     let mut url = "file://".to_string();
     let path = path.to_string_lossy().replace('\\', "/");
@@ -248,6 +264,7 @@ pub fn run(arguments: &[String]) -> io::Result<u8> {
             break;
         }
         let name = path.file_name().unwrap_or_default().to_string_lossy();
+        stage::status(&format!("Conversion de {name}..."));
         let stem = path.file_stem().unwrap_or_default().to_string_lossy();
         let target = unique_path(&folder.join(format!("{stem}.pdf")));
         match resolve(path).and_then(|source| converter.convert(&source, &target)) {
@@ -255,10 +272,12 @@ pub fn run(arguments: &[String]) -> io::Result<u8> {
                 converted += 1;
                 let target = target.file_name().unwrap_or_default().to_string_lossy();
                 say!("✅ {name} → {target}");
+                stage::deed(Way::Done, &name, &target, 0);
             }
             Err(error) => {
                 errors += 1;
                 say!("❌ {name} : {error}");
+                stage::deed(Way::Failed, &name, &reason(&error), 0);
             }
         }
     }

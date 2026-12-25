@@ -5,17 +5,17 @@ mod scan;
 
 use std::env;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use chrono::Local;
 use clap::Parser;
 
 use crate::core::console::{ask_path, parse_args, print_banner};
 use crate::core::files::{clean_input_path, expand_user};
-use crate::core::format::format_size;
+use crate::core::format::{format_size, format_size_short};
 use crate::core::output;
 use crate::core::question::Question;
-use crate::core::stage::Place;
+use crate::core::stage::{self, Place, Way};
 use scan::Group;
 
 #[derive(Parser)]
@@ -81,6 +81,40 @@ fn quarantine_destination(cli: &Cli) -> io::Result<Option<PathBuf>> {
     Ok(Some(folder.join(name.to_string())))
 }
 
+/// Donne à la fenêtre la liste des doublons.
+fn tell(report: &scan::Report, roots: &[PathBuf], recoverable: u64) {
+    let shown = |path: &Path| {
+        let short = roots.iter().find_map(|root| path.strip_prefix(root).ok());
+        let short = short.filter(|short| !short.as_os_str().is_empty());
+        short.unwrap_or(path).display().to_string()
+    };
+    for (groups, way, verb) in [
+        (&report.exact_groups, Way::Done, "Même contenu que"),
+        (&report.similar_groups, Way::Skipped, "Ressemble à"),
+    ] {
+        for group in groups {
+            let Some((first, others)) = group.files.split_first() else {
+                continue;
+            };
+            let size = format_size_short(first.size);
+            stage::deed(Way::Kept, &shown(&first.path), &size, 0);
+            for file in others {
+                let note = format!("{verb} {}", shown(&first.path));
+                stage::deed(way, &shown(&file.path), &note, 0);
+            }
+        }
+    }
+    for error in &report.errors {
+        stage::deed(Way::Failed, error, "Fichier non analysé", 0);
+    }
+    let title = match report.exact_groups.len() {
+        0 => "Aucun doublon".into(),
+        _ => format!("{} à récupérer", format_size_short(recoverable)),
+    };
+    let detail = format!("{} fichiers comparés.", report.scanned_files);
+    stage::verdict(&title, &detail);
+}
+
 pub fn run(arguments: &[String]) -> io::Result<u8> {
     print_banner("SudDuplicate");
     let cli: Cli = match parse_args("duplicate", arguments) {
@@ -130,6 +164,7 @@ pub fn run(arguments: &[String]) -> io::Result<u8> {
         }
     }
     say!("{}", "=".repeat(52));
+    tell(&report, &paths, recoverable);
 
     if report.exact_groups.is_empty() {
         return Ok(0);
@@ -143,6 +178,18 @@ pub fn run(arguments: &[String]) -> io::Result<u8> {
         result.moved_files,
         result.destination.display()
     );
+    let title = match result.moved_files {
+        1 => "Une copie mise de côté".into(),
+        count => format!("{count} copies mises de côté"),
+    };
+    let mut detail = "L'original de chaque fichier est resté à sa place.".to_string();
+    if !result.changed.is_empty() {
+        detail += &format!(
+            " Laissés en place, car modifiés depuis l'analyse : {}.",
+            result.changed.len()
+        );
+    }
+    stage::verdict(&title, &detail);
     for path in &result.changed {
         say!(
             "⚠️  Laissé en place, modifié depuis l'analyse : {}",

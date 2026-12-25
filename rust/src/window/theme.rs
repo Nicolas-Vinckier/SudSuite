@@ -127,6 +127,13 @@ pub fn title(ui: &mut Ui, text: &str, detail: &str) {
 }
 
 /// Bouton plein (action principale) ou au trait.
+/// Garde visibles le cadre et le texte choisi des champs où l'on écrit.
+pub fn typing(ui: &mut Ui) {
+    let selection = &mut ui.visuals_mut().selection;
+    selection.stroke = Stroke::new(2.0, SEA);
+    selection.bg_fill = SEA.gamma_multiply(0.25);
+}
+
 pub fn button(ui: &mut Ui, text: &str, primary: bool, size: Vec2) -> Response {
     ui.scope(|ui| {
         let widgets = &mut ui.visuals_mut().widgets;

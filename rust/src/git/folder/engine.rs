@@ -9,9 +9,10 @@ use std::time::Instant;
 use super::scan::{ensure_available, scan_folder, FileInfo, Files, TEMPORARY_SUFFIX};
 use super::state::{archive_file, write_manifest, DeletionRun, Store};
 use super::{Labels, Prefer, Side};
-use crate::core::files::copy_with_date;
+use crate::core::files::{copy_with_date, reason};
 use crate::core::format::format_elapsed;
 use crate::core::interrupt;
+use crate::core::stage::{self, Way};
 
 pub struct Job {
     pub left: PathBuf,
@@ -110,6 +111,17 @@ fn copy_file(
     copy().inspect_err(|_| {
         let _ = fs::remove_file(&temporary);
     })
+}
+
+/// Ce qu'un passage doit faire d'un fichier.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Action {
+    /// Identique des deux côtés.
+    Same,
+    /// Absent de la source, en sens unique : laissé tel quel.
+    Leave,
+    Copy(Side),
+    Delete(Side),
 }
 
 struct Pass<'a> {
@@ -239,6 +251,7 @@ impl Job {
             stats: Stats::default(),
         };
         let keys: BTreeSet<&String> = left.keys().chain(right.keys()).collect();
+        pass.announce(&keys);
         for key in keys {
             if interrupt::requested() {
                 return Err(interrupted());
@@ -263,48 +276,81 @@ impl Job {
     }
 }
 
-impl Pass<'_> {
-    fn sync_path(&mut self, key: &str) {
-        let (left, right) = (self.left.get(key), self.right.get(key));
-        let result = match (left, right) {
+impl<'a> Pass<'a> {
+    fn decide(&self, key: &str) -> Action {
+        let single = |side: Side, info: &FileInfo| {
+            if self.deleted.contains(info.relative.as_path()) {
+                Action::Delete(side)
+            } else if self.job.source != Some(side.other()) {
+                Action::Copy(side)
+            } else {
+                Action::Leave
+            }
+        };
+        match (self.left.get(key), self.right.get(key)) {
             (Some(left), Some(right)) => {
                 let prefer = match self.job.source {
                     Some(Side::Left) => Prefer::Left,
                     Some(Side::Right) => Prefer::Right,
                     None => self.job.prefer,
                 };
-                match choose_source(left, right, prefer) {
-                    None => {
-                        self.stats.unchanged += 1;
-                        Ok(())
-                    }
-                    Some(Side::Left) => self.transfer(Side::Left, left, Some(right)),
-                    Some(Side::Right) => self.transfer(Side::Right, right, Some(left)),
-                }
+                choose_source(left, right, prefer).map_or(Action::Same, Action::Copy)
             }
-            (Some(info), None) => self.sync_single(Side::Left, info),
-            (None, Some(info)) => self.sync_single(Side::Right, info),
-            (None, None) => Ok(()),
-        };
-        if let Err(error) = result {
-            self.job.log(|| {
-                let path = left
-                    .or(right)
-                    .map(|info| info.relative.display().to_string());
-                format!("❌ Erreur sur {} : {error}", path.unwrap_or_default())
-            });
-            self.stats.errors += 1;
+            (Some(info), None) => single(Side::Left, info),
+            (None, Some(info)) => single(Side::Right, info),
+            (None, None) => Action::Leave,
         }
     }
 
-    /// Fichier présent d'un seul côté : suppression propagée ou copie.
-    fn sync_single(&mut self, side: Side, info: &FileInfo) -> io::Result<()> {
-        if self.deleted.contains(info.relative.as_path()) {
-            self.delete(side, info)
-        } else if self.job.source != Some(side.other()) {
-            self.transfer(side, info, None)
-        } else {
-            Ok(())
+    fn files(&self, side: Side) -> &'a Files {
+        match side {
+            Side::Left => self.left,
+            Side::Right => self.right,
+        }
+    }
+
+    /// Donne à la fenêtre le travail à venir.
+    fn announce(&self, keys: &BTreeSet<&String>) {
+        if !stage::windowed() {
+            return;
+        }
+        let (mut total, mut bytes, mut same) = (0, 0, 0);
+        for key in keys {
+            match self.decide(key) {
+                Action::Same => same += 1,
+                Action::Leave => {}
+                Action::Copy(side) => {
+                    total += 1;
+                    bytes += self.files(side)[*key].size;
+                }
+                Action::Delete(_) => total += 1,
+            }
+        }
+        stage::plan(total, bytes, same);
+    }
+
+    fn sync_path(&mut self, key: &str) {
+        let action = self.decide(key);
+        let (left, right) = (self.left.get(key), self.right.get(key));
+        let result = match (action, left, right) {
+            (Action::Same, ..) => {
+                self.stats.unchanged += 1;
+                Ok(())
+            }
+            (Action::Copy(Side::Left), Some(left), _) => self.transfer(Side::Left, left, right),
+            (Action::Copy(Side::Right), _, Some(right)) => self.transfer(Side::Right, right, left),
+            (Action::Delete(side), ..) => match self.files(side).get(key) {
+                Some(info) => self.delete(side, info),
+                None => Ok(()),
+            },
+            _ => Ok(()),
+        };
+        if let Err(error) = result {
+            let path = left.or(right).map(|info| info.relative.display());
+            let path = path.map(|path| path.to_string()).unwrap_or_default();
+            self.job.log(|| format!("❌ Erreur sur {path} : {error}"));
+            stage::deed(Way::Failed, &path, &reason(&error), 0);
+            self.stats.errors += 1;
         }
     }
 
@@ -328,6 +374,8 @@ impl Pass<'_> {
                 info.relative.display()
             )
         });
+        let path = info.relative.to_string_lossy();
+        stage::doing(&path);
         if !job.dry_run {
             // La destination garde sa propre casse si elle existe déjà.
             let relative = target.map_or(&info.relative, |target| &target.relative);
@@ -338,10 +386,22 @@ impl Pass<'_> {
                 target,
             )?;
         }
-        match from {
-            Side::Left => self.stats.copied_left_to_right += 1,
-            Side::Right => self.stats.copied_right_to_left += 1,
-        }
+        let way = match from {
+            Side::Left => {
+                self.stats.copied_left_to_right += 1;
+                Way::Right
+            }
+            Side::Right => {
+                self.stats.copied_right_to_left += 1;
+                Way::Left
+            }
+        };
+        let note = match (target, job.source) {
+            (None, _) => "Nouveau fichier",
+            (Some(_), None) => "Version plus récente",
+            (Some(_), Some(_)) => "Version de référence",
+        };
+        stage::deed(way, &path, note, info.size);
         Ok(())
     }
 
@@ -368,10 +428,17 @@ impl Pass<'_> {
             }
             archive_file(info, job.root(side), side, &self.trash)?;
         }
-        match side {
-            Side::Left => self.stats.deleted_left += 1,
-            Side::Right => self.stats.deleted_right += 1,
-        }
+        let way = match side {
+            Side::Left => {
+                self.stats.deleted_left += 1;
+                Way::RemovedLeft
+            }
+            Side::Right => {
+                self.stats.deleted_right += 1;
+                Way::RemovedRight
+            }
+        };
+        stage::deed(way, &info.relative.to_string_lossy(), "", 0);
         Ok(())
     }
 }

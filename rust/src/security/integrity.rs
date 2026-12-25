@@ -20,7 +20,7 @@ use crate::core::files::{
 use crate::core::output;
 use crate::core::parallel::{self, FILE_WORKERS};
 use crate::core::question::Question;
-use crate::core::stage::Place;
+use crate::core::stage::{self, Place, Way};
 
 const FORMAT: &str = "sudsuite-integrity-v1";
 const ALGORITHM: &str = "sha256";
@@ -337,6 +337,9 @@ fn create(args: CreateArgs) -> io::Result<u8> {
                 "✅ {count} fichier(s) enregistrés dans {}",
                 output.display()
             );
+            let name = output.file_name().unwrap_or_default().to_string_lossy();
+            let detail = format!("{count} fichiers, dans « {name} ». Gardez ce fichier.");
+            stage::verdict("État du dossier enregistré", &detail);
             Ok(0)
         }
         Err(error) => {
@@ -376,6 +379,26 @@ fn verify(args: VerifyArgs) -> io::Result<u8> {
     }
     match verify_manifest(&manifest, &root, !args.ignore_new) {
         Ok(report) => {
+            stage::plan(report.checked_files, 0, report.unchanged_files);
+            for issue in &report.issues {
+                let note = match issue.kind {
+                    Kind::Missing => "Il a disparu",
+                    Kind::Modified => "Son contenu a changé",
+                    Kind::Unexpected => "Il a été ajouté",
+                    Kind::Error => &issue.detail,
+                };
+                stage::deed(Way::Failed, &issue.path, note, 0);
+            }
+            let title = match report.issues.len() {
+                0 => "Rien n'a changé".into(),
+                1 => "Une différence trouvée".into(),
+                count => format!("{count} différences trouvées"),
+            };
+            let detail = format!(
+                "{} fichiers intacts sur {}.",
+                report.unchanged_files, report.checked_files
+            );
+            stage::verdict(&title, &detail);
             print_report(&report);
             Ok(u8::from(!report.issues.is_empty()))
         }

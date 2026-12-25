@@ -9,6 +9,7 @@ use super::Labels;
 use crate::core::format::format_elapsed;
 use crate::core::interrupt;
 use crate::core::progress::StatusLine;
+use crate::core::stage;
 
 fn status_for(stats: &Stats) -> &'static str {
     if stats.errors > 0 {
@@ -100,6 +101,7 @@ fn run_loop(job: &Job, interval: u64, compact: bool, renderer: &mut StatusLine) 
             say!("\n--- 🔄 Passage n°{} ---", live.iteration);
         }
         let changed = live.pass(job)?;
+        stage::rest(Duration::from_secs(interval));
         if compact {
             for remaining in (1..=interval).rev() {
                 renderer.render(&live.status_line(interval, remaining, &job.labels));

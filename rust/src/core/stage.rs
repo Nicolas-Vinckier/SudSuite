@@ -6,9 +6,11 @@
 use std::any::Any;
 use std::io;
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
 
 use super::console::run_cli;
 use super::interrupt;
@@ -29,13 +31,18 @@ pub enum Place {
 }
 
 pub enum Item {
-    Answer {
-        /// Rang dans le formulaire en cours : la réponse peut être changée.
-        step: Option<usize>,
-        label: String,
-        shown: String,
-    },
+    Answer { label: String, shown: String },
     Line(Line),
+}
+
+impl Item {
+    /// Texte d'un message, s'il n'est pas vide.
+    pub fn text(&self) -> Option<String> {
+        match self {
+            Item::Line(line) if !line.is_blank() => Some(line.text()),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,11 +59,9 @@ pub struct Ask {
     pub default: String,
     pub choices: Vec<Choice>,
     pub place: Place,
-    /// Réponse précédente, quand l'utilisateur revient la changer.
+    /// Réponse refusée, à corriger.
     pub draft: String,
     pub error: Option<String>,
-    /// Premier élément du formulaire en cours, dont les réponses peuvent changer.
-    pub form: Option<usize>,
 }
 
 /// Avancement d'un lot.
@@ -68,10 +73,103 @@ pub struct Gauge {
     pub item: String,
 }
 
+/// Ce qui est arrivé à un fichier ; gauche et droite pour deux dossiers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Way {
+    Right,
+    Left,
+    RemovedLeft,
+    RemovedRight,
+    /// Modifié des deux côtés : les deux versions sont gardées.
+    Kept,
+    Done,
+    /// Rien à faire pour ce fichier.
+    Skipped,
+    Failed,
+}
+
+pub struct Deed {
+    pub way: Way,
+    pub path: String,
+    pub note: String,
+}
+
+/// Place prise par un dossier ou un fichier.
+pub struct Share {
+    /// Niveau dans l'arborescence.
+    pub depth: usize,
+    pub name: String,
+    pub path: PathBuf,
+    pub size: u64,
+    /// Fichiers contenus, pour un dossier.
+    pub files: Option<u64>,
+}
+
+/// Avancement et bilan détaillés d'un lot de fichiers.
+#[derive(Default)]
+pub struct Work {
+    /// Fichiers et octets à traiter pendant ce passage.
+    pub total: usize,
+    pub bytes: u64,
+    pub done: usize,
+    pub copied: u64,
+    pub started: Option<Instant>,
+    pub current: String,
+    /// Fichiers déjà identiques.
+    pub same: usize,
+    pub deeds: Vec<Deed>,
+    counts: [usize; 8],
+    /// Prochain passage, en continu.
+    pub next: Option<Instant>,
+    /// Erreur qui a tout arrêté.
+    pub failure: Option<String>,
+    /// Conclusion propre à l'outil : un titre et son explication.
+    pub verdict: Option<(String, String)>,
+    /// Dossiers, puis plus gros fichiers.
+    pub shares: [Vec<Share>; 2],
+}
+
+impl Work {
+    pub fn count(&self, way: Way) -> usize {
+        self.counts[way as usize]
+    }
+
+    /// Fichiers copiés, créés ou supprimés.
+    pub fn changes(&self) -> usize {
+        let others = [Way::Kept, Way::Skipped, Way::Failed].map(|way| self.count(way));
+        self.counts.iter().sum::<usize>() - others.iter().sum::<usize>()
+    }
+
+    fn plan(&mut self, total: usize, bytes: u64, same: usize) {
+        // Un fichier en échec est retenté à chaque passage : il compte une fois.
+        self.deeds.retain(|deed| deed.way != Way::Failed);
+        self.counts[Way::Failed as usize] = 0;
+        (self.total, self.bytes, self.same) = (total, bytes, same);
+        (self.done, self.copied) = (0, 0);
+        self.started = Some(Instant::now());
+        self.next = None;
+    }
+
+    fn add(&mut self, deed: Deed, bytes: u64) {
+        // Une action annoncée qui échoue ensuite n'a pas eu lieu.
+        let announced = |last: &mut Deed| last.path == deed.path && last.way != Way::Failed;
+        if deed.way == Way::Failed {
+            if let Some(last) = self.deeds.pop_if(announced) {
+                self.counts[last.way as usize] -= 1;
+            }
+        }
+        self.done += 1;
+        self.copied += bytes;
+        self.counts[deed.way as usize] += 1;
+        if self.deeds.len() >= MAX_ITEMS && deed.way != Way::Failed {
+            self.deeds.drain(..MAX_ITEMS / 2);
+        }
+        self.deeds.push(deed);
+    }
+}
+
 pub enum Reply {
     Answer(String),
-    /// Reprendre le formulaire à cette réponse.
-    BackTo(usize),
     Abort,
 }
 
@@ -83,10 +181,12 @@ pub struct State {
     pub turn: usize,
     pub gauges: Vec<Gauge>,
     pub status: String,
+    pub work: Option<Work>,
     /// Code de fin de l'outil.
     pub finished: Option<u8>,
     reply: Option<Reply>,
-    prefill: Option<String>,
+    /// Réponses déjà données dans la page de l'outil, par question.
+    known: Vec<(String, String)>,
 }
 
 type Wake = Box<dyn Fn() + Send>;
@@ -101,9 +201,10 @@ static STATE: Mutex<State> = Mutex::new(State {
     turn: 0,
     gauges: Vec::new(),
     status: String::new(),
+    work: None,
     finished: None,
     reply: None,
-    prefill: None,
+    known: Vec::new(),
 });
 
 /// Arrêt demandé dans un outil qui n'a rien à terminer proprement.
@@ -131,9 +232,12 @@ fn change<T>(edit: impl FnOnce(&mut State) -> T) -> T {
     result
 }
 
-/// Lance un outil. `prefill` répond à sa première question de chemin.
+/// Réponses prévues à l'avance : le nom de chaque question et sa réponse.
+pub type Answers = Vec<(String, String)>;
+
+/// Lance un outil. `known` répond à ses questions ; les autres seront posées.
 pub fn start(
-    prefill: Option<String>,
+    known: Answers,
     run: impl FnOnce() -> io::Result<u8> + Send + 'static,
 ) -> JoinHandle<()> {
     STOPPING.store(false, Ordering::SeqCst);
@@ -142,7 +246,7 @@ pub fn start(
     let turn = state().turn + 1;
     *state() = State {
         turn,
-        prefill,
+        known,
         ..State::default()
     };
     thread::spawn(move || {
@@ -199,10 +303,9 @@ pub fn push(lines: Vec<Line>) {
     });
 }
 
-pub fn answered(step: Option<usize>, label: &str, shown: &str) {
+pub fn answered(label: &str, shown: &str) {
     change(|state| {
         state.items.push(Item::Answer {
-            step,
             label: label.into(),
             shown: shown.into(),
         });
@@ -238,13 +341,64 @@ pub fn status(text: &str) {
     change(|state| state.status = text.trim().into());
 }
 
+/// Repart d'un bilan vide.
+pub fn renew() {
+    work(|work| *work = Work::default());
+}
+
+fn work(edit: impl FnOnce(&mut Work)) {
+    if windowed() {
+        change(|state| edit(state.work.get_or_insert_default()));
+    }
+}
+
+/// Annonce un passage : ce qui est à traiter, et ce qui est déjà identique.
+pub fn plan(total: usize, bytes: u64, same: usize) {
+    work(|work| work.plan(total, bytes, same));
+}
+
+/// Fichier en cours.
+pub fn doing(path: &str) {
+    work(|work| work.current = path.into());
+}
+
+pub fn deed(way: Way, path: &str, note: &str, bytes: u64) {
+    work(|work| {
+        let (path, note) = (path.into(), note.into());
+        work.add(Deed { way, path, note }, bytes);
+    });
+}
+
+/// Passage terminé ; le suivant commence après `delay`.
+pub fn rest(delay: Duration) {
+    work(|work| work.next = Some(Instant::now() + delay));
+}
+
+pub fn verdict(title: &str, detail: &str) {
+    work(|work| work.verdict = Some((title.into(), detail.into())));
+}
+
+pub fn shares(shares: [Vec<Share>; 2]) {
+    work(|work| work.shares = shares);
+}
+
+pub fn failure(error: &io::Error) {
+    work(|work| work.failure = Some(error.to_string()));
+}
+
+/// Première réponse prévue à cette question ; elle ne sert qu'une fois.
+fn known(label: &str) -> Option<String> {
+    let mut state = state();
+    let index = state.known.iter().position(|(name, _)| name == label)?;
+    Some(state.known.remove(index).1)
+}
+
 /// Pose la question et attend une réponse acceptée par `check`.
 pub fn ask(mut ask: Ask, check: impl Fn(&str) -> Result<(), String>) -> Reply {
-    if ask.place != Place::None {
-        if let Some(path) = state().prefill.take() {
-            if check(&path).is_ok() {
-                return Reply::Answer(path);
-            }
+    if let Some(answer) = known(&ask.label) {
+        let offered = ask.choices.is_empty() || ask.choices.iter().any(|one| one.key == answer);
+        if offered && check(&answer).is_ok() {
+            return Reply::Answer(answer);
         }
     }
     loop {
@@ -287,6 +441,25 @@ pub fn reply(reply: Reply) {
 mod tests {
     use super::*;
 
+    #[test]
+    fn bilan_des_fichiers() {
+        let mut work = Work::default();
+        let mut add = |way, path: &str| {
+            let (path, note) = (path.into(), String::new());
+            work.add(Deed { way, path, note }, 10);
+        };
+        add(Way::Right, "a");
+        add(Way::Left, "b");
+        // « b » avait été annoncé, puis sa copie a échoué.
+        add(Way::Failed, "b");
+        add(Way::Failed, "c");
+        assert_eq!((work.count(Way::Left), work.count(Way::Failed)), (0, 2));
+        assert_eq!((work.changes(), work.deeds.len()), (1, 3));
+        work.plan(4, 100, 7);
+        assert_eq!((work.count(Way::Failed), work.deeds.len()), (0, 1));
+        assert_eq!((work.done, work.copied, work.same), (0, 0, 7));
+    }
+
     fn wait(ready: impl Fn(&State) -> bool) {
         for _ in 0..500 {
             if ready(&state()) {
@@ -323,11 +496,12 @@ mod tests {
             "bon" => Ok(()),
             _ => Err("Introuvable".into()),
         };
-        // Un chemin déposé à l'avance ne sert que s'il convient.
-        let tool = start(Some("mauvais".into()), move || {
+        let given = |answer: &str| vec![("Dossier".to_string(), answer.to_string())];
+        // Une réponse prévue ne sert que si elle convient.
+        let tool = start(given("mauvais"), move || {
             let accepted = |reply| matches!(reply, Reply::Answer(answer) if answer == "bon");
             assert!(accepted(ask(question(), check)));
-            assert!(matches!(ask(question(), check), Reply::BackTo(2)));
+            assert!(matches!(ask(question(), check), Reply::Abort));
             Ok(7)
         });
         wait(|state| state.ask.is_some());
@@ -338,11 +512,11 @@ mod tests {
         let turn = state().turn;
         reply(Reply::Answer("bon".into()));
         wait(|state| state.turn > turn && state.ask.is_some());
-        reply(Reply::BackTo(2));
+        reply(Reply::Abort);
         tool.join().unwrap();
         assert_eq!(state().finished, Some(7));
 
-        let tool = start(Some("bon".into()), move || {
+        let tool = start(given("bon"), move || {
             assert!(matches!(ask(question(), check), Reply::Answer(_)));
             gauge(Gauge {
                 label: "Copie".into(),

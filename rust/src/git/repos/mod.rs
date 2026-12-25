@@ -16,13 +16,13 @@ use crate::core::files::expand_user;
 use crate::core::interrupt;
 use crate::core::question::{between, is_cancel, Question};
 use crate::core::screen::interactive;
-use crate::core::stage::Place;
+use crate::core::stage::{self, Place};
 use crate::core::style::set_rows;
-use command::{detect_branch, is_git_repo};
-use config::{scan_parent, Config, Repo};
+pub use command::{detect_branch, is_git_repo};
+pub use config::{scan_parent, Config, Repo};
 use symbols::*;
 
-const MINIMUM_INTERVAL: u64 = 10;
+pub const MINIMUM_INTERVAL: u64 = 10;
 
 #[derive(Parser)]
 #[command(about = "Synchronise plusieurs dépôts Git en préservant les modifications locales.")]
@@ -381,11 +381,22 @@ fn synchronize_continuously() -> io::Result<()> {
         }
         if !interrupt::requested() {
             say!("\n\x1b[90m[Attente de {interval} secondes avant la prochaine vérification...]\x1b[0m");
+            stage::rest(Duration::from_secs(interval));
             interrupt::sleep(Duration::from_secs(interval));
         }
         iteration += 1;
     }
     Ok(())
+}
+
+/// Mise à jour lancée depuis la fenêtre, une fois ou jusqu'à l'arrêt.
+pub fn update(continuous: bool) -> io::Result<()> {
+    let _guard = interrupt::guard();
+    if continuous {
+        synchronize_continuously()
+    } else {
+        synchronize().map(drop)
+    }
 }
 
 pub fn run(arguments: &[String]) -> io::Result<u8> {

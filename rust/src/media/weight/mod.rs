@@ -15,9 +15,10 @@ use std::time::{Duration, Instant};
 
 use crate::core::console::{ask_yes_no, print_banner};
 use crate::core::files::{clean_input_path, expand_user, resolve};
+use crate::core::format::format_size_short;
 use crate::core::question::{between, is_folder, steps, Question};
 use crate::core::screen::interactive as interactive_terminal;
-use crate::core::stage::{self, Place};
+use crate::core::stage::{self, Place, Share};
 use cli::Args;
 
 // Même liste que EXCLUDE_PATTERNS dans SudMedia/folder_weight.py.
@@ -115,6 +116,51 @@ fn scan_with_progress(root: &Path, excluded: &[&str], top: usize) -> scan::Repor
     })
 }
 
+/// Donne le résultat à la fenêtre, qui le dessine.
+fn show(report: &scan::Report, max_depth: Option<usize>) {
+    fn add(shares: &mut Vec<Share>, node: &scan::FolderNode, depth: usize, limit: usize) {
+        shares.push(share(&node.path, node.size, depth, Some(node.file_count)));
+        if depth < limit {
+            for child in &node.children {
+                add(shares, child, depth + 1, limit);
+            }
+        }
+    }
+    fn share(path: &Path, size: u64, depth: usize, files: Option<u64>) -> Share {
+        let name = path.file_name().map(|name| name.to_string_lossy().into());
+        Share {
+            depth,
+            name: name.unwrap_or_else(|| path.display().to_string()),
+            path: path.into(),
+            size,
+            files,
+        }
+    }
+    if !stage::windowed() {
+        return;
+    }
+    let mut folders = Vec::new();
+    add(
+        &mut folders,
+        &report.root,
+        0,
+        max_depth.unwrap_or(usize::MAX),
+    );
+    let files = report.top_files.iter();
+    let files = files.map(|file| share(&file.path, file.size, 0, None));
+    stage::shares([folders, files.collect()]);
+    let root = &report.root;
+    let title = format!("{} en tout", format_size_short(root.size));
+    let mut detail = format!(
+        "{} fichiers dans {} dossiers.",
+        root.file_count, root.dir_count
+    );
+    if !report.errors.is_empty() {
+        detail += &format!(" Éléments illisibles : {}.", report.errors.len());
+    }
+    stage::verdict(&title, &detail);
+}
+
 fn analyze(args: Args) -> io::Result<u8> {
     print_banner("SudWeight");
     let answers = steps(|| {
@@ -175,6 +221,7 @@ fn analyze(args: Args) -> io::Result<u8> {
         let mut text = Vec::new();
         report::write_report(&mut text, &result, max_depth, top, elapsed)?;
         say!("{}", String::from_utf8_lossy(&text).trim_end());
+        show(&result, max_depth);
         return Ok(0);
     }
 

@@ -1,9 +1,18 @@
 //! Version fenêtre de SudSuite.
 
+mod catalog;
 mod compress;
+mod folders;
+mod form;
+mod parts;
 mod removal;
+mod report;
+mod repos;
+mod sheets;
 mod theme;
 mod tool;
+mod transfer;
+mod vault;
 
 use std::path::PathBuf;
 use std::process::{Command, ExitCode};
@@ -21,13 +30,17 @@ use eframe::egui::{
 use crate::core::browser::sections;
 use crate::core::desktop;
 use crate::core::install::{self, Update};
-use crate::core::launcher::{self, Entry};
+use crate::core::launcher::Entry;
 use crate::core::output;
 use crate::core::process::open_folder;
 use crate::core::stage;
 use compress::Compress;
-use theme::{button, card, choices, link, strong, title, Icon, GREY};
-use tool::Tool;
+use folders::Folders;
+use form::Form;
+use repos::Repos;
+use theme::{button, choices, link, strong, title, Icon, GREY};
+use tool::{Job, Words};
+use vault::Vault;
 
 pub use removal::run as uninstall;
 
@@ -42,10 +55,20 @@ enum News {
     Ready(String),
 }
 
+/// Écran propre à un outil.
+trait Screen {
+    fn is_running(&self) -> bool;
+    /// Prend en compte les fichiers déposés.
+    fn update(&mut self, ctx: &Context);
+    /// Affiche l'outil ; vrai si l'utilisateur veut revenir à la liste.
+    fn show(&mut self, ui: &mut Ui) -> bool;
+}
+
 enum View {
+    Screen(Box<dyn Screen>),
     Tools(Icon),
     Compress(Box<Compress>),
-    Tool(Tool),
+    Update(Box<Job>),
     Setup,
     Install,
 }
@@ -206,15 +229,13 @@ impl App {
     fn is_running(&self) -> bool {
         match &self.view {
             View::Compress(tool) => tool.is_running(),
-            View::Tool(tool) => tool.is_running(),
+            View::Update(job) => job.is_running(),
+            View::Screen(tool) => tool.is_running(),
             _ => false,
         }
     }
 
     fn open(&mut self, view: View) {
-        if let View::Tool(tool) = &mut self.view {
-            tool.leave();
-        }
         self.message = None;
         // Un choix non validé sur l'écran d'installation est oublié.
         self.results = output::chosen();
@@ -227,30 +248,29 @@ impl App {
             self.open(View::Compress(Box::new(Compress::new(ctx, waiting))));
             return;
         }
-        let launcher::Tool::Run(run) = entry.tool else {
-            return;
+        let (place, name) = (entry.group, entry.label);
+        let screen: Option<Box<dyn Screen>> = match entry.key {
+            "folder" => Some(Box::new(Folders::new(place, name, waiting))),
+            "vault" => Some(Box::new(Vault::new(place, name, waiting))),
+            "git" => Some(Box::new(Repos::new(place, name, waiting))),
+            key => sheets::find(key).map(|sheet| {
+                Box::new(Form::new(ctx, place, name, sheet, waiting)) as Box<dyn Screen>
+            }),
         };
-        let prefill = waiting.first().map(PathBuf::as_path);
-        let tool = Tool::start(entry.label, entry.detail, entry.group, prefill, move || {
-            run(&[])
-        });
-        self.open(View::Tool(tool));
+        if let Some(screen) = screen {
+            self.open(View::Screen(screen));
+        }
     }
 
     fn update_program(&mut self) {
         let updated = self.updated.clone();
-        let tool = Tool::start(
-            UPDATE,
-            "SudSuite redémarre ensuite.",
-            SETUP,
-            None,
-            move || {
-                let result = install::update(desktop::PROGRAM)?;
-                updated.store(result == Update::Done, Ordering::SeqCst);
-                Ok(result.code())
-            },
-        );
-        self.open(View::Tool(tool));
+        let words = Words::new("Installée", "installées");
+        let job = Job::start(words, Vec::new(), move || {
+            let result = install::update(desktop::PROGRAM)?;
+            updated.store(result == Update::Done, Ordering::SeqCst);
+            Ok(result.code())
+        });
+        self.open(View::Update(Box::new(job.fixed())));
     }
 
     /// Ouvre la version qui vient d'être installée, puis ferme celle-ci.
@@ -287,9 +307,9 @@ impl App {
         let mut restart = false;
         match &mut self.view {
             View::Compress(tool) => tool.update(ctx),
-            View::Tool(tool) => {
-                tool.update(ctx);
-                if self.updated.load(Ordering::SeqCst) && tool.finished().is_some() {
+            View::Screen(tool) => tool.update(ctx),
+            View::Update(job) => {
+                if self.updated.load(Ordering::SeqCst) && job.is_finished() {
                     self.updated.store(false, Ordering::SeqCst);
                     restart = true;
                 }
@@ -356,11 +376,14 @@ impl App {
     }
 
     fn tools(&mut self, ui: &mut Ui, icon: Icon) {
-        let (_, name, _) = Icon::ALL[icon as usize];
+        let (_, name, color) = Icon::ALL[icon as usize];
         let hovered = theme::is_dropping(ui);
         let detail = match &self.waiting[..] {
             _ if hovered => "Relâchez, puis choisissez l'outil à utiliser.".to_string(),
-            [] => "Choisissez un outil. Tout se passe sur votre PC.".to_string(),
+            [] => {
+                "Choisissez un outil, ou déposez d'abord vos fichiers ici. Tout se passe sur votre PC."
+                    .to_string()
+            },
             [path] => format!(
                 "Choisissez l'outil à utiliser pour « {} ».",
                 theme::name(path)
@@ -377,14 +400,11 @@ impl App {
         ui.add_space(14.0);
         let mut chosen = None;
         ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = 10.0;
-            let sections = sections(self.entries);
-            for (_, tools) in sections.iter().filter(|(group, _)| *group == name) {
-                for entry in tools {
-                    if card(ui, entry.label, entry.detail, false).clicked() {
-                        chosen = Some(*entry);
-                    }
-                }
+            for (_, tools) in sections(self.entries)
+                .iter()
+                .filter(|(group, _)| *group == name)
+            {
+                chosen = catalog::grid(ui, tools, color);
             }
         });
         if let Some(entry) = chosen {
@@ -583,7 +603,14 @@ impl eframe::App for App {
             .show(ui, |ui| {
                 let leave = match &mut self.view {
                     View::Compress(tool) => tool.show(ui),
-                    View::Tool(tool) => tool.show(ui),
+                    View::Update(job) => {
+                        let detail = "SudSuite redémarre ensuite.";
+                        let running = job.is_running();
+                        let leave = transfer::heading(ui, SETUP, UPDATE, detail, running);
+                        job.show(ui);
+                        leave
+                    }
+                    View::Screen(tool) => tool.show(ui),
                     View::Tools(icon) => {
                         let icon = *icon;
                         self.tools(ui, icon);
@@ -600,17 +627,11 @@ impl eframe::App for App {
                 };
                 if leave {
                     self.view = match &self.view {
-                        View::Tool(tool) if tool.is_named(UPDATE) => View::Setup,
+                        View::Update(_) => View::Setup,
                         _ => View::Tools(self.icon),
                     };
                 }
             });
-    }
-
-    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
-        if let View::Tool(tool) = &mut self.view {
-            tool.leave();
-        }
     }
 
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {

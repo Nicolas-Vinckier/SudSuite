@@ -39,13 +39,13 @@ const MINIMUM_INTERVAL: u64 = 10;
 const DEFAULT_INTERVAL: u64 = 60;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Side {
+pub enum Side {
     Left,
     Right,
 }
 
 impl Side {
-    fn other(self) -> Side {
+    pub fn other(self) -> Side {
         match self {
             Side::Left => Side::Right,
             Side::Right => Side::Left,
@@ -384,6 +384,62 @@ fn synchronize(cli: Cli) -> io::Result<()> {
         return Ok(());
     }
     result
+}
+
+/// Synchronisation réglée dans la fenêtre.
+#[derive(Clone)]
+pub struct Request {
+    pub left: PathBuf,
+    pub right: PathBuf,
+    /// Dossier de référence, ou `None` dans les deux sens.
+    pub source: Option<Side>,
+    /// Secondes entre deux passages, en continu.
+    pub interval: Option<u64>,
+    pub dry_run: bool,
+}
+
+impl Request {
+    /// Les messages citent les chemins : la fenêtre n'a ni gauche ni droite.
+    fn labels(&self) -> Labels {
+        Labels {
+            left: self.left.display().to_string(),
+            right: self.right.display().to_string(),
+        }
+    }
+
+    /// Refuse deux dossiers identiques, imbriqués ou introuvables.
+    pub fn check(&self) -> io::Result<()> {
+        let (left, right) = (resolve(&self.left)?, resolve(&self.right)?);
+        validate_roots(&left, &right, &self.labels())
+    }
+
+    pub fn run(&self) -> io::Result<()> {
+        let labels = self.labels();
+        let (left, right) = (resolve(&self.left)?, resolve(&self.right)?);
+        validate_roots(&left, &right, &labels)?;
+        let job = Job {
+            store: Store::new(data_folder("SudGit").join(STATE_FOLDER), &left, &right),
+            left,
+            right,
+            excluded: EXCLUDED.map(String::from).into(),
+            prefer: Prefer::Newer,
+            source: self.source,
+            dry_run: self.dry_run,
+            propagate_deletes: false,
+            retention_days: 30,
+            verbose: false,
+            labels,
+        };
+        let _guard = interrupt::guard();
+        let result = match self.interval {
+            Some(interval) => live::run_live(&job, interval.max(MINIMUM_INTERVAL), true),
+            None => job.run().map(drop),
+        };
+        if interrupt::requested() {
+            return Ok(());
+        }
+        result
+    }
 }
 
 pub fn run(arguments: &[String]) -> io::Result<u8> {

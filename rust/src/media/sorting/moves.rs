@@ -9,10 +9,11 @@ use chrono::Local;
 use super::date::date_of;
 use super::Config;
 use crate::core::files::{
-    collect_files, is_ignored_directory, move_file, paths_overlap, unique_path,
+    collect_files, is_ignored_directory, move_file, paths_overlap, reason, unique_path,
 };
 use crate::core::interrupt;
 use crate::core::progress::Progress;
+use crate::core::stage::{self, Way};
 use crate::media::is_media;
 
 const SHOWN: usize = 10;
@@ -94,21 +95,21 @@ fn finish(cleaned: &Path, errors: &[String], summary: String) -> u8 {
     u8::from(!errors.is_empty())
 }
 
-/// Range un média ; `Ok(false)` si sa date est inconnue.
-fn sort_file(config: &Config, path: &Path, name: &str) -> io::Result<bool> {
+/// Range un média et renvoie son sous-dossier, ou `None` si sa date est inconnue.
+fn sort_file(config: &Config, path: &Path, name: &str) -> io::Result<Option<String>> {
     let Some((year, month)) = date_of(path, name, config.mode, config.format)? else {
-        return Ok(false);
+        return Ok(None);
     };
     let mut target = config.destination.join(year).join(month).join(name);
     if target.symlink_metadata().is_ok() {
         let folder = config.destination.join("doublon").join(month);
         target = unique_path(&folder.join(name));
     }
-    if let Some(folder) = target.parent() {
-        fs::create_dir_all(folder)?;
-    }
+    let folder = target.parent().unwrap_or(&config.destination);
+    fs::create_dir_all(folder)?;
     move_file(path, &target)?;
-    Ok(true)
+    let place = folder.strip_prefix(&config.destination).unwrap_or(folder);
+    Ok(Some(place.display().to_string()))
 }
 
 pub fn sort(config: &Config) -> io::Result<u8> {
@@ -130,9 +131,19 @@ pub fn sort(config: &Config) -> io::Result<u8> {
         }
         let name = file_name(path);
         match sort_file(config, path, &name) {
-            Ok(true) => sorted += 1,
-            Ok(false) => unknown.push(name.clone()),
-            Err(error) => errors.push(format!("{} : {error}", path.display())),
+            Ok(Some(folder)) => {
+                sorted += 1;
+                stage::deed(Way::Done, &name, &format!("Rangée dans {folder}"), 0);
+            }
+            Ok(None) => {
+                let note = "Date introuvable, laissée en place";
+                stage::deed(Way::Skipped, &name, note, 0);
+                unknown.push(name.clone());
+            }
+            Err(error) => {
+                stage::deed(Way::Failed, &name, &reason(&error), 0);
+                errors.push(format!("{} : {error}", path.display()));
+            }
         }
         progress.advance(&name);
     }
@@ -180,8 +191,14 @@ pub fn restore(config: &Config) -> io::Result<u8> {
                 unique_path(&target.with_file_name(format!("{stem}_restaure_{time}{extension}")));
         }
         match move_file(path, &target) {
-            Ok(()) => restored += 1,
-            Err(error) => errors.push(format!("{} : {error}", path.display())),
+            Ok(()) => {
+                restored += 1;
+                stage::deed(Way::Done, &name, "Remise dans le dossier de départ", 0);
+            }
+            Err(error) => {
+                stage::deed(Way::Failed, &name, &reason(&error), 0);
+                errors.push(format!("{} : {error}", path.display()));
+            }
         }
         progress.advance(&name);
     }

@@ -281,6 +281,17 @@ pub fn copy_with_date(source: &Path, target: &Path) -> io::Result<()> {
     Ok(())
 }
 
+/// Cause d'un échec, en clair pour les erreurs les plus courantes de Windows.
+pub fn reason(error: &io::Error) -> String {
+    let text = match error.raw_os_error() {
+        Some(32 | 33) if cfg!(windows) => "Ouvert dans un autre logiciel, à fermer.",
+        Some(39 | 112) if cfg!(windows) => "Le disque de destination est plein.",
+        Some(5) if cfg!(windows) => "Windows refuse l'accès à ce fichier.",
+        _ => return error.to_string(),
+    };
+    text.into()
+}
+
 /// Copie vers un nouveau fichier : jamais de copie partielle ni d'écrasement.
 pub fn copy_new(source: &Path, target: &Path) -> io::Result<()> {
     let mut name = std::ffi::OsString::from(".");

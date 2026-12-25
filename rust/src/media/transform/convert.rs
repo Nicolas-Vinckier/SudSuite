@@ -14,7 +14,7 @@ use crate::core::question::steps;
 use crate::media::image::save::{encode, Format, Mode};
 use crate::media::image::{read, workers};
 
-const EXTENSIONS: [&str; 8] = ["png", "jpeg", "jpg", "webp", "bmp", "tiff", "svg", "gif"];
+pub const EXTENSIONS: [&str; 8] = ["png", "jpeg", "jpg", "webp", "bmp", "tiff", "svg", "gif"];
 const TASK: &str = "Images converties";
 const JPEG_QUALITY: u8 = 100;
 
