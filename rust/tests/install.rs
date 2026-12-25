@@ -74,6 +74,7 @@ fn fenetre_installee_comme_une_application() {
             .env("TMP", &folder.path)
             .env("TEMP", &folder.path)
             .env("SUDSUITE_DATA_DIR", folder.path.join("données"))
+            .env("USERPROFILE", &folder.path)
             .env("SUDSUITE_TEST_FOLDERS", &folder.path)
             .env("SUDSUITE_TEST_KEY", &key)
             .env("SUDSUITE_TEST_UNINSTALL", format!("{key}\\Application"))
@@ -118,6 +119,58 @@ fn fenetre_installee_comme_une_application() {
     assert!(!installed.exists() && !shortcuts.iter().any(|shortcut| shortcut.exists()));
     assert!(query().is_empty() && settings.is_file());
     assert_eq!(run(built, &["--uninstall", "--quiet"]).0, Some(1));
+
+    // « Tout supprimer » : seuls restent les fichiers mis de côté et inconnus.
+    let own = folder.path.join(".sudsuite");
+    let state = own.join("SudGit/.sud_folder_sync_state");
+    let write = |path: &Path| {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, "x").unwrap();
+    };
+    let aside = state.join("trash/paire/lot/left/photo.jpg");
+    let unknown = own.join("notes.txt");
+    let erased = [
+        own.join("sudsuite.key"),
+        own.join("updates.json"),
+        own.join("window.json"),
+        own.join("SudMedia/configs/image_sorting_config.json"),
+        own.join("SudGit/sud_git_config.json"),
+        state.join("deletion_plans/paire/lot.txt"),
+        folder.path.join("Programs/SudSuite/sudgit.exe"),
+    ];
+    let result = folder.path.join("Documents/SudSuite/image.png");
+    for path in erased.iter().chain([&aside, &unknown, &result]) {
+        write(path);
+    }
+    assert_eq!(run(built, &["--install"]).0, Some(0));
+    let (code, text) = run(&installed, &["--uninstall", "--quiet", "--all"]);
+    assert_eq!(code, Some(0), "{text}");
+    for path in &erased {
+        assert!(!path.exists(), "{}", path.display());
+    }
+    assert!(aside.is_file() && unknown.is_file() && result.is_file());
+    // Sans eux, le dossier des réglages disparaît, même avec des lots vides.
+    fs::remove_file(&aside).unwrap();
+    fs::remove_file(&unknown).unwrap();
+    assert_eq!(run(built, &["--install"]).0, Some(0));
+    assert_eq!(
+        run(&installed, &["--uninstall", "--quiet", "--all"]).0,
+        Some(0)
+    );
+    assert!(!own.exists() && result.is_file());
+    assert!(!folder.path.join("Programs/SudSuite").exists());
+    // Le programme retiré par lui-même s'efface une fois fermé.
+    let leftovers = || {
+        let entries = fs::read_dir(&folder.path).unwrap().flatten();
+        entries
+            .filter(|entry| entry.path().extension().is_some_and(|kind| kind == "old"))
+            .count()
+    };
+    let start = std::time::Instant::now();
+    while leftovers() > 0 && start.elapsed().as_secs() < 30 {
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+    assert_eq!(leftovers(), 0);
     let _ = Command::new("reg")
         .args(["delete", &format!("HKCU\\{key}"), "/f"])
         .output();

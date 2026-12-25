@@ -343,7 +343,10 @@ pub fn fenetre() -> ExitCode {
         })),
         // Commandes lancées par « Applications installées » dans Windows.
         ["--uninstall", "--quiet"] => {
-            ExitCode::from(run_cli(|| Ok(u8::from(!desktop::uninstall()?))))
+            ExitCode::from(run_cli(|| Ok(u8::from(!desktop::uninstall(false)?))))
+        }
+        ["--uninstall", "--quiet", "--all"] => {
+            ExitCode::from(run_cli(|| Ok(u8::from(!desktop::uninstall(true)?))))
         }
         ["--uninstall"] => window::uninstall(),
         _ => window::run(PACKAGES),

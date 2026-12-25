@@ -60,6 +60,10 @@ pub fn find_root(start: &Path) -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
+/// Dossier de `SudGit` où la synchronisation de dossiers garde son état et,
+/// dans `trash`, les fichiers de l'utilisateur mis de côté.
+pub const STATE_FOLDER: &str = ".sud_folder_sync_state";
+
 /// Dossier où un package garde ses réglages et son état.
 ///
 /// Il est partagé avec la version Python. Il ne dépend jamais du dossier

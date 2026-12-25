@@ -15,7 +15,7 @@ use serde_json::Value;
 use crate::core::console::{parse_args, print_banner};
 use crate::core::files::{expand_user, resolve};
 use crate::core::interrupt;
-use crate::core::launcher::data_folder;
+use crate::core::launcher::{data_folder, STATE_FOLDER};
 use crate::core::question::{between, is_folder, steps, Question};
 use crate::core::stage::Place;
 use engine::Job;
@@ -34,7 +34,6 @@ const EXCLUDED: [&str; 10] = [
     ".vscode",
     STATE_FOLDER,
 ];
-const STATE_FOLDER: &str = ".sud_folder_sync_state";
 const CONFIG_NAME: &str = "sud_folder_sync_config.json";
 const MINIMUM_INTERVAL: u64 = 10;
 const DEFAULT_INTERVAL: u64 = 60;

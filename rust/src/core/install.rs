@@ -2,7 +2,7 @@
 //!
 //! Rien ici ne demande de droits d'administrateur. Les réglages et les clés
 //! restent dans `~/.sudsuite` : installer, mettre à jour ou désinstaller n'y
-//! touche pas.
+//! touche pas. Seule la fenêtre propose de les effacer, avec `erase`.
 
 use std::env;
 use std::fs;
@@ -14,10 +14,12 @@ use chrono::Local;
 use serde_json::{json, Value};
 
 use super::files::{atomic_write_json, expand_user, sha256_file};
-use super::launcher::find_root;
+use super::launcher::{find_root, STATE_FOLDER};
 use super::process;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// Commandes que l'on peut installer pour le terminal.
+const COMMANDS: [&str; 4] = ["sudsuite", "sudmedia", "sudgit", "sudsecurity"];
 const RELEASES: &str = "https://github.com/Nicolas-Vinckier/SudSuite/releases";
 /// Protocoles permis ; les tests publient une version factice sur ce PC.
 const PROTOCOLS: &str = if cfg!(debug_assertions) {
@@ -204,6 +206,113 @@ pub fn install(program: &str) -> io::Result<u8> {
     Ok(0)
 }
 
+/// Efface un programme dès qu'il est fermé, pendant dix minutes au plus.
+/// En cas d'échec, il reste dans le dossier temporaire de Windows.
+fn remove_later(program: &Path) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let system = env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
+        // `cmd` prendrait la fin d'un chemin en `/cmd.exe` pour une option `/c`.
+        // Le chemin passe par une variable : aucun de ses caractères n'est interprété.
+        let _ = std::process::Command::new(Path::new(&system).join(r"System32\cmd.exe"))
+            .raw_arg(
+                "/d /c for /l %i in (1,1,600) do @(ping -n 2 127.0.0.1 >nul \
+                 & del /q \"%SUDSUITE_OLD%\" 2>nul & if not exist \"%SUDSUITE_OLD%\" exit)",
+            )
+            .env("SUDSUITE_OLD", program)
+            .current_dir(&system)
+            .creation_flags(CREATE_NO_WINDOW)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn();
+    }
+    #[cfg(not(windows))]
+    let _ = program;
+}
+
+/// Commandes du terminal installées sur ce compte.
+pub fn installed_commands() -> Vec<&'static str> {
+    let mut commands = COMMANDS.to_vec();
+    commands.retain(|program| is_installed(program));
+    commands
+}
+
+/// Dossier personnel des réglages. Un autre emplacement, choisi par une
+/// variable d'environnement, n'est jamais effacé.
+fn own_folder() -> PathBuf {
+    expand_user("~/.sudsuite")
+}
+
+pub fn has_key() -> bool {
+    own_folder().join("sudsuite.key").is_file()
+}
+
+/// Fichiers de l'utilisateur mis de côté par la synchronisation de dossiers,
+/// s'il en reste.
+pub fn set_aside() -> Option<PathBuf> {
+    let trash = own_folder().join("SudGit").join(STATE_FOLDER).join("trash");
+    contains_files(&trash).then_some(trash)
+}
+
+/// Dans le doute, un dossier illisible compte comme rempli.
+fn contains_files(folder: &Path) -> bool {
+    match fs::read_dir(folder) {
+        Err(error) => error.kind() != io::ErrorKind::NotFound,
+        Ok(entries) => entries.into_iter().any(|entry| {
+            entry.map_or(true, |entry| {
+                !entry.file_type().is_ok_and(|kind| kind.is_dir()) || contains_files(&entry.path())
+            })
+        }),
+    }
+}
+
+/// Efface `path`, sauf `kept` et les dossiers qui y mènent.
+fn erase_path(path: &Path, kept: Option<&Path>) -> io::Result<()> {
+    if kept == Some(path) {
+        return Ok(());
+    }
+    let result = match path.symlink_metadata() {
+        Err(error) => Err(error),
+        Ok(metadata) if !metadata.is_dir() => fs::remove_file(path),
+        Ok(_) if kept.is_some_and(|kept| kept.starts_with(path)) => {
+            for entry in fs::read_dir(path)? {
+                erase_path(&entry?.path(), kept)?;
+            }
+            Ok(())
+        }
+        Ok(_) => fs::remove_dir_all(path),
+    };
+    match result {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
+}
+
+/// Retire les commandes du terminal, les réglages et la clé. Les fichiers mis
+/// de côté par une synchronisation sont gardés, comme tout fichier inconnu.
+pub fn erase() -> io::Result<()> {
+    for program in COMMANDS {
+        remove(program)?;
+    }
+    let folder = own_folder();
+    let kept = set_aside();
+    for name in [
+        "updates.json",
+        "window.json",
+        "sudsuite.key",
+        "SudMedia",
+        "SudGit",
+    ] {
+        erase_path(&folder.join(name), kept.as_deref())?;
+    }
+    // Refusé tant que le dossier contient quelque chose.
+    let _ = fs::remove_dir(folder);
+    Ok(())
+}
+
 /// Retire le programme du profil ; faux s'il n'y est pas.
 pub fn remove(program: &str) -> io::Result<bool> {
     let target = installed_path(program)?;
@@ -211,10 +320,18 @@ pub fn remove(program: &str) -> io::Result<bool> {
         return Ok(false);
     }
     let _ = fs::remove_file(old_path(&target));
+    let _ = fs::remove_file(target.with_extension("exe.new"));
     // Un programme en cours ne peut pas s'effacer, mais il peut être déplacé.
     if fs::remove_file(&target).is_err() {
         let away = env::temp_dir().join(format!("{program}-{}.old", std::process::id()));
-        fs::rename(&target, away).or_else(|_| fs::rename(&target, old_path(&target)))?;
+        let away = match fs::rename(&target, &away) {
+            Ok(()) => away,
+            Err(_) => {
+                fs::rename(&target, old_path(&target))?;
+                old_path(&target)
+            }
+        };
+        remove_later(&away);
     }
     let folder = install_folder()?;
     let others = fs::read_dir(&folder)?
@@ -316,6 +433,69 @@ impl Update {
     }
 }
 
+/// Version d'un programme ; `None` s'il ne démarre pas.
+fn version_of(path: &Path, program: &str) -> io::Result<Option<[u32; 3]>> {
+    let answer = process::run(
+        process::command(path).arg("--version"),
+        Duration::from_secs(60),
+    )?;
+    let answer = String::from_utf8_lossy(&answer.stdout).into_owned();
+    Ok(answer.trim().strip_prefix(program).and_then(parse_version))
+}
+
+/// Empêche deux mises à jour en même temps, même depuis deux fenêtres. Windows
+/// efface ce fichier dès que le programme le ferme ou s'arrête.
+fn lock(program: &Path) -> io::Result<fs::File> {
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create(true).truncate(false);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_FLAG_DELETE_ON_CLOSE: u32 = 0x0400_0000;
+        options
+            .share_mode(0)
+            .custom_flags(FILE_FLAG_DELETE_ON_CLOSE);
+    }
+    options
+        .open(program.with_extension("exe.lock"))
+        .map_err(|error| match error.raw_os_error() {
+            // ERROR_SHARING_VIOLATION
+            Some(32) => io::Error::other("Une autre mise à jour est en cours."),
+            _ => error,
+        })
+}
+
+/// Télécharge une version, la contrôle et la met à la place de `current`, qui
+/// peut rester en cours d'exécution.
+fn bring(program: &str, version: &str, current: &Path) -> io::Result<()> {
+    let _lock = lock(current)?;
+    // Une autre fenêtre a pu la mettre en place.
+    if version_of(current, program)? >= parse_version(version) {
+        return Ok(());
+    }
+    let fresh = current.with_extension("exe.new");
+    let result = download(&releases(), version, program, &fresh).and_then(|()| {
+        // Le nouveau programme doit démarrer ici avant de remplacer l'ancien.
+        if version_of(&fresh, program)? != parse_version(version) {
+            return Err(io::Error::other("Le programme téléchargé ne démarre pas."));
+        }
+        if !current.is_file() {
+            return Err(io::Error::other("SudSuite a été désinstallé."));
+        }
+        replace(&fresh, current)
+    });
+    if result.is_err() {
+        let _ = fs::remove_file(&fresh);
+    }
+    result
+}
+
+/// Met la copie installée à jour sans rien afficher : la nouvelle version sert
+/// au lancement suivant.
+pub fn prepare(program: &str, version: &str) -> io::Result<()> {
+    bring(program, version, &installed_path(program)?)
+}
+
 /// Cherche une nouvelle version et l'installe à la place du programme en cours.
 pub fn update(program: &str) -> io::Result<Update> {
     if is_development() {
@@ -330,23 +510,8 @@ pub fn update(program: &str) -> io::Result<Update> {
         return Ok(Update::UpToDate);
     }
     say!("Téléchargement de la version {version}...");
-    let current = env::current_exe()?;
-    let fresh = current.with_extension("exe.new");
     let _guard = super::interrupt::guard();
-    let result = download(&releases(), &version, program, &fresh).and_then(|()| {
-        // Le nouveau programme doit démarrer ici avant de remplacer l'ancien.
-        let answer = process::run(
-            process::command(&fresh).arg("--version"),
-            Duration::from_secs(60),
-        )?;
-        let answer = String::from_utf8_lossy(&answer.stdout).into_owned();
-        if answer.trim() != format!("{program} {version}") {
-            return Err(io::Error::other("Le programme téléchargé ne démarre pas."));
-        }
-        replace(&fresh, &current)
-    });
-    if let Err(error) = result {
-        let _ = fs::remove_file(&fresh);
+    if let Err(error) = bring(program, &version, &env::current_exe()?) {
         say!("❌ Mise à jour abandonnée, la version {VERSION} reste en place : {error}");
         return Ok(Update::Failed);
     }
@@ -487,6 +652,10 @@ mod tests {
         let release = base.join("download/v9.0.0");
         fs::create_dir_all(&release).unwrap();
         fs::write(release.join("outil.exe"), "nouveau").unwrap();
+        let held = lock(&base.join("outil.exe")).unwrap();
+        assert!(lock(&base.join("outil.exe")).is_err());
+        drop(held);
+        assert!(!base.join("outil.exe.lock").exists());
         let sum = sha256_file(&release.join("outil.exe")).unwrap();
         let publish = |sum: &str| {
             fs::write(

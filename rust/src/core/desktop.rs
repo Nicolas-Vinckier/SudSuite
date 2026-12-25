@@ -38,12 +38,17 @@ pub fn install(on_desktop: bool) -> io::Result<PathBuf> {
     Ok(program)
 }
 
-/// Retire le programme ; réglages, clés et résultats sont conservés.
-pub fn uninstall() -> io::Result<bool> {
+/// Retire le programme. Avec `everything`, les commandes du terminal, les
+/// réglages et la clé aussi ; les résultats sont toujours conservés.
+pub fn uninstall(everything: bool) -> io::Result<bool> {
     let removed = install::remove(PROGRAM)?;
     for shortcut in shortcuts() {
         let _ = fs::remove_file(shortcut);
     }
+    if everything {
+        install::erase()?;
+    }
+    // En dernier : après un échec, Windows permet encore de recommencer.
     unregister()?;
     Ok(removed)
 }

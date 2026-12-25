@@ -1,6 +1,7 @@
 //! Version fenêtre de SudSuite.
 
 mod compress;
+mod removal;
 mod theme;
 mod tool;
 
@@ -28,8 +29,18 @@ use compress::Compress;
 use theme::{button, card, choices, link, strong, title, Icon, GREY};
 use tool::Tool;
 
+pub use removal::run as uninstall;
+
 const SETUP: &str = "Réglages";
 const UPDATE: &str = "Mises à jour";
+
+/// Ce que la recherche automatique a trouvé.
+enum News {
+    Available(String),
+    Downloading(String),
+    /// Déjà installée : elle sert au prochain lancement.
+    Ready(String),
+}
 
 enum View {
     Tools(Icon),
@@ -46,9 +57,11 @@ struct App {
     icon: Icon,
     /// Fichiers déposés avant d'avoir choisi un outil.
     waiting: Vec<PathBuf>,
-    search: Option<Receiver<Option<String>>>,
-    newer: Option<String>,
+    search: Receiver<News>,
+    news: Option<News>,
     automatic: bool,
+    /// Installer une nouvelle version sans demander.
+    alone: bool,
     /// Ce programme est la copie installée.
     installed: bool,
     /// Dossier commun des résultats, ou à côté des originaux.
@@ -77,24 +90,35 @@ fn dialog(level: rfd::MessageLevel, text: &str) -> rfd::MessageDialog {
         .set_description(text)
 }
 
-/// Désinstallation demandée depuis les paramètres de Windows.
-pub fn uninstall() -> ExitCode {
-    let answer = dialog(
-        rfd::MessageLevel::Info,
-        "Désinstaller SudSuite ?\n\nVos fichiers, vos réglages et votre clé sont conservés.",
-    )
-    .set_buttons(rfd::MessageButtons::YesNo)
-    .show();
-    if answer != rfd::MessageDialogResult::Yes {
-        return ExitCode::FAILURE;
-    }
-    match desktop::uninstall() {
-        Ok(_) => {
-            dialog(rfd::MessageLevel::Info, "SudSuite est désinstallé.").show();
-            ExitCode::SUCCESS
-        }
+fn viewport(size: [f32; 2]) -> egui::ViewportBuilder {
+    egui::ViewportBuilder::default()
+        .with_title("SudSuite")
+        .with_icon(theme::app_icon())
+        .with_inner_size(size)
+}
+
+/// Ouvre une fenêtre et attend sa fermeture.
+fn show<A: eframe::App + 'static>(
+    viewport: egui::ViewportBuilder,
+    app: impl FnOnce(&Context) -> A + 'static,
+) -> ExitCode {
+    let options = eframe::NativeOptions {
+        viewport,
+        centered: true,
+        ..Default::default()
+    };
+    let result = eframe::run_native(
+        "SudSuite",
+        options,
+        Box::new(move |context| {
+            theme::install(&context.egui_ctx);
+            Ok(Box::new(app(&context.egui_ctx)))
+        }),
+    );
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            let text = format!("La désinstallation a échoué : {error}");
+            let text = format!("La fenêtre n'a pas pu s'ouvrir : {error}");
             dialog(rfd::MessageLevel::Error, &text).show();
             ExitCode::FAILURE
         }
@@ -115,46 +139,44 @@ pub fn run(entries: &'static [Entry]) -> ExitCode {
         install::clean();
         desktop::refresh();
     });
-    let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_title("SudSuite")
-            .with_icon(theme::app_icon())
-            .with_inner_size([1080.0, 720.0])
-            .with_min_inner_size([860.0, 620.0])
-            .with_drag_and_drop(true),
-        centered: true,
-        ..Default::default()
-    };
-    let result = eframe::run_native(
-        "SudSuite",
-        options,
-        Box::new(move |context| {
-            theme::install(&context.egui_ctx);
-            Ok(Box::new(App::new(&context.egui_ctx, entries, waiting)))
-        }),
-    );
-    match result {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(error) => {
-            let text = format!("La fenêtre n'a pas pu s'ouvrir : {error}");
-            dialog(rfd::MessageLevel::Error, &text).show();
-            ExitCode::FAILURE
+    let viewport = viewport([1080.0, 720.0])
+        .with_min_inner_size([860.0, 620.0])
+        .with_drag_and_drop(true);
+    show(viewport, move |ctx| App::new(ctx, entries, waiting))
+}
+
+/// Cherche une nouvelle version ; la copie installée se met à jour seule, sauf
+/// réglage contraire. Le programme en cours n'est jamais interrompu.
+fn watch(ctx: &Context, alone: bool) -> Receiver<News> {
+    let (sender, receiver) = channel();
+    let ctx = ctx.clone();
+    thread::spawn(move || {
+        let Some(version) = install::newer_version() else {
+            return;
+        };
+        let tell = |news| {
+            let _ = sender.send(news);
+            ctx.request_repaint();
+        };
+        if alone {
+            tell(News::Downloading(version.clone()));
+            if install::prepare(desktop::PROGRAM, &version).is_ok() {
+                tell(News::Ready(version));
+                return;
+            }
         }
-    }
+        // Après un échec, le bouton montre ce qui ne va pas.
+        tell(News::Available(version));
+    });
+    receiver
 }
 
 impl App {
     fn new(ctx: &Context, entries: &'static [Entry], waiting: Vec<PathBuf>) -> Self {
         let wake = ctx.clone();
         stage::open(move || wake.request_repaint());
-        // La recherche ne retarde pas la fenêtre, et n'installe jamais rien.
-        let (sender, receiver) = channel();
-        let wake = ctx.clone();
-        thread::spawn(move || {
-            let _ = sender.send(install::newer_version());
-            wake.request_repaint();
-        });
         let installed = desktop::is_current();
+        let alone = output::updates_alone();
         // L'installation est proposée une fois, sauf si des fichiers attendent.
         let propose = !installed && !output::is_decided() && waiting.is_empty();
         App {
@@ -170,9 +192,10 @@ impl App {
             message: None,
             icon: Icon::Images,
             waiting,
-            search: Some(receiver),
-            newer: None,
+            search: watch(ctx, installed && alone),
+            news: None,
             automatic: install::is_automatic(),
+            alone,
             updated: Arc::default(),
             // Une fois remplacé, le programme en cours change de nom.
             program: std::env::current_exe().ok(),
@@ -230,21 +253,45 @@ impl App {
         self.open(View::Tool(tool));
     }
 
-    fn update(&mut self, ctx: &Context) {
-        if let Some(Ok(newer)) = self.search.as_ref().map(Receiver::try_recv) {
-            self.newer = newer;
-            self.search = None;
+    /// Ouvre la version qui vient d'être installée, puis ferme celle-ci.
+    fn restart(&self, ctx: &Context) {
+        let started = self.program.as_ref().map(|path| Command::new(path).spawn());
+        if matches!(started, Some(Ok(_))) {
+            ctx.send_viewport_cmd(ViewportCommand::Close);
         }
+    }
+
+    /// Bouton de mise à jour, si une nouvelle version est prête ou disponible.
+    fn update_button(&mut self, ui: &mut Ui, size: egui::Vec2) {
+        let (text, ready) = match &self.news {
+            Some(News::Available(version)) => (format!("Mettre à jour en {version}"), false),
+            Some(News::Ready(version)) => (format!("Redémarrer en {version}"), true),
+            _ => return,
+        };
+        // Dans une ligne, le bouton centre son texte.
+        let clicked = ui.horizontal(|ui| button(ui, &text, true, size).clicked());
+        if !clicked.inner {
+            return;
+        }
+        if ready {
+            self.restart(ui.ctx());
+        } else {
+            self.update_program();
+        }
+    }
+
+    fn update(&mut self, ctx: &Context) {
+        if let Some(news) = self.search.try_iter().last() {
+            self.news = Some(news);
+        }
+        let mut restart = false;
         match &mut self.view {
             View::Compress(tool) => tool.update(ctx),
             View::Tool(tool) => {
                 tool.update(ctx);
                 if self.updated.load(Ordering::SeqCst) && tool.finished().is_some() {
                     self.updated.store(false, Ordering::SeqCst);
-                    let started = self.program.as_ref().map(|path| Command::new(path).spawn());
-                    if matches!(started, Some(Ok(_))) {
-                        ctx.send_viewport_cmd(ViewportCommand::Close);
-                    }
+                    restart = true;
                 }
             }
             View::Tools(_) => {
@@ -254,6 +301,9 @@ impl App {
                 }
             }
             View::Setup | View::Install => {}
+        }
+        if restart {
+            self.restart(ctx);
         }
         if ctx.input(|input| input.viewport().close_requested()) && self.is_running() {
             // Fermer maintenant couperait l'écriture des fichiers en cours.
@@ -298,14 +348,9 @@ impl App {
                         }
                     }
                 });
-                if let Some(version) = &self.newer {
-                    let text = format!("Mettre à jour en {version}");
-                    ui.add_space(4.0);
-                    let size = vec2(ui.available_width(), 44.0);
-                    if button(ui, &text, true, size).clicked() {
-                        self.update_program();
-                    }
-                }
+                ui.add_space(4.0);
+                let size = vec2(ui.available_width(), 44.0);
+                self.update_button(ui, size);
             });
         });
     }
@@ -406,32 +451,59 @@ impl App {
         ui.add_space(24.0);
         ui.label(strong(UPDATE, 17.0));
         ui.add_space(4.0);
-        let text = match &self.newer {
-            Some(version) => format!("Mettre à jour en {version}"),
-            None => "Chercher et installer".into(),
+        let size = vec2(220.0, 46.0);
+        let text = match &self.news {
+            None => {
+                let text = "Chercher et installer";
+                let clicked = ui.horizontal(|ui| button(ui, text, true, size).clicked());
+                if clicked.inner {
+                    self.update_program();
+                    return;
+                }
+                "La nouvelle version est vérifiée avant de remplacer celle-ci, puis SudSuite \
+                 redémarre."
+                    .into()
+            }
+            Some(News::Downloading(version)) => {
+                format!("La version {version} se télécharge. Vous pouvez continuer à travailler.")
+            }
+            Some(News::Ready(version)) => {
+                format!("La version {version} est installée et servira au prochain lancement.")
+            }
+            Some(News::Available(_)) => {
+                "Elle est vérifiée avant de remplacer celle-ci, puis SudSuite redémarre.".into()
+            }
         };
-        // Côte à côte ou seul, un bouton centre son texte dans une ligne.
-        let clicked = ui.horizontal(|ui| button(ui, &text, true, vec2(220.0, 46.0)).clicked());
-        if clicked.inner {
-            self.update_program();
+        self.update_button(ui, size);
+        if !matches!(self.view, View::Setup) {
             return;
         }
-        ui.label(
-            RichText::new(
-                "La nouvelle version est vérifiée avant de remplacer celle-ci, puis SudSuite \
-                 redémarre.",
-            )
-            .color(GREY),
-        );
+        ui.label(RichText::new(text).color(GREY));
         ui.add_space(10.0);
         let mut automatic = self.automatic;
         let text = "Chercher une nouvelle version chaque jour";
         choices(ui, |ui| ui.checkbox(&mut automatic, text));
-        ui.label(
-            RichText::new("Interroge GitHub et vous prévient, sans rien installer.").color(GREY),
-        );
+        ui.label(RichText::new("Interroge GitHub, sans rien envoyer de vos fichiers.").color(GREY));
         if automatic != self.automatic && install::set_automatic(automatic).is_ok() {
             self.automatic = automatic;
+        }
+        // Un fichier téléchargé n'est remplacé qu'à la demande.
+        if !self.installed {
+            return;
+        }
+        ui.add_space(10.0);
+        let mut alone = self.alone;
+        ui.add_enabled_ui(self.automatic, |ui| {
+            choices(ui, |ui| {
+                ui.checkbox(&mut alone, "L'installer sans me demander")
+            });
+        });
+        ui.label(
+            RichText::new("Elle sert au lancement suivant, sans interrompre votre travail.")
+                .color(GREY),
+        );
+        if alone != self.alone && output::set_updates_alone(alone).is_ok() {
+            self.alone = alone;
         }
     }
 

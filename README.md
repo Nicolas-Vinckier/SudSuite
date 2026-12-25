@@ -64,7 +64,13 @@ pouvez choisir un autre dossier, ou garder les résultats à côté des fichiers
 installation. Les outils du terminal ne changent pas.
 
 Pour désinstaller SudSuite, passez par **Paramètres > Applications installées** dans Windows. Vos
-résultats, vos réglages et votre clé sont conservés.
+réglages et votre clé sont conservés, sauf si vous cochez **Tout supprimer**, qui efface aussi les
+commandes installées pour le terminal. Vos résultats et les fichiers mis de côté par une
+synchronisation restent toujours.
+
+> [!WARNING]
+> Sans votre clé, les fichiers chiffrés avec elle ne peuvent plus être lus. Gardez-en une copie avant
+> de tout supprimer.
 
 ### Installer la commande
 
@@ -402,8 +408,12 @@ supprimés. Rangez le fichier `.json` hors du dossier contrôlé, si possible su
 
 ## ⬆️ Mettre à jour
 
-**Dans la fenêtre** : cliquez sur **Mettre à jour**, en bas à gauche, quand une nouvelle version
-existe. SudSuite la télécharge puis redémarre. Pour chercher vous-même, ouvrez **Réglages**.
+**Dans la fenêtre installée** : rien à faire. Une nouvelle version se télécharge pendant que vous
+travaillez et sert au lancement suivant ; **Redémarrer**, en bas à gauche, l'ouvre tout de suite. Dans
+**Réglages**, vous pouvez chercher vous-même ou décocher **L'installer sans me demander**.
+
+**Dans la fenêtre non installée** : cliquez sur **Mettre à jour**, en bas à gauche, quand une nouvelle
+version existe. SudSuite la télécharge puis redémarre.
 
 **Dans un terminal** :
 
@@ -415,9 +425,9 @@ Télécharge la dernière version, vérifie son empreinte et son démarrage, pui
 En cas de problème, la version en place est gardée. La même action se trouve dans le menu
 **Installation et mises à jour**.
 
-SudSuite prévient quand une nouvelle version existe, sans jamais l'installer seul. Pour
-cela, il interroge GitHub au plus une fois par jour, sans rien envoyer de vos fichiers. Cette
-recherche se désactive au même endroit.
+Le terminal prévient quand une nouvelle version existe, sans jamais l'installer seul. Terminal et
+fenêtre interrogent GitHub au plus une fois par jour, sans rien envoyer de vos fichiers. Cette
+recherche se désactive au même endroit, ou dans les **Réglages** de la fenêtre.
 
 > [!NOTE]
 > La version 1.0.0 ne sait pas encore se mettre à jour : téléchargez une dernière fois
@@ -435,7 +445,7 @@ Ils sont dans le dossier `.sudsuite` de votre dossier personnel, par exemple
 | Synchronisation (dossiers et dépôts Git) | `SudGit\` |
 | Tri des photos | `SudMedia\` |
 | Recherche des mises à jour | `updates.json` |
-| Dossier des résultats de la fenêtre | `window.json` |
+| Réglages de la fenêtre | `window.json` |
 
 Pour les placer ailleurs, définissez les variables d'environnement `SUDSUITE_KEY` (fichier de la
 clé) et `SUDSUITE_DATA_DIR` (dossier des réglages). Si le programme est rangé dans le dossier du

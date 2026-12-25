@@ -68,9 +68,27 @@ pub fn is_decided() -> bool {
     read().get("results").is_some()
 }
 
+/// Change un réglage de la fenêtre, sans perdre les autres.
+fn set(key: &str, value: Value) -> io::Result<()> {
+    let mut settings = read();
+    if !settings.is_object() {
+        settings = json!({});
+    }
+    settings[key] = value;
+    atomic_write_json(&settings_file(FILE), &settings)
+}
+
 pub fn choose(folder: Option<&Path>) -> io::Result<()> {
-    let folder = folder.map(|folder| folder.to_string_lossy());
-    atomic_write_json(&settings_file(FILE), &json!({ "results": folder }))
+    set("results", json!(folder.map(Path::to_string_lossy)))
+}
+
+/// Vrai si la fenêtre installée se met à jour sans demander.
+pub fn updates_alone() -> bool {
+    read()["update"].as_bool().unwrap_or(true)
+}
+
+pub fn set_updates_alone(alone: bool) -> io::Result<()> {
+    set("update", json!(alone))
 }
 
 /// Sous-dossier de l'outil, si les résultats sont réunis.
