@@ -82,15 +82,6 @@ pub fn choose(folder: Option<&Path>) -> io::Result<()> {
     set("results", json!(folder.map(Path::to_string_lossy)))
 }
 
-/// Vrai si la fenêtre installée se met à jour sans demander.
-pub fn updates_alone() -> bool {
-    read()["update"].as_bool().unwrap_or(true)
-}
-
-pub fn set_updates_alone(alone: bool) -> io::Result<()> {
-    set("update", json!(alone))
-}
-
 /// Sous-dossier de l'outil, si les résultats sont réunis.
 pub fn folder(task: &str) -> Option<PathBuf> {
     if !stage::windowed() {

@@ -17,7 +17,7 @@ mod vault;
 use std::path::PathBuf;
 use std::process::{Command, ExitCode};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{channel, Receiver};
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
@@ -47,12 +47,15 @@ pub use removal::run as uninstall;
 const SETUP: &str = "Réglages";
 const UPDATE: &str = "Mises à jour";
 
-/// Ce que la recherche automatique a trouvé.
-enum News {
-    Available(String),
-    Downloading(String),
-    /// Déjà installée : elle sert au prochain lancement.
-    Ready(String),
+/// Délai entre deux recherches automatiques, tant que la fenêtre reste ouverte.
+const SEARCH_EVERY: Duration = Duration::from_secs(4 * 3600);
+
+/// Où en est la recherche d'une nouvelle version.
+enum Search {
+    Running,
+    /// Version plus récente, ou `None` si celle-ci est la dernière.
+    Found(Option<String>),
+    Failed(String),
 }
 
 /// Écran propre à un outil.
@@ -80,11 +83,13 @@ struct App {
     icon: Icon,
     /// Fichiers déposés avant d'avoir choisi un outil.
     waiting: Vec<PathBuf>,
-    search: Receiver<News>,
-    news: Option<News>,
+    searches: Receiver<Search>,
+    /// Lance une recherche sans attendre la prochaine.
+    ask: Sender<()>,
+    search: Option<Search>,
+    /// Version à installer ; une recherche ratée ne la fait pas oublier.
+    newer: Option<String>,
     automatic: bool,
-    /// Installer une nouvelle version sans demander.
-    alone: bool,
     /// Ce programme est la copie installée.
     installed: bool,
     /// Dossier commun des résultats, ou à côté des originaux.
@@ -168,30 +173,34 @@ pub fn run(entries: &'static [Entry]) -> ExitCode {
     show(viewport, move |ctx| App::new(ctx, entries, waiting))
 }
 
-/// Cherche une nouvelle version ; la copie installée se met à jour seule, sauf
-/// réglage contraire. Le programme en cours n'est jamais interrompu.
-fn watch(ctx: &Context, alone: bool) -> Receiver<News> {
+/// Cherche une nouvelle version à l'ouverture, puis de temps en temps ou à la
+/// demande. Rien n'est jamais installé ici.
+fn watch(ctx: &Context) -> (Sender<()>, Receiver<Search>) {
+    let (ask, asked) = channel();
     let (sender, receiver) = channel();
     let ctx = ctx.clone();
     thread::spawn(move || {
-        let Some(version) = install::newer_version() else {
-            return;
-        };
-        let tell = |news| {
-            let _ = sender.send(news);
+        let tell = |search| {
+            let _ = sender.send(search);
             ctx.request_repaint();
         };
-        if alone {
-            tell(News::Downloading(version.clone()));
-            if install::prepare(desktop::PROGRAM, &version).is_ok() {
-                tell(News::Ready(version));
-                return;
+        let mut wanted = install::is_automatic();
+        loop {
+            if wanted {
+                tell(Search::Running);
+                tell(match install::search() {
+                    Ok(version) => Search::Found(version),
+                    Err(error) => Search::Failed(error.to_string()),
+                });
             }
+            wanted = match asked.recv_timeout(SEARCH_EVERY) {
+                Ok(()) => true,
+                Err(RecvTimeoutError::Timeout) => install::is_automatic(),
+                Err(RecvTimeoutError::Disconnected) => return,
+            };
         }
-        // Après un échec, le bouton montre ce qui ne va pas.
-        tell(News::Available(version));
     });
-    receiver
+    (ask, receiver)
 }
 
 impl App {
@@ -199,7 +208,7 @@ impl App {
         let wake = ctx.clone();
         stage::open(move || wake.request_repaint());
         let installed = desktop::is_current();
-        let alone = output::updates_alone();
+        let (ask, searches) = watch(ctx);
         // L'installation est proposée une fois, sauf si des fichiers attendent.
         let propose = !installed && !output::is_decided() && waiting.is_empty();
         App {
@@ -215,10 +224,11 @@ impl App {
             message: None,
             icon: Icon::Images,
             waiting,
-            search: watch(ctx, installed && alone),
-            news: None,
+            searches,
+            ask,
+            search: None,
+            newer: None,
             automatic: install::is_automatic(),
-            alone,
             updated: Arc::default(),
             // Une fois remplacé, le programme en cours change de nom.
             program: std::env::current_exe().ok(),
@@ -281,28 +291,12 @@ impl App {
         }
     }
 
-    /// Bouton de mise à jour, si une nouvelle version est prête ou disponible.
-    fn update_button(&mut self, ui: &mut Ui, size: egui::Vec2) {
-        let (text, ready) = match &self.news {
-            Some(News::Available(version)) => (format!("Mettre à jour en {version}"), false),
-            Some(News::Ready(version)) => (format!("Redémarrer en {version}"), true),
-            _ => return,
-        };
-        // Dans une ligne, le bouton centre son texte.
-        let clicked = ui.horizontal(|ui| button(ui, &text, true, size).clicked());
-        if !clicked.inner {
-            return;
-        }
-        if ready {
-            self.restart(ui.ctx());
-        } else {
-            self.update_program();
-        }
-    }
-
     fn update(&mut self, ctx: &Context) {
-        if let Some(news) = self.search.try_iter().last() {
-            self.news = Some(news);
+        for search in self.searches.try_iter() {
+            if let Search::Found(version) = &search {
+                self.newer.clone_from(version);
+            }
+            self.search = Some(search);
         }
         let mut restart = false;
         match &mut self.view {
@@ -356,21 +350,26 @@ impl App {
         }
         ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
             ui.add_enabled_ui(enabled, |ui| {
+                let mut setup = false;
                 ui.horizontal(|ui| {
                     ui.add_space(12.0);
-                    if link(ui, SETUP, SETUP).clicked() {
-                        self.open(View::Setup);
+                    setup = link(ui, SETUP, SETUP).clicked();
+                    if let Some(version) = &self.newer {
+                        ui.add_space(8.0);
+                        setup |= badge(ui, "Mise à jour", version).clicked();
                     }
-                    if !self.installed {
+                });
+                if setup {
+                    self.open(View::Setup);
+                }
+                if !self.installed {
+                    ui.horizontal(|ui| {
                         ui.add_space(12.0);
                         if link(ui, "Installer", "Installer SudSuite").clicked() {
                             self.open(View::Install);
                         }
-                    }
-                });
-                ui.add_space(4.0);
-                let size = vec2(ui.available_width(), 44.0);
-                self.update_button(ui, size);
+                    });
+                }
             });
         });
     }
@@ -472,58 +471,54 @@ impl App {
         ui.label(strong(UPDATE, 17.0));
         ui.add_space(4.0);
         let size = vec2(220.0, 46.0);
-        let text = match &self.news {
-            None => {
-                let text = "Chercher et installer";
-                let clicked = ui.horizontal(|ui| button(ui, text, true, size).clicked());
-                if clicked.inner {
-                    self.update_program();
-                    return;
-                }
-                "La nouvelle version est vérifiée avant de remplacer celle-ci, puis SudSuite \
-                 redémarre."
-                    .into()
+        let searching = matches!(self.search, Some(Search::Running));
+        if let Some(version) = &self.newer {
+            ui.label(format!("La version {version} est disponible."));
+            ui.add_space(4.0);
+            let text = format!("Installer la version {version}");
+            // Dans une ligne, le bouton centre son texte.
+            if ui
+                .horizontal(|ui| button(ui, &text, true, size).clicked())
+                .inner
+            {
+                self.update_program();
+                return;
             }
-            Some(News::Downloading(version)) => {
-                format!("La version {version} se télécharge. Vous pouvez continuer à travailler.")
+        } else {
+            let clicked = ui.add_enabled_ui(!searching, |ui| {
+                ui.horizontal(|ui| button(ui, "Rechercher", false, size).clicked())
+                    .inner
+            });
+            if clicked.inner {
+                let _ = self.ask.send(());
             }
-            Some(News::Ready(version)) => {
-                format!("La version {version} est installée et servira au prochain lancement.")
-            }
-            Some(News::Available(_)) => {
+        }
+        let text = match &self.search {
+            _ if self.newer.is_some() => {
                 "Elle est vérifiée avant de remplacer celle-ci, puis SudSuite redémarre.".into()
             }
+            Some(Search::Running) => "Recherche en cours...".into(),
+            Some(Search::Found(_)) => "SudSuite est à jour.".into(),
+            Some(Search::Failed(error)) => format!("La recherche n'a pas abouti : {error}"),
+            None => "Rien n'est installé sans votre accord.".into(),
         };
-        self.update_button(ui, size);
-        if !matches!(self.view, View::Setup) {
-            return;
-        }
         ui.label(RichText::new(text).color(GREY));
         ui.add_space(10.0);
         let mut automatic = self.automatic;
-        let text = "Chercher une nouvelle version chaque jour";
+        let text = "Chercher automatiquement les nouvelles versions";
         choices(ui, |ui| ui.checkbox(&mut automatic, text));
-        ui.label(RichText::new("Interroge GitHub, sans rien envoyer de vos fichiers.").color(GREY));
+        ui.label(
+            RichText::new(
+                "Interroge GitHub, sans rien envoyer de vos fichiers. Une nouvelle version est \
+                 signalée à côté de « Réglages », jamais installée sans vous.",
+            )
+            .color(GREY),
+        );
         if automatic != self.automatic && install::set_automatic(automatic).is_ok() {
             self.automatic = automatic;
-        }
-        // Un fichier téléchargé n'est remplacé qu'à la demande.
-        if !self.installed {
-            return;
-        }
-        ui.add_space(10.0);
-        let mut alone = self.alone;
-        ui.add_enabled_ui(self.automatic, |ui| {
-            choices(ui, |ui| {
-                ui.checkbox(&mut alone, "L'installer sans me demander")
-            });
-        });
-        ui.label(
-            RichText::new("Elle sert au lancement suivant, sans interrompre votre travail.")
-                .color(GREY),
-        );
-        if alone != self.alone && output::set_updates_alone(alone).is_ok() {
-            self.alone = alone;
+            if automatic {
+                let _ = self.ask.send(());
+            }
         }
     }
 
@@ -637,6 +632,20 @@ impl eframe::App for App {
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
         theme::GROUND.to_normalized_gamma_f32()
     }
+}
+
+/// Pastille qui signale une nouvelle version.
+fn badge(ui: &mut Ui, text: &str, version: &str) -> egui::Response {
+    let font = theme::strong_font(13.0);
+    let text = ui.painter().layout_no_wrap(text.into(), font, theme::WHITE);
+    let (rect, response) = ui.allocate_exact_size(text.size() + vec2(18.0, 6.0), Sense::click());
+    let name = format!("Mise à jour {version} disponible");
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), &name));
+    ui.painter().rect_filled(rect, 12, theme::ALERT);
+    let corner = rect.center() - text.size() / 2.0;
+    ui.painter().galley(corner, text, theme::WHITE);
+    theme::focus(ui, &response, 12);
+    response.on_hover_text(format!("La version {version} est disponible."))
 }
 
 /// Rubrique de la suite ; vrai si elle est choisie.

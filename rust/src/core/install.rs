@@ -490,12 +490,6 @@ fn bring(program: &str, version: &str, current: &Path) -> io::Result<()> {
     result
 }
 
-/// Met la copie installée à jour sans rien afficher : la nouvelle version sert
-/// au lancement suivant.
-pub fn prepare(program: &str, version: &str) -> io::Result<()> {
-    bring(program, version, &installed_path(program)?)
-}
-
 /// Cherche une nouvelle version et l'installe à la place du programme en cours.
 pub fn update(program: &str) -> io::Result<Update> {
     if is_development() {
@@ -583,6 +577,19 @@ pub fn set_automatic(automatic: bool) -> io::Result<()> {
         automatic,
         ..recall()
     })
+}
+
+/// Cherche tout de suite une version plus récente, sans rien installer.
+pub fn search() -> io::Result<Option<String>> {
+    if is_development() {
+        return Err(io::Error::other(
+            "ce programme vient du dépôt, mettez-le à jour avec git pull.",
+        ));
+    }
+    let version = latest()
+        .map_err(|_| io::Error::other("GitHub ne répond pas, vérifiez votre connexion."))?;
+    remember(&version);
+    Ok(is_newer(&version).then_some(version))
 }
 
 /// Version plus récente à proposer dans le menu, sans rien installer.

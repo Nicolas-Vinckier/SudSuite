@@ -415,12 +415,10 @@ supprimés. Rangez le fichier `.json` hors du dossier contrôlé, si possible su
 
 ## ⬆️ Mettre à jour
 
-**Dans la fenêtre installée** : rien à faire. Une nouvelle version se télécharge pendant que vous
-travaillez et sert au lancement suivant ; **Redémarrer**, en bas à gauche, l'ouvre tout de suite. Dans
-**Réglages**, vous pouvez chercher vous-même ou décocher **L'installer sans me demander**.
-
-**Dans la fenêtre non installée** : cliquez sur **Mettre à jour**, en bas à gauche, quand une nouvelle
-version existe. SudSuite la télécharge puis redémarre.
+**Dans la fenêtre** : une pastille **Mise à jour** apparaît à côté de **Réglages** quand une nouvelle
+version existe. Cliquez dessus, puis sur **Installer la version…** : SudSuite la télécharge, la vérifie
+et redémarre. Rien ne s'installe sans votre clic. **Rechercher**, au même endroit, vérifie tout de
+suite.
 
 **Dans un terminal** :
 
@@ -432,9 +430,10 @@ Télécharge la dernière version, vérifie son empreinte et son démarrage, pui
 En cas de problème, la version en place est gardée. La même action se trouve dans le menu
 **Installation et mises à jour**.
 
-Le terminal prévient quand une nouvelle version existe, sans jamais l'installer seul. Terminal et
-fenêtre interrogent GitHub au plus une fois par jour, sans rien envoyer de vos fichiers. Cette
-recherche se désactive au même endroit, ou dans les **Réglages** de la fenêtre.
+Le terminal prévient aussi quand une nouvelle version existe, sans jamais l'installer seul. La
+recherche interroge GitHub une fois par jour dans le terminal, à l'ouverture puis toutes les quatre
+heures dans la fenêtre, sans rien envoyer de vos fichiers. Elle se désactive au même endroit, ou dans
+les **Réglages** de la fenêtre.
 
 > [!NOTE]
 > La version 1.0.0 ne sait pas encore se mettre à jour : téléchargez une dernière fois
