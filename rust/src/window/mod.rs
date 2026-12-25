@@ -18,21 +18,25 @@ use eframe::egui::{
 };
 
 use crate::core::browser::sections;
+use crate::core::desktop;
 use crate::core::install::{self, Update};
 use crate::core::launcher::{self, Entry};
+use crate::core::output;
+use crate::core::process::open_folder;
 use crate::core::stage;
 use compress::Compress;
 use theme::{button, card, choices, link, strong, title, Icon, GREY};
 use tool::Tool;
 
-const PROGRAM: &str = "sudsuite-fenetre";
-const SETUP: &str = "Mises à jour";
+const SETUP: &str = "Réglages";
+const UPDATE: &str = "Mises à jour";
 
 enum View {
     Tools(Icon),
     Compress(Box<Compress>),
     Tool(Tool),
     Setup,
+    Install,
 }
 
 struct App {
@@ -45,6 +49,13 @@ struct App {
     search: Option<Receiver<Option<String>>>,
     newer: Option<String>,
     automatic: bool,
+    /// Ce programme est la copie installée.
+    installed: bool,
+    /// Dossier commun des résultats, ou à côté des originaux.
+    results: Option<PathBuf>,
+    /// Choix de l'écran d'installation.
+    shortcut: bool,
+    message: Option<String>,
     /// Le programme vient d'être remplacé.
     updated: Arc<AtomicBool>,
     program: Option<PathBuf>,
@@ -52,27 +63,43 @@ struct App {
     closing: bool,
 }
 
-/// Les outils qui écrivent dans le dossier courant utilisent « Documents ».
-#[cfg(windows)]
+/// Un chemin tapé sans dossier part de « Documents », pas du dossier du programme.
 fn enter_documents() {
-    use winreg::{enums::HKEY_CURRENT_USER, RegKey};
-    const FOLDERS: &str =
-        "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders";
-    // `ExpandString` n'est pas nécessaire : seul %USERPROFILE% y est utilisé.
-    let documents = RegKey::predef(HKEY_CURRENT_USER)
-        .open_subkey(FOLDERS)
-        .and_then(|key| key.get_value::<String, _>("Personal"));
-    let profile = std::env::var("USERPROFILE").unwrap_or_default();
-    let documents = documents
-        .unwrap_or_else(|_| "%USERPROFILE%\\Documents".into())
-        .replace("%USERPROFILE%", &profile);
-    if std::env::set_current_dir(documents).is_err() {
-        let _ = std::env::set_current_dir(profile);
+    if std::env::set_current_dir(output::documents()).is_err() {
+        let _ = std::env::set_current_dir(std::env::var_os("USERPROFILE").unwrap_or_default());
     }
 }
 
-#[cfg(not(windows))]
-fn enter_documents() {}
+fn dialog(level: rfd::MessageLevel, text: &str) -> rfd::MessageDialog {
+    rfd::MessageDialog::new()
+        .set_level(level)
+        .set_title("SudSuite")
+        .set_description(text)
+}
+
+/// Désinstallation demandée depuis les paramètres de Windows.
+pub fn uninstall() -> ExitCode {
+    let answer = dialog(
+        rfd::MessageLevel::Info,
+        "Désinstaller SudSuite ?\n\nVos fichiers, vos réglages et votre clé sont conservés.",
+    )
+    .set_buttons(rfd::MessageButtons::YesNo)
+    .show();
+    if answer != rfd::MessageDialogResult::Yes {
+        return ExitCode::FAILURE;
+    }
+    match desktop::uninstall() {
+        Ok(_) => {
+            dialog(rfd::MessageLevel::Info, "SudSuite est désinstallé.").show();
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            let text = format!("La désinstallation a échoué : {error}");
+            dialog(rfd::MessageLevel::Error, &text).show();
+            ExitCode::FAILURE
+        }
+    }
+}
 
 pub fn run(entries: &'static [Entry]) -> ExitCode {
     // Des fichiers déposés sur l'icône du programme arrivent en arguments.
@@ -86,6 +113,7 @@ pub fn run(entries: &'static [Entry]) -> ExitCode {
         // Juste après une mise à jour, l'ancien programme finit de se fermer.
         thread::sleep(Duration::from_secs(3));
         install::clean();
+        desktop::refresh();
     });
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
@@ -108,11 +136,8 @@ pub fn run(entries: &'static [Entry]) -> ExitCode {
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            rfd::MessageDialog::new()
-                .set_level(rfd::MessageLevel::Error)
-                .set_title("SudSuite")
-                .set_description(format!("La fenêtre n'a pas pu s'ouvrir : {error}"))
-                .show();
+            let text = format!("La fenêtre n'a pas pu s'ouvrir : {error}");
+            dialog(rfd::MessageLevel::Error, &text).show();
             ExitCode::FAILURE
         }
     }
@@ -129,9 +154,20 @@ impl App {
             let _ = sender.send(install::newer_version());
             wake.request_repaint();
         });
+        let installed = desktop::is_current();
+        // L'installation est proposée une fois, sauf si des fichiers attendent.
+        let propose = !installed && !output::is_decided() && waiting.is_empty();
         App {
             entries,
-            view: View::Tools(Icon::Images),
+            view: if propose {
+                View::Install
+            } else {
+                View::Tools(Icon::Images)
+            },
+            installed,
+            results: output::chosen(),
+            shortcut: true,
+            message: None,
             icon: Icon::Images,
             waiting,
             search: Some(receiver),
@@ -156,6 +192,9 @@ impl App {
         if let View::Tool(tool) = &mut self.view {
             tool.leave();
         }
+        self.message = None;
+        // Un choix non validé sur l'écran d'installation est oublié.
+        self.results = output::chosen();
         self.view = view;
     }
 
@@ -178,12 +217,12 @@ impl App {
     fn update_program(&mut self) {
         let updated = self.updated.clone();
         let tool = Tool::start(
-            SETUP,
+            UPDATE,
             "SudSuite redémarre ensuite.",
             SETUP,
             None,
             move || {
-                let result = install::update(PROGRAM)?;
+                let result = install::update(desktop::PROGRAM)?;
                 updated.store(result == Update::Done, Ordering::SeqCst);
                 Ok(result.code())
             },
@@ -214,7 +253,7 @@ impl App {
                     self.waiting = dropped;
                 }
             }
-            View::Setup => {}
+            View::Setup | View::Install => {}
         }
         if ctx.input(|input| input.viewport().close_requested()) && self.is_running() {
             // Fermer maintenant couperait l'écriture des fichiers en cours.
@@ -229,13 +268,16 @@ impl App {
 
     fn navigation(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
-            ui.add_space(12.0);
-            ui.label(strong("SudSuite", 22.0).color(theme::SEA));
+            ui.add_space(6.0);
+            theme::logo(ui, 40.0);
+            ui.spacing_mut().item_spacing.x = 0.0;
+            ui.label(strong("Sud", 22.0).color(theme::LOGO_SUD));
+            ui.label(strong("Suite", 22.0).color(theme::LOGO_SUITE));
         });
         ui.add_space(12.0);
         ui.spacing_mut().item_spacing.y = 4.0;
         let enabled = !self.is_running();
-        let current = (!matches!(self.view, View::Setup)).then_some(self.icon);
+        let current = (!matches!(self.view, View::Setup | View::Install)).then_some(self.icon);
         for (icon, name, color) in Icon::ALL {
             if section(ui, icon, name, color, current == Some(icon), enabled) {
                 self.icon = icon;
@@ -246,9 +288,14 @@ impl App {
             ui.add_enabled_ui(enabled, |ui| {
                 ui.horizontal(|ui| {
                     ui.add_space(12.0);
-                    let version = format!("Version {}", install::VERSION);
-                    if link(ui, &version, &format!("{version}, mises à jour")).clicked() {
+                    if link(ui, SETUP, SETUP).clicked() {
                         self.open(View::Setup);
+                    }
+                    if !self.installed {
+                        ui.add_space(12.0);
+                        if link(ui, "Installer", "Installer SudSuite").clicked() {
+                            self.open(View::Install);
+                        }
                     }
                 });
                 if let Some(version) = &self.newer {
@@ -301,14 +348,71 @@ impl App {
         }
     }
 
+    /// Dossier commun des résultats, avec de quoi le changer.
+    fn results_folder(&mut self, ui: &mut Ui) {
+        let Some(folder) = self.results.clone() else {
+            return;
+        };
+        ui.add(egui::Label::new(strong(folder.display().to_string(), 15.0)).truncate());
+        ui.label(RichText::new("Chaque outil y a son sous-dossier.").color(GREY));
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 18.0;
+            if link(ui, "Changer de dossier", "Changer de dossier").clicked() {
+                let start = folder.ancestors().find(|folder| folder.is_dir());
+                let mut picker = rfd::FileDialog::new();
+                if let Some(start) = start {
+                    picker = picker.set_directory(start);
+                }
+                if let Some(folder) = picker.pick_folder() {
+                    self.results = Some(folder);
+                }
+            }
+            if folder.is_dir() && link(ui, "Ouvrir", "Ouvrir le dossier").clicked() {
+                let _ = open_folder(&folder);
+            }
+        });
+    }
+
+    fn show_message(&self, ui: &mut Ui) {
+        if let Some(message) = &self.message {
+            ui.add_space(8.0);
+            ui.label(RichText::new(message).color(theme::ALERT));
+        }
+    }
+
     fn setup(&mut self, ui: &mut Ui) {
         title(ui, SETUP, &format!("Version {}", install::VERSION));
-        ui.add_space(16.0);
+        ui.add_space(18.0);
+        ui.label(strong("Résultats", 17.0));
+        let before = self.results.clone();
+        let mut together = before.is_some();
+        choices(ui, |ui| {
+            ui.radio_value(&mut together, true, "Réunis dans un seul dossier");
+            ui.radio_value(&mut together, false, "À côté des fichiers d'origine");
+        });
+        if together != before.is_some() {
+            self.results = together.then(output::proposed);
+        }
+        self.results_folder(ui);
+        if self.results != before {
+            self.message = None;
+            if let Err(error) = output::choose(self.results.as_deref()) {
+                self.results = before;
+                self.message = Some(format!("Réglage non enregistré : {error}"));
+            }
+        }
+        self.show_message(ui);
+
+        ui.add_space(24.0);
+        ui.label(strong(UPDATE, 17.0));
+        ui.add_space(4.0);
         let text = match &self.newer {
             Some(version) => format!("Mettre à jour en {version}"),
             None => "Chercher et installer".into(),
         };
-        if button(ui, &text, true, vec2(220.0, 46.0)).clicked() {
+        // Côte à côte ou seul, un bouton centre son texte dans une ligne.
+        let clicked = ui.horizontal(|ui| button(ui, &text, true, vec2(220.0, 46.0)).clicked());
+        if clicked.inner {
             self.update_program();
             return;
         }
@@ -319,7 +423,7 @@ impl App {
             )
             .color(GREY),
         );
-        ui.add_space(18.0);
+        ui.add_space(10.0);
         let mut automatic = self.automatic;
         let text = "Chercher une nouvelle version chaque jour";
         choices(ui, |ui| ui.checkbox(&mut automatic, text));
@@ -328,6 +432,53 @@ impl App {
         );
         if automatic != self.automatic && install::set_automatic(automatic).is_ok() {
             self.automatic = automatic;
+        }
+    }
+
+    fn install(&mut self, ui: &mut Ui) {
+        theme::logo(ui, 112.0);
+        ui.add_space(6.0);
+        title(
+            ui,
+            "Installer SudSuite",
+            "Dans le menu Démarrer, sans droits d'administrateur. Le fichier téléchargé peut \
+             ensuite être supprimé.",
+        );
+        ui.add_space(18.0);
+        ui.label(strong("Où ranger les résultats ?", 17.0));
+        self.results.get_or_insert_with(output::proposed);
+        self.results_folder(ui);
+        ui.add_space(14.0);
+        choices(ui, |ui| {
+            ui.checkbox(&mut self.shortcut, "Ajouter un raccourci sur le Bureau")
+        });
+        ui.add_space(14.0);
+        let (mut accepted, mut declined) = (false, false);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 12.0;
+            accepted = button(ui, "Installer", true, vec2(160.0, 48.0)).clicked();
+            declined = button(ui, "Utiliser sans installer", false, vec2(0.0, 48.0)).clicked();
+        });
+        ui.label(
+            RichText::new("Sans installer, les résultats vont à côté des fichiers d'origine.")
+                .color(GREY),
+        );
+        self.show_message(ui);
+        if accepted {
+            let done = output::choose(self.results.as_deref())
+                .and_then(|()| desktop::install(self.shortcut))
+                .and_then(|program| Command::new(program).spawn());
+            match done {
+                Ok(_) => ui.ctx().send_viewport_cmd(ViewportCommand::Close),
+                Err(error) => self.message = Some(format!("Installation impossible : {error}")),
+            }
+        }
+        if declined {
+            // Un choix déjà fait dans les réglages reste valable.
+            if !output::is_decided() {
+                let _ = output::choose(None);
+            }
+            self.open(View::Tools(self.icon));
         }
     }
 }
@@ -370,10 +521,14 @@ impl eframe::App for App {
                         self.setup(ui);
                         false
                     }
+                    View::Install => {
+                        self.install(ui);
+                        false
+                    }
                 };
                 if leave {
                     self.view = match &self.view {
-                        View::Tool(tool) if tool.is_named(SETUP) => View::Setup,
+                        View::Tool(tool) if tool.is_named(UPDATE) => View::Setup,
                         _ => View::Tools(self.icon),
                     };
                 }

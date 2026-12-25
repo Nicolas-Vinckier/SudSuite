@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="405 279 1980 677" role="img">
+  <title>SudSuite</title>
+  <defs>
+    <linearGradient id="bleu" gradientUnits="userSpaceOnUse" x1="560" y1="440" x2="600" y2="860">
+      <stop offset="0" stop-color="#2f93d3"/><stop offset="1" stop-color="#1b5fa8"/>
+    </linearGradient>
+    <linearGradient id="bleu-clair" gradientUnits="userSpaceOnUse" x1="900" y1="630" x2="760" y2="940">
+      <stop offset="0" stop-color="#38a4e0"/><stop offset="1" stop-color="#1d68b2"/>
+    </linearGradient>
+    <linearGradient id="soleil" gradientUnits="userSpaceOnUse" x1="500" y1="920" x2="1130" y2="320">
+      <stop offset="0" stop-color="#f05a28"/><stop offset=".5" stop-color="#fb9a2c"/><stop offset="1" stop-color="#ffcb33"/>
+    </linearGradient>
+    <mask id="ecart" maskUnits="userSpaceOnUse" x="380" y="260" width="820" height="720">
+      <path fill="#fff" d="M380 260h820v720H380z"/>
+      <use href="#fleche" fill="#000" stroke="#000" stroke-width="36"/>
+    </mask>
+    <mask id="rabat" maskUnits="userSpaceOnUse" x="380" y="260" width="820" height="720">
+      <path fill="#fff" d="M380 260h820v720H380z"/>
+      <use href="#avant" fill="#000" stroke="#000" stroke-width="36"/>
+    </mask>
+    <path id="avant" d="M655 634H1052Q1094 634 1081 674L1006 894Q992 936 950 936H520L612 666Q623 634 655 634Z"/>
+    <path id="fleche" d="M490 679C446 722 425 768 425 818C425 890 478 936 566 936C745 936 880 800 966 625C1012 531 1050 450 1107 389L1131 422L1166 299L1040 321L1069 348C1000 408 958 490 900 600C828 738 700 856 552 856C492 856 461 826 461 780C461 752 472 722 490 698Z"/>
+  </defs>
+  <g mask="url(#ecart)">
+    <g mask="url(#rabat)">
+      <path fill="url(#bleu)" d="M548 445H668Q688 445 700 463L727 503H1010V640H900V936H508V485Q508 445 548 445Z"/>
+      <g fill="none" stroke-linecap="round" stroke-width="15">
+        <path stroke="#ffcb33" d="M566 546H700"/>
+        <path stroke="#8fd16a" d="M740 546H850"/>
+        <path stroke="#fb9a2c" d="M566 586H640"/>
+        <path stroke="#fff" stroke-opacity=".75" d="M680 586H800"/>
+      </g>
+    </g>
+    <use href="#avant" fill="url(#bleu-clair)"/>
+  </g>
+  <g fill="url(#soleil)">
+    <path d="M867 485C880 446 900 412 935 374L909 356L1005 322L983 421L960 397C932 428 914 456 903 485Z"/>
+    <path d="M990 617C1010 566 1042 526 1086 489L1061 464L1166 450L1128 549L1110 519C1074 544 1050 576 1032 617Z"/>
+  </g>
+  <use href="#fleche" fill="url(#soleil)"/>
+  <g transform="translate(1290 735) scale(1.2)">
+    <path fill="none" stroke-width="25" stroke-linecap="round" stroke-linejoin="round" stroke="#f0642a" d="M88 -122C78 -138 64 -146 46 -146C20 -146 4 -131 4 -110C4 -62 92 -90 92 -38C92 -14 74 0 47 0C26 0 9 -9 0 -27M134 -100V-42C134 -14 148 0 172 0C196 0 212 -16 212 -42M212 -100V0M342 -50A44 50 0 1 0 254 -50A44 50 0 1 0 342 -50M342 -156V0"/>
+    <path fill="none" stroke-width="25" stroke-linecap="round" stroke-linejoin="round" stroke="#2577bd" d="M482 -122C472 -138 458 -146 440 -146C414 -146 398 -131 398 -110C398 -62 486 -90 486 -38C486 -14 468 0 441 0C420 0 403 -9 394 -27M528 -100V-42C528 -14 542 0 566 0C590 0 606 -16 606 -42M606 -100V0M650 -100V0M708 -132V-32C708 -10 718 0 734 0C740 0 745 -1 750 -4M686 -100H746M784 -53H872C872 -82 854 -100 829 -100C802 -100 784 -79 784 -50C784 -20 803 0 832 0C848 0 860 -6 869 -17"/>
+    <circle cx="650" cy="-141" r="16" fill="#2577bd"/>
+  </g>
+</svg>

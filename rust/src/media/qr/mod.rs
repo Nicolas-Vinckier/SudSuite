@@ -10,6 +10,7 @@ use qrcodegen::QrCodeEcc;
 
 use crate::core::console::{ask_yes_no, parse_args, print_banner};
 use crate::core::files::{atomic_write, clean_input_path, expand_user, unique_path};
+use crate::core::output;
 use crate::core::question::{exists, is_cancel, required, steps, Question};
 use crate::core::screen::interactive;
 use crate::core::stage::Place;
@@ -413,18 +414,19 @@ fn ask_config() -> io::Result<Config> {
         ask_advanced(&mut config)?;
     }
     plain!("\n--- Sortie ---");
-    let shown = std::path::absolute("QR_Codes")?.display().to_string();
+    let default = output::folder("QR codes").unwrap_or_else(|| "QR_Codes".into());
+    let shown = std::path::absolute(&default)?.display().to_string();
     let folder = clean_input_path(
         &Question::new("Dossier de sortie")
             .default(&shown)
             .place(Place::Folder)
             .text("Dossier de sortie [QR_Codes] : ")?,
     );
-    let folder = path(if folder.is_empty() {
-        "QR_Codes"
+    let folder = if folder.is_empty() {
+        default
     } else {
-        &folder
-    });
+        path(&folder)
+    };
     let name = Question::new("Nom du fichier")
         .default("qr_code")
         .text("Nom du fichier sans extension [qr_code] : ")?;

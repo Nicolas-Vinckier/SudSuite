@@ -13,6 +13,7 @@ use serde_json::{json, Value};
 use crate::core::console::{parse_args, print_banner};
 use crate::core::files::{atomic_write_json, clean_input_path, expand_user, resolve};
 use crate::core::launcher::data_folder;
+use crate::core::output;
 use crate::core::question::{steps, Question};
 use crate::core::stage::Place;
 use date::{detect_format, Mode, NameFormat};
@@ -141,8 +142,13 @@ fn ask_folder(title: &str, label: &str, default: &str) -> io::Result<PathBuf> {
 fn configure() -> io::Result<Config> {
     plain!("\n--- Configuration du tri des médias ---");
     let config = steps(|| {
-        let source = ask_folder("Photos à trier", "source", "Source_photo")?;
-        let destination = ask_folder("Ranger dans", "de destination", "Destination_photo")?;
+        let folder = |task, name: &str| {
+            output::folder(task).map_or_else(|| name.into(), |folder| folder.display().to_string())
+        };
+        let source = folder("Photos à trier", "Source_photo");
+        let source = ask_folder("Photos à trier", "source", &source)?;
+        let destination = folder("Photos triées", "Destination_photo");
+        let destination = ask_folder("Ranger dans", "de destination", &destination)?;
         plain!("\nComment souhaitez-vous extraire la date des fichiers ?");
         plain!(
             "1) Par la date de modification du fichier (recommandé pour les transferts simples)"

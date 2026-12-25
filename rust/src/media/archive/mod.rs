@@ -19,6 +19,7 @@ use crate::core::files::{
 };
 use crate::core::format::format_size;
 use crate::core::interrupt;
+use crate::core::output;
 use crate::core::question::{exists, is_folder, steps, Question};
 use crate::core::stage::Place;
 use compress::{Kind, Verify};
@@ -119,7 +120,11 @@ impl Cli {
             .collect()
     }
 
-    fn ask_output(&self, default: &str, prompt: &str) -> io::Result<Option<PathBuf>> {
+    /// `task` nomme le sous-dossier si la fenêtre réunit les résultats.
+    fn ask_output(&self, task: &str, default: &str, prompt: &str) -> io::Result<Option<PathBuf>> {
+        let shared = output::folder(task);
+        let shown = shared.as_ref().map(|folder| folder.display().to_string());
+        let default = shown.as_deref().unwrap_or(default);
         let answer = match &self.output {
             Some(output) => output.clone(),
             None if self.interactive() => Question::new("Enregistrer dans")
@@ -130,9 +135,10 @@ impl Cli {
             None => String::new(),
         };
         let path = clean_input_path(&answer);
-        (!path.is_empty())
-            .then(|| resolve(&expand_user(&path)))
-            .transpose()
+        if path.is_empty() {
+            return Ok(shared);
+        }
+        resolve(&expand_user(&path)).map(Some)
     }
 }
 
@@ -327,6 +333,7 @@ fn compress(args: &Cli) -> io::Result<u8> {
             }
         };
         let output = args.ask_output(
+            "Archives",
             "à côté du dossier",
             "Chemin de sortie (Entrée = à côté du dossier source) : ",
         )?;
@@ -418,6 +425,7 @@ fn decompress(args: &Cli) -> io::Result<u8> {
         );
     };
     let output = args.ask_output(
+        "Archives extraites",
         "à côté de l'archive",
         "Dossier de destination (Entrée = à côté des archives) : ",
     )?;

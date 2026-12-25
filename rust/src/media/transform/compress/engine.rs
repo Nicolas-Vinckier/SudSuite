@@ -89,11 +89,23 @@ pub fn total_size(files: &[PathBuf]) -> u64 {
 }
 
 /// Sorties d'un lot : `a.png` et `a.jpg` ne visent jamais le même fichier.
-pub fn outputs(files: &[PathBuf], settings: Settings) -> HashMap<PathBuf, PathBuf> {
+/// Sans `folder`, elles vont à côté des originaux et remplacent un ancien résultat.
+pub fn outputs(
+    files: &[PathBuf],
+    settings: Settings,
+    folder: Option<&Path>,
+) -> HashMap<PathBuf, PathBuf> {
     let names = Names::default();
     files
         .iter()
-        .map(|path| (path.clone(), names.reserve(&settings.output(path))))
+        .map(|path| {
+            let output = settings.output(path);
+            let output = match (folder, output.file_name()) {
+                (Some(folder), Some(name)) => names.reserve_free(&folder.join(name)),
+                _ => names.reserve(&output),
+            };
+            (path.clone(), output)
+        })
         .collect()
 }
 
@@ -174,6 +186,7 @@ pub enum Event {
 pub fn start(
     files: Vec<PathBuf>,
     settings: Settings,
+    folder: Option<PathBuf>,
     wake: impl Fn() + Send + Sync + 'static,
 ) -> Receiver<Event> {
     let (sender, receiver) = channel();
@@ -182,7 +195,7 @@ pub fn start(
     thread::spawn(move || {
         let _guard = guard;
         let started = Instant::now();
-        let outputs = outputs(&files, settings);
+        let outputs = outputs(&files, settings, folder.as_deref());
         let state = std::sync::Mutex::new((0, Summary::default()));
         parallel::map(&files, workers(&files), |path| {
             if interrupt::requested() {
@@ -367,7 +380,7 @@ mod tests {
         let folder = folder("lot");
         let files = find_images(std::slice::from_ref(&folder));
         assert_eq!(files.len(), 3);
-        let events: Vec<Event> = start(files.clone(), LOSSY, || ()).iter().collect();
+        let events: Vec<Event> = start(files.clone(), LOSSY, None, || ()).iter().collect();
         assert_eq!(events.len(), 4);
         let Some(Event::End(summary)) = events.last() else {
             panic!("bilan attendu en dernier");
@@ -382,6 +395,13 @@ mod tests {
         // La sortie n'est pas reprise avec le dossier, mais peut l'être seule.
         assert_eq!(find_images(std::slice::from_ref(&folder)), files);
         assert_eq!(find_images(&[folder.join("a_min.png")]).len(), 1);
+        // Dans un dossier commun, un résultat précédent n'est jamais remplacé.
+        let results = folder.join("résultats");
+        for name in ["a_min.png", "a_min_2.png"] {
+            let events = start(files.clone(), LOSSY, Some(results.clone()), || ());
+            assert_eq!(events.iter().count(), 4);
+            assert!(results.join(name).is_file());
+        }
         fs::remove_dir_all(folder).unwrap();
     }
 

@@ -28,6 +28,7 @@ cargo build --release                                 # crée les .exe dans targ
 | `main.rs`, `bin/` | les programmes : `sudsuite`, `sudmedia`, `sudgit`, `sudsecurity`, `sudsuite-fenetre` |
 | `core/` | code partagé : fichiers, menus, questions, progression, installation, parallélisme |
 | `media/`, `git/`, `security/` | outils de chaque catégorie |
+| `../assets/` | logo (`logo.svg`), icône et sa version simplifiée pour les petites tailles ; `sudsuite.ico` en est tiré et `build.rs` l'ajoute aux `.exe` |
 | `window/` | version fenêtre : accueil, écran commun aux outils, « Alléger des images » |
 
 Les tests d'ensemble sont dans `rust/tests/`.
@@ -43,6 +44,7 @@ Un outil n'écrit jamais directement avec `println!` :
 | Une question | `Question` (`core/question.rs`) : texte, choix, oui ou non, avec contrôle de la réponse |
 | Plusieurs questions à la suite | `steps`, pour qu'Échap revienne à la précédente. Il relance les questions : ne rien modifier sur le disque à l'intérieur |
 | Demander un fichier ou un dossier | `Question::place`, pour que la fenêtre propose le bon sélecteur |
+| Proposer un dossier de sortie | `output::folder("Nom du sous-dossier")`, vide hors de la fenêtre ou si l'utilisateur préfère à côté des originaux |
 | Lancer un autre programme | `process::command`, qui évite une console noire derrière la fenêtre |
 
 Dès que l'entrée ou la sortie est redirigée (script, tests), l'affichage repasse en texte simple,

@@ -14,6 +14,7 @@ use crate::core::files::{
     clean_input_path, collect_files, expand_user, move_file, resolve, unique_path, TemporaryFolder,
 };
 use crate::core::interrupt;
+use crate::core::output;
 use crate::core::process;
 use crate::core::stage::Place;
 
@@ -222,10 +223,10 @@ pub fn run(arguments: &[String]) -> io::Result<u8> {
     };
     let folder = resolve(&match &cli.output {
         Some(path) => expand_user(&clean_input_path(path)),
-        None => first.with_extension("").with_file_name(format!(
-            "{}_pdf",
-            first.file_stem().unwrap_or_default().to_string_lossy()
-        )),
+        None => output::folder("Tableurs en PDF").unwrap_or_else(|| {
+            let stem = first.file_stem().unwrap_or_default().to_string_lossy();
+            first.with_file_name(format!("{stem}_pdf"))
+        }),
     })?;
     fs::create_dir_all(&folder)?;
     say!(

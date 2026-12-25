@@ -13,6 +13,7 @@ use clap::Parser;
 use crate::core::console::{ask_path, parse_args, print_banner};
 use crate::core::files::{clean_input_path, expand_user};
 use crate::core::format::format_size;
+use crate::core::output;
 use crate::core::question::Question;
 use crate::core::stage::Place;
 use scan::Group;
@@ -73,7 +74,11 @@ fn quarantine_destination(cli: &Cli) -> io::Result<Option<PathBuf>> {
         }
     }
     let name = Local::now().format("SudDuplicate_Quarantaine_%Y%m%d_%H%M%S");
-    Ok(Some(env::current_dir()?.join(name.to_string())))
+    let folder = match output::folder("Doublons mis de côté") {
+        Some(folder) => folder,
+        None => env::current_dir()?,
+    };
+    Ok(Some(folder.join(name.to_string())))
 }
 
 pub fn run(arguments: &[String]) -> io::Result<u8> {

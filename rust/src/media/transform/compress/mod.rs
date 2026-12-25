@@ -72,7 +72,7 @@ fn compress_one(path: &Path) -> io::Result<Option<Settings>> {
 
 /// Applique les réglages de la première image aux suivantes.
 fn compress_all(files: &[PathBuf], settings: Settings) -> u8 {
-    let outputs = outputs(files, settings);
+    let outputs = outputs(files, settings, None);
     let stats = process("Compression", &files[1..], workers(files), |path| {
         engine::compress(path, &outputs[path], settings)
     });

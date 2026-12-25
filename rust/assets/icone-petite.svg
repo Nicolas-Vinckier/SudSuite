@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="386 208 820 820" role="img">
+  <title>SudSuite</title>
+  <defs>
+    <linearGradient id="bleu" gradientUnits="userSpaceOnUse" x1="560" y1="440" x2="600" y2="860">
+      <stop offset="0" stop-color="#2f93d3"/><stop offset="1" stop-color="#1b5fa8"/>
+    </linearGradient>
+    <linearGradient id="bleu-clair" gradientUnits="userSpaceOnUse" x1="900" y1="630" x2="760" y2="940">
+      <stop offset="0" stop-color="#38a4e0"/><stop offset="1" stop-color="#1d68b2"/>
+    </linearGradient>
+    <linearGradient id="soleil" gradientUnits="userSpaceOnUse" x1="500" y1="920" x2="1130" y2="320">
+      <stop offset="0" stop-color="#f05a28"/><stop offset=".5" stop-color="#fb9a2c"/><stop offset="1" stop-color="#ffcb33"/>
+    </linearGradient>
+    <mask id="ecart" maskUnits="userSpaceOnUse" x="380" y="260" width="820" height="720">
+      <path fill="#fff" d="M380 260h820v720H380z"/>
+      <use href="#fleche" fill="#000" stroke="#000" stroke-width="56"/>
+    </mask>
+    <mask id="rabat" maskUnits="userSpaceOnUse" x="380" y="260" width="820" height="720">
+      <path fill="#fff" d="M380 260h820v720H380z"/>
+      <use href="#avant" fill="#000" stroke="#000" stroke-width="56"/>
+    </mask>
+    <path id="avant" d="M655 634H1052Q1094 634 1081 674L1006 894Q992 936 950 936H520L612 666Q623 634 655 634Z"/>
+    <path id="fleche" d="M478 640C420 700 396 762 396 822C396 912 462 966 566 966C760 966 912 822 1000 640C1036 566 1068 500 1110 452L1150 492L1196 270L974 312L1016 354C950 414 910 494 862 584C794 716 690 826 562 826C510 826 484 804 484 764C484 722 482 684 478 640Z"/>
+  </defs>
+  <g mask="url(#ecart)">
+    <g mask="url(#rabat)">
+      <path fill="url(#bleu)" d="M548 445H668Q688 445 700 463L727 503H1010V640H900V936H508V485Q508 445 548 445Z"/>
+    </g>
+    <use href="#avant" fill="url(#bleu-clair)"/>
+  </g>
+  <use href="#fleche" fill="url(#soleil)"/>
+</svg>

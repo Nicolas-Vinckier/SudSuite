@@ -1,4 +1,6 @@
-# 🛠️ SudSuite
+<img src="rust/assets/logo.svg" alt="SudSuite" width="420">
+
+# SudSuite
 
 18 outils pour Windows, réunis dans un seul programme : images, documents, archives,
 synchronisation et chiffrement. Tout se fait en français et sur votre PC, dans une fenêtre ou dans
@@ -10,14 +12,15 @@ un terminal.
 ## 🚀 Démarrer
 
 1.  Ouvrez la page [Releases](https://github.com/Nicolas-Vinckier/SudSuite/releases/latest) et
-    téléchargez un programme (sous « Assets »). Il fonctionne sans installation.
+    téléchargez un programme (sous « Assets »).
 
     | Programme | Pour |
     |---|---|
     | `sudsuite-fenetre.exe` | Tout faire à la souris, dans une fenêtre |
     | `sudsuite.exe` | Le terminal et les scripts |
 
-2.  Double-cliquez dessus.
+2.  Double-cliquez dessus. La fenêtre propose de [s'installer](#installer-la-fenêtre) ; vous pouvez
+    aussi l'utiliser telle quelle.
 3.  Choisissez une rubrique, puis un outil, et répondez aux questions.
 
 Les deux ont les mêmes outils et partagent leurs réglages. Dans la fenêtre, glissez vos fichiers ou
@@ -38,6 +41,31 @@ dans son dossier :
 .\sudsuite.exe media ocr --help         # toutes les options d'un outil
 ```
 
+### Installer la fenêtre
+
+Au premier lancement, `sudsuite-fenetre.exe` propose de s'installer : SudSuite apparaît dans le menu
+Démarrer et, si vous le voulez, sur le Bureau. Aucun droit d'administrateur n'est nécessaire et le
+fichier téléchargé peut ensuite être supprimé. Pour le faire plus tard, cliquez sur **Installer**,
+en bas à gauche.
+
+Les résultats sont alors réunis dans `Documents\SudSuite`, avec un sous-dossier par outil :
+
+```text
+Documents\SudSuite\
+├── Images allégées\
+├── Images converties\
+├── Archives\
+├── QR codes\
+└── ...
+```
+
+Rien n'y est remplacé : un second résultat du même nom reçoit un numéro. Dans **Réglages**, vous
+pouvez choisir un autre dossier, ou garder les résultats à côté des fichiers d'origine, comme sans
+installation. Les outils du terminal ne changent pas.
+
+Pour désinstaller SudSuite, passez par **Paramètres > Applications installées** dans Windows. Vos
+résultats, vos réglages et votre clé sont conservés.
+
 ### Installer la commande
 
 Pour lancer `sudsuite` depuis n'importe quel terminal, installez-la une fois :
@@ -47,7 +75,7 @@ Pour lancer `sudsuite` depuis n'importe quel terminal, installez-la une fois :
 sudsuite uninstall          # la retire, en gardant vos réglages et votre clé
 ```
 
-Le programme est copié dans `%LOCALAPPDATA%\Programs\SudSuite` et ce dossier est ajouté au `PATH`
+Cette installation concerne le terminal. Le programme est copié dans `%LOCALAPPDATA%\Programs\SudSuite` et ce dossier est ajouté au `PATH`
 de votre compte. Aucun droit d'administrateur n'est nécessaire. Le fichier téléchargé peut ensuite
 être supprimé.
 
@@ -375,8 +403,7 @@ supprimés. Rangez le fichier `.json` hors du dossier contrôlé, si possible su
 ## ⬆️ Mettre à jour
 
 **Dans la fenêtre** : cliquez sur **Mettre à jour**, en bas à gauche, quand une nouvelle version
-existe. SudSuite la télécharge puis redémarre. Pour chercher vous-même, cliquez sur le numéro de
-version.
+existe. SudSuite la télécharge puis redémarre. Pour chercher vous-même, ouvrez **Réglages**.
 
 **Dans un terminal** :
 
@@ -408,6 +435,7 @@ Ils sont dans le dossier `.sudsuite` de votre dossier personnel, par exemple
 | Synchronisation (dossiers et dépôts Git) | `SudGit\` |
 | Tri des photos | `SudMedia\` |
 | Recherche des mises à jour | `updates.json` |
+| Dossier des résultats de la fenêtre | `window.json` |
 
 Pour les placer ailleurs, définissez les variables d'environnement `SUDSUITE_KEY` (fichier de la
 clé) et `SUDSUITE_DATA_DIR` (dossier des réglages). Si le programme est rangé dans le dossier du

@@ -41,3 +41,6 @@ venv/
 
 # Rust
 /rust/**/target/
+
+# Logo du programme
+!/rust/assets/*

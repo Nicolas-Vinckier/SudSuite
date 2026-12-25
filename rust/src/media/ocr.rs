@@ -17,6 +17,7 @@ use crate::core::files::{
     atomic_write, clean_input_path, collect_files, expand_user, Names, TemporaryFolder,
 };
 use crate::core::interrupt;
+use crate::core::output;
 use crate::core::parallel;
 use crate::core::process;
 use crate::core::stage::Place;
@@ -197,7 +198,9 @@ pub fn run(arguments: &[String]) -> io::Result<u8> {
     }
     let output = std::path::absolute(match &cli.output {
         Some(path) => expand_user(&clean_input_path(path)),
-        None => PathBuf::from(Local::now().format("SudOCR_%Y%m%d_%H%M%S").to_string()),
+        None => output::folder("Textes extraits").unwrap_or_else(|| {
+            PathBuf::from(Local::now().format("SudOCR_%Y%m%d_%H%M%S").to_string())
+        }),
     })?;
 
     let engine = Engine {

@@ -8,6 +8,7 @@ use super::questions::{ask_format, ask_quality, ask_resize, Dimensions};
 use super::{file_size, inputs, parent, stem, Inputs};
 use crate::core::console::{ask_yes_no, print_banner};
 use crate::core::files::{atomic_write, clean_input_path, expand_user, Names};
+use crate::core::output;
 use crate::core::question::{steps, Question};
 use crate::core::stage::Place;
 use crate::media::image::resize::{resize, Method};
@@ -15,6 +16,7 @@ use crate::media::image::save::{encode, Format, Mode};
 use crate::media::image::{extension, read, workers_for};
 
 const EXTENSIONS: [&str; 8] = ["png", "jpeg", "jpg", "webp", "bmp", "tiff", "svg", "gif"];
+const TASK: &str = "Images transformées";
 const OUTPUTS: [Format; 5] = [
     Format::Png,
     Format::Jpeg,
@@ -74,9 +76,9 @@ fn ask_workflow(files: &[PathBuf]) -> io::Result<Option<Workflow>> {
 
 fn ask_folder(inputs: &Inputs) -> io::Result<PathBuf> {
     if let [file] = &inputs.files[..] {
-        return Ok(parent(file).to_path_buf());
+        return Ok(output::folder(TASK).unwrap_or_else(|| parent(file).to_path_buf()));
     }
-    let default = inputs.sibling_folder("_MASTER", "output_processed");
+    let default = inputs.output_folder(TASK, "_MASTER", "output_processed");
     let shown = default.display().to_string();
     let answer = Question::new("Dossier de sortie")
         .hint("Laissez vide pour garder le dossier proposé.")

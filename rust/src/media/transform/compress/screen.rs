@@ -542,7 +542,7 @@ pub fn run(arguments: &[String]) -> io::Result<u8> {
             Action::Quit => return Ok(0),
             Action::Launch => {}
         }
-        let events = start(form.files.clone(), form.settings(), || ());
+        let events = start(form.files.clone(), form.settings(), None, || ());
         let summary = follow(&mut screen, &events, form.files.len())?;
         let folder = if form.source.is_dir() {
             form.source.clone()

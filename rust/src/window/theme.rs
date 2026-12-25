@@ -4,10 +4,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use eframe::egui::{
-    self, pos2, vec2, Align2, Color32, Context, CornerRadius, CursorIcon, FontData,
-    FontDefinitions, FontFamily, FontId, Pos2, Rect, Response, RichText, Role, Sense, Stroke,
-    StrokeKind, TextStyle, Ui, Vec2, WidgetInfo,
+    self, vec2, Align2, Color32, Context, CornerRadius, CursorIcon, FontData, FontDefinitions,
+    FontFamily, FontId, Pos2, Response, RichText, Role, Sense, Stroke, StrokeKind, TextStyle, Ui,
+    Vec2, WidgetInfo,
 };
+
+use crate::media::image::draw_svg;
 
 pub const INK: Color32 = Color32::from_rgb(22, 38, 43);
 pub const GREY: Color32 = Color32::from_rgb(86, 103, 109);
@@ -19,6 +21,9 @@ pub const GROUND: Color32 = Color32::from_rgb(238, 243, 243);
 pub const SELECTED: Color32 = Color32::from_rgb(211, 227, 228);
 pub const PANEL: Color32 = Color32::from_rgb(221, 237, 236);
 pub const TRACK: Color32 = Color32::from_rgb(196, 218, 217);
+/// Couleurs du nom dans le logo.
+pub const LOGO_SUD: Color32 = Color32::from_rgb(240, 100, 42);
+pub const LOGO_SUITE: Color32 = Color32::from_rgb(37, 119, 189);
 pub const WHITE: Color32 = Color32::WHITE;
 pub const AMBER: Color32 = Color32::from_rgb(154, 91, 0);
 pub const ALERT: Color32 = Color32::from_rgb(176, 58, 30);
@@ -336,28 +341,43 @@ impl Icon {
     }
 }
 
-/// Icône de la fenêtre : un soleil sur la mer.
+/// Logo dessiné à la taille voulue ; simplifié s'il est petit.
+fn draw_logo(pixels: u32) -> image::RgbaImage {
+    let data: &[u8] = if pixels > 40 {
+        include_bytes!("../../assets/icone.svg")
+    } else {
+        include_bytes!("../../assets/icone-petite.svg")
+    };
+    let picture = draw_svg(data, None, (None, None)).unwrap_or_default();
+    picture
+        .resize(pixels, pixels, image::imageops::FilterType::Lanczos3)
+        .to_rgba8()
+}
+
+/// Logo de SudSuite, net quelle que soit l'échelle de l'écran.
+pub fn logo(ui: &mut Ui, size: f32) {
+    let pixels = (size * ui.ctx().pixels_per_point()).round() as u32;
+    let id = egui::Id::unique(("logo", pixels));
+    let texture = ui.data(|data| data.get_temp::<egui::TextureHandle>(id));
+    let texture = texture.unwrap_or_else(|| {
+        let picture = draw_logo(pixels);
+        let sides = [picture.width() as usize, picture.height() as usize];
+        let picture = egui::ColorImage::from_rgba_unmultiplied(sides, picture.as_raw());
+        let texture = ui
+            .ctx()
+            .load_texture("logo", picture, egui::TextureOptions::LINEAR);
+        ui.data_mut(|data| data.insert_temp(id, texture.clone()));
+        texture
+    });
+    ui.add(egui::Image::new((texture.id(), Vec2::splat(size))));
+}
+
+/// Icône de la fenêtre et de la barre des tâches.
 pub fn app_icon() -> egui::IconData {
-    const SIZE: u32 = 64;
-    let rgba = (0..SIZE * SIZE)
-        .flat_map(|index| {
-            let point = pos2((index % SIZE) as f32 + 0.5, (index / SIZE) as f32 + 0.5);
-            let frame = Rect::from_min_max(pos2(12.0, 12.0), pos2(52.0, 52.0));
-            if frame.distance_to_pos(point) > 12.0 {
-                Color32::TRANSPARENT
-            } else if point.y > 38.0 {
-                SEA
-            } else if point.distance(pos2(32.0, 36.0)) < 15.0 {
-                Color32::from_rgb(255, 243, 209)
-            } else {
-                Color32::from_rgb(244, 193, 82)
-            }
-            .to_array()
-        })
-        .collect();
+    let picture = draw_logo(64);
     egui::IconData {
-        rgba,
-        width: SIZE,
-        height: SIZE,
+        width: picture.width(),
+        height: picture.height(),
+        rgba: picture.into_raw(),
     }
 }

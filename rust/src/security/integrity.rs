@@ -17,6 +17,7 @@ use crate::core::files::{
     atomic_write_json, clean_input_path, collect_files, expand_user, iso_timestamp, modified_ns,
     resolve, sha256_file,
 };
+use crate::core::output;
 use crate::core::parallel::{self, FILE_WORKERS};
 use crate::core::question::Question;
 use crate::core::stage::Place;
@@ -323,10 +324,10 @@ fn create(args: CreateArgs) -> io::Result<u8> {
         Some(output) => resolve(&expand_user(&output))?,
         None => {
             let name = root.file_name().unwrap_or_default().to_string_lossy();
-            root.parent().unwrap_or(&root).join(format!(
-                "{name}_Integrity_{}.json",
-                Local::now().format("%Y%m%d_%H%M%S")
-            ))
+            let date = Local::now().format("%Y%m%d_%H%M%S");
+            output::folder("Contrôles d'intégrité")
+                .unwrap_or_else(|| root.parent().unwrap_or(&root).to_path_buf())
+                .join(format!("{name}_Integrity_{date}.json"))
         }
     };
     say!("🔐 Calcul des empreintes SHA-256...");

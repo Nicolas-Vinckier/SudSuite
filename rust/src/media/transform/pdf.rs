@@ -13,6 +13,7 @@ use super::{file_size, inputs, stem};
 use crate::core::console::{ask_yes_no, print_banner};
 use crate::core::files::{atomic_write, clean_input_path, expand_user, Names};
 use crate::core::interrupt;
+use crate::core::output;
 use crate::core::parallel;
 use crate::core::progress::Progress;
 use crate::core::question::{between, steps, Question};
@@ -132,7 +133,10 @@ pub fn run(arguments: &[String]) -> io::Result<u8> {
             Err(code) => return Ok(Err(code)),
         };
         let settings = ask_settings()?;
-        let default = inputs.sibling_folder("_images", &format!("{}_images", stem(&inputs.first)));
+        let default = output::folder_for("Images de PDF", &inputs.first).unwrap_or_else(|| {
+            let neighbour = format!("{}_images", stem(&inputs.first));
+            inputs.output_folder("", "_images", &neighbour)
+        });
         let shown = default.display().to_string();
         let answer = Question::new("Dossier de sortie")
             .hint("Laissez vide pour garder le dossier proposé.")

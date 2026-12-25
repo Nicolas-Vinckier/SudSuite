@@ -9,12 +9,14 @@ use super::questions::{ask_resize, confirm};
 use super::{file_size, inputs, parent, stem};
 use crate::core::console::print_banner;
 use crate::core::files::{atomic_write, Names};
+use crate::core::output;
 use crate::core::question::steps;
 use crate::media::image::resize::resize;
 use crate::media::image::save::{encode, Format, Mode};
 use crate::media::image::{read, workers_for};
 
 const EXTENSIONS: [&str; 7] = ["png", "jpeg", "jpg", "webp", "bmp", "tiff", "svg"];
+const TASK: &str = "Images redimensionnées";
 
 pub fn run(arguments: &[String]) -> io::Result<u8> {
     print_banner("SudResizer");
@@ -26,9 +28,9 @@ pub fn run(arguments: &[String]) -> io::Result<u8> {
         let (target, method) = ask_resize(&inputs.files)?;
         let single = inputs.files.len() == 1;
         let folder = if single {
-            parent(&inputs.files[0]).to_path_buf()
+            output::folder(TASK).unwrap_or_else(|| parent(&inputs.files[0]).to_path_buf())
         } else {
-            inputs.sibling_folder("_resized", "resized")
+            inputs.output_folder(TASK, "_resized", "resized")
         };
         say!("\n📂 Dossier de sortie : {}", folder.display());
         let prompt = format!("🚀 Prêt à traiter {} image(s) ?", inputs.files.len());

@@ -27,7 +27,7 @@ const PROTOCOLS: &str = if cfg!(debug_assertions) {
 };
 
 /// Réglage remplaçable par les tests, jamais dans un programme publié.
-fn setting(name: &str, value: &str) -> String {
+pub fn setting(name: &str, value: &str) -> String {
     let replaced = env::var(name).ok().filter(|_| cfg!(debug_assertions));
     replaced.unwrap_or_else(|| value.into())
 }
@@ -47,7 +47,7 @@ fn install_folder() -> io::Result<PathBuf> {
     Ok(Path::new(&base).join("Programs").join("SudSuite"))
 }
 
-fn installed_path(program: &str) -> io::Result<PathBuf> {
+pub fn installed_path(program: &str) -> io::Result<PathBuf> {
     Ok(install_folder()?.join(format!("{program}.exe")))
 }
 
@@ -180,8 +180,8 @@ fn change_path(edit: impl Fn(&str) -> Option<String>) -> io::Result<()> {
     Ok(())
 }
 
-/// Copie le programme dans le profil et rend la commande disponible partout.
-pub fn install(program: &str) -> io::Result<u8> {
+/// Copie ce programme dans le profil et renvoie son emplacement.
+pub fn place(program: &str) -> io::Result<PathBuf> {
     let current = env::current_exe()?;
     let target = installed_path(program)?;
     if fs::canonicalize(&current).ok() != fs::canonicalize(&target).ok() {
@@ -190,6 +190,12 @@ pub fn install(program: &str) -> io::Result<u8> {
         fs::copy(&current, &copy)?;
         replace(&copy, &target)?;
     }
+    Ok(target)
+}
+
+/// Copie le programme dans le profil et rend la commande disponible partout.
+pub fn install(program: &str) -> io::Result<u8> {
+    let target = place(program)?;
     let folder = install_folder()?.to_string_lossy().into_owned();
     change_path(|path| with_folder(path, &folder))?;
     say!("✅ {program} {VERSION} est installé.");
@@ -198,13 +204,13 @@ pub fn install(program: &str) -> io::Result<u8> {
     Ok(0)
 }
 
-/// Retire le programme ; les réglages et les clés sont conservés.
-pub fn uninstall(program: &str) -> io::Result<u8> {
+/// Retire le programme du profil ; faux s'il n'y est pas.
+pub fn remove(program: &str) -> io::Result<bool> {
     let target = installed_path(program)?;
     if !target.is_file() {
-        say!("⚠️  {program} n'est pas installé.");
-        return Ok(1);
+        return Ok(false);
     }
+    let _ = fs::remove_file(old_path(&target));
     // Un programme en cours ne peut pas s'effacer, mais il peut être déplacé.
     if fs::remove_file(&target).is_err() {
         let away = env::temp_dir().join(format!("{program}-{}.old", std::process::id()));
@@ -218,6 +224,15 @@ pub fn uninstall(program: &str) -> io::Result<u8> {
         let name = folder.to_string_lossy().into_owned();
         change_path(|path| without_folder(path, &name))?;
         let _ = fs::remove_dir(&folder);
+    }
+    Ok(true)
+}
+
+/// Retire le programme ; les réglages et les clés sont conservés.
+pub fn uninstall(program: &str) -> io::Result<u8> {
+    if !remove(program)? {
+        say!("⚠️  {program} n'est pas installé.");
+        return Ok(1);
     }
     say!("✅ {program} est désinstallé.");
     say!("Vos réglages et vos clés sont conservés dans ~/.sudsuite.");
@@ -346,10 +361,15 @@ struct Memory {
     latest: String,
 }
 
-fn memory_file() -> PathBuf {
+/// Fichier de réglages propre à cet utilisateur.
+pub fn settings_file(name: &str) -> PathBuf {
     env::var_os("SUDSUITE_DATA_DIR")
         .map_or_else(|| expand_user("~/.sudsuite"), PathBuf::from)
-        .join("updates.json")
+        .join(name)
+}
+
+fn memory_file() -> PathBuf {
+    settings_file("updates.json")
 }
 
 fn recall() -> Memory {

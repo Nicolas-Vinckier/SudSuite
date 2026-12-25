@@ -17,6 +17,7 @@ use super::theme::{
 };
 use crate::core::format::{format_duration, format_size_short};
 use crate::core::interrupt;
+use crate::core::output;
 use crate::core::process::open_folder;
 use crate::media::transform::compress::engine::{
     find_images, gain, start, total_size, Event, Request, Settings, Summary, Trials,
@@ -24,6 +25,8 @@ use crate::media::transform::compress::engine::{
 use crate::media::transform::quality_risk;
 
 const NAME: &str = "Alléger des images";
+/// Sous-dossier des résultats, s'ils sont réunis.
+const TASK: &str = "Images allégées";
 const COLUMN: f32 = 270.0;
 
 /// Images trouvées dans ce que l'utilisateur a choisi.
@@ -69,7 +72,11 @@ pub struct Compress {
     view: View,
     message: Option<String>,
     selection: Option<Selection>,
+    /// Dossier commun des derniers résultats ; sinon, à côté des originaux.
+    output: Option<PathBuf>,
     index: usize,
+    /// Les résultats sont réunis dans un dossier choisi.
+    together: bool,
     lossy: bool,
     quality: u8,
     webp: bool,
@@ -87,7 +94,9 @@ impl Compress {
             view: View::Welcome,
             message: None,
             selection: None,
+            output: None,
             index: 0,
+            together: output::chosen().is_some(),
             lossy: true,
             quality: 80,
             webp: true,
@@ -229,8 +238,9 @@ impl Compress {
             View::Settings => self.edit(ui),
             View::Running(batch) => running(ui, batch),
             View::Report(summary) => {
-                let folder = self.selection.as_ref().map(Selection::folder);
-                if report(ui, summary, folder.unwrap_or(Path::new(""))) {
+                let source = self.selection.as_ref().map(Selection::folder);
+                let source = source.unwrap_or(Path::new(""));
+                if report(ui, summary, self.output.as_deref(), source) {
                     self.view = View::Welcome;
                 }
             }
@@ -309,6 +319,13 @@ impl Compress {
             return;
         };
         let (count, files) = (selection.files.len(), selection.files.clone());
+        let source = selection.source.clone();
+        let place = if self.together {
+            "Résultats dans votre dossier SudSuite. Les originaux ne changent pas."
+        } else {
+            "Résultats à côté des originaux, avec le suffixe _min. Les originaux ne changent pas ; \
+             un ancien résultat est remplacé."
+        };
         let detail = format!(
             "{} : {}, {}",
             name(&selection.source),
@@ -336,8 +353,14 @@ impl Compress {
                 let text = format!("Alléger {}", images(count));
                 if button(ui, &text, true, vec2(COLUMN, 50.0)).clicked() {
                     let ctx = ui.ctx().clone();
+                    self.output = if source.is_dir() {
+                        output::folder_for(TASK, &source)
+                    } else {
+                        output::folder(TASK)
+                    };
+                    let (settings, folder) = (self.settings(), self.output.clone());
                     self.view = View::Running(Batch {
-                        events: start(files, self.settings(), move || ctx.request_repaint()),
+                        events: start(files, settings, folder, move || ctx.request_repaint()),
                         total: count,
                         done: 0,
                         last: String::new(),
@@ -345,14 +368,9 @@ impl Compress {
                     });
                 }
                 ui.add_space(4.0);
-                ui.add(egui::Label::new(
-                    RichText::new(
-                        "Résultats à côté des originaux, avec le suffixe _min. Les originaux ne \
-                         changent pas ; un ancien résultat est remplacé.",
-                    )
-                    .small()
-                    .color(GREY),
-                ).halign(Align::Min));
+                ui.add(
+                    egui::Label::new(RichText::new(place).small().color(GREY)).halign(Align::Min),
+                );
             });
         });
         ui.advance_cursor_after_rect(area);
@@ -533,7 +551,9 @@ fn running(ui: &mut Ui, batch: &Batch) {
 }
 
 /// Affiche le bilan ; vrai si l'utilisateur veut continuer avec d'autres images.
-fn report(ui: &mut Ui, summary: &Summary, folder: &Path) -> bool {
+fn report(ui: &mut Ui, summary: &Summary, output: Option<&Path>, source: &Path) -> bool {
+    // Sans image allégée, le dossier des résultats n'est pas créé.
+    let folder = output.filter(|folder| folder.is_dir()).unwrap_or(source);
     let done = summary.done + summary.skipped + summary.errors.len();
     let (heading, detail) = if summary.interrupted {
         let detail = format!("{} sur {} traitées", images(done), summary.total);
@@ -601,9 +621,11 @@ fn report(ui: &mut Ui, summary: &Summary, folder: &Path) -> bool {
         ));
     }
     if summary.done > 0 {
-        ui.label(
-            RichText::new("Enregistrées à côté des originaux, avec le suffixe _min").color(GREY),
-        );
+        let text = match output {
+            Some(_) => "Enregistrées dans votre dossier de résultats",
+            None => "Enregistrées à côté des originaux, avec le suffixe _min",
+        };
+        ui.label(RichText::new(text).color(GREY));
         ui.add(egui::Label::new(strong(folder.display().to_string(), 15.0)).truncate());
     }
     let room = (ui.available_height() - 64.0).max(40.0);

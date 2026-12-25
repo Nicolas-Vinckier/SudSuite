@@ -128,18 +128,27 @@ fn is_animated(path: &Path, format: Option<ImageFormat>) -> ImageResult<bool> {
 }
 
 fn render_svg(path: &Path, target: (Option<u32>, Option<u32>)) -> io::Result<DynamicImage> {
+    draw_svg(&std::fs::read(path)?, path.parent(), target)
+}
+
+/// Dessine un SVG ; `folder` contient les images qu'il cite.
+pub fn draw_svg(
+    data: &[u8],
+    folder: Option<&Path>,
+    target: (Option<u32>, Option<u32>),
+) -> io::Result<DynamicImage> {
     // Les polices du système ne sont chargées qu'au premier SVG contenant du texte.
     static FONTS: OnceLock<usvg::FontdbResolver> = OnceLock::new();
     let fonts = FONTS.get_or_init(usvg::FontdbResolver::system);
     let options = usvg::Options {
-        resources_dir: path.parent().map(Path::to_path_buf),
+        resources_dir: folder.map(Path::to_path_buf),
         ..Default::default()
     };
     let resolvers = usvg::Resolvers {
         font: fonts,
         ..Default::default()
     };
-    let tree = usvg::Tree::from_data(&std::fs::read(path)?, &options, &resolvers)
+    let tree = usvg::Tree::from_data(data, &options, &resolvers)
         .map_err(|error| invalid(format!("SVG invalide : {error}")))?;
     let size = tree.size();
     let scale = |target: Option<u32>, size: f32| target.map_or(1.0, |target| target as f32 / size);

@@ -13,6 +13,7 @@ mod window;
 use std::process::ExitCode;
 
 use crate::core::console::{print_banner, run_cli};
+use crate::core::desktop;
 use crate::core::install;
 use crate::core::launcher::{launch, Entry, Tool};
 use crate::core::screen::interactive;
@@ -327,15 +328,26 @@ pub fn sudsecurity() -> ExitCode {
 
 /// Fenêtre Windows, avec tous les outils.
 pub fn fenetre() -> ExitCode {
-    // La mise à jour vérifie ainsi que le nouveau programme démarre.
-    if std::env::args_os()
-        .nth(1)
-        .is_some_and(|word| word == "--version")
-    {
-        println!("sudsuite-fenetre {}", install::VERSION);
-        return ExitCode::SUCCESS;
+    let arguments: Vec<_> = std::env::args_os().skip(1).collect();
+    let words: Vec<_> = arguments.iter().filter_map(|word| word.to_str()).collect();
+    match words[..] {
+        // La mise à jour vérifie ainsi que le nouveau programme démarre.
+        ["--version"] => {
+            println!("{} {}", desktop::PROGRAM, install::VERSION);
+            ExitCode::SUCCESS
+        }
+        ["--install"] => ExitCode::from(run_cli(|| {
+            let program = desktop::install(true)?;
+            say!("✅ SudSuite est installé : {}", program.display());
+            Ok(0)
+        })),
+        // Commandes lancées par « Applications installées » dans Windows.
+        ["--uninstall", "--quiet"] => {
+            ExitCode::from(run_cli(|| Ok(u8::from(!desktop::uninstall()?))))
+        }
+        ["--uninstall"] => window::uninstall(),
+        _ => window::run(PACKAGES),
     }
-    window::run(PACKAGES)
 }
 
 fn start(title: &str, program: &'static str, entries: &'static [Entry]) -> ExitCode {

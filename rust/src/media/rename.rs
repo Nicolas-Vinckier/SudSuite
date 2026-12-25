@@ -13,6 +13,7 @@ use super::is_media;
 use crate::core::console::{parse_args, print_banner};
 use crate::core::files::{clean_input_path, copy_new, expand_user};
 use crate::core::interrupt;
+use crate::core::output;
 use crate::core::progress::Progress;
 use crate::core::question::{is_folder, steps, Question};
 use crate::core::stage::Place;
@@ -202,7 +203,8 @@ pub fn run(arguments: &[String]) -> io::Result<u8> {
         say!("✅ {} fichiers trouvés.", files.len());
 
         let pattern = ask_pattern()?;
-        let destination = target_folder(&folder);
+        let destination = output::folder_for("Photos renommées", &folder)
+            .unwrap_or_else(|| target_folder(&folder));
         let copies = plan(&files, &destination, &pattern);
         say!("\n🧐 Prévisualisation ({PREVIEW} premiers fichiers) :");
         for copy in copies.iter().take(PREVIEW) {

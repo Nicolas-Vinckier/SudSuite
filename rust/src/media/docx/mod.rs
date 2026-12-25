@@ -17,6 +17,7 @@ use crate::core::files::{
 };
 use crate::core::format::format_size;
 use crate::core::interrupt;
+use crate::core::output;
 use crate::core::question::Question;
 use crate::core::stage::Place;
 use package::Package;
@@ -111,7 +112,9 @@ fn target(source: &Path, output: Option<&str>, multiple: bool) -> io::Result<Pat
     let path = match output.map(|output| expand_user(&clean_input_path(output))) {
         None => {
             let date = Local::now().format("%Y%m%d_%H%M%S");
-            source.with_file_name(format!("{stem}_Optimized_{date}.docx"))
+            let name = format!("{stem}_Optimized_{date}.docx");
+            output::folder("Documents Word allégés")
+                .map_or_else(|| source.with_file_name(&name), |folder| folder.join(&name))
         }
         Some(folder) if multiple || extension(&folder) != "docx" => {
             folder.join(format!("{stem}_Optimized.docx"))

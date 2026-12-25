@@ -4,7 +4,7 @@ pub mod archive;
 pub mod docx;
 pub mod duplicate;
 pub mod excel;
-mod image;
+pub mod image;
 pub mod ocr;
 mod pdf;
 pub mod qr;
