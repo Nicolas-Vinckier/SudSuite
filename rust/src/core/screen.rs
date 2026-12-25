@@ -1,10 +1,13 @@
 //! Écran du terminal redessiné sur place : lignes colorées et touches.
 
 use std::io::{self, IsTerminal, Stdout, Write};
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
-use crossterm::style::{Attribute, Color, Print, ResetColor, SetAttribute, SetBackgroundColor};
+use crossterm::style::{
+    Attribute, Color, Print, ResetColor, SetAttribute, SetBackgroundColor, SetForegroundColor,
+};
 use crossterm::terminal::{
     self, BeginSynchronizedUpdate, Clear, ClearType, DisableLineWrap, EnableLineWrap,
     EndSynchronizedUpdate, EnterAlternateScreen, LeaveAlternateScreen,
@@ -30,13 +33,29 @@ const MAX_WIDTH: usize = 104;
 /// Vrai si l'utilisateur est devant un terminal ; sinon, les outils posent
 /// leurs questions ligne par ligne, ce qui convient aussi aux scripts.
 pub fn interactive() -> bool {
-    io::stdin().is_terminal() && io::stdout().is_terminal()
+    static INTERACTIVE: OnceLock<bool> = OnceLock::new();
+    *INTERACTIVE.get_or_init(|| io::stdin().is_terminal() && io::stdout().is_terminal())
+}
+
+fn has_colors() -> bool {
+    std::env::var_os("NO_COLOR").is_none()
+}
+
+pub fn columns() -> usize {
+    terminal::size().map_or(80, |(width, _)| usize::from(width).max(1))
+}
+
+/// Largeur utile, marges déduites.
+pub fn usable_width() -> usize {
+    columns().saturating_sub(2 * MARGIN).clamp(20, MAX_WIDTH)
 }
 
 #[derive(Clone, Default)]
 pub struct Line {
     parts: Vec<(String, Color, bool)>,
     raised: bool,
+    /// Retrait des lignes suivantes si le texte est trop long.
+    hang: usize,
 }
 
 impl Line {
@@ -71,7 +90,89 @@ impl Line {
             .sum()
     }
 
-    fn is_blank(&self) -> bool {
+    pub fn hang(mut self, hang: usize) -> Self {
+        self.hang = hang;
+        self
+    }
+
+    /// Répartit un texte trop long sur plusieurs lignes, de préférence aux espaces.
+    pub fn wrap(&self, width: usize) -> Vec<Line> {
+        let width = width.max(20);
+        if self.width() <= width {
+            return vec![self.clone()];
+        }
+        let hang = if self.hang * 2 > width { 0 } else { self.hang };
+        let mut letters: Vec<(char, Color, bool)> = self
+            .parts
+            .iter()
+            .flat_map(|(text, color, bold)| text.chars().map(|c| (c, *color, *bold)))
+            .collect();
+        let mut lines = Vec::new();
+        let mut margin = 0;
+        while !letters.is_empty() {
+            let room = width - margin;
+            let cut = if letters.len() <= room {
+                letters.len()
+            } else {
+                letters[..room]
+                    .iter()
+                    .rposition(|(letter, ..)| *letter == ' ')
+                    .filter(|cut| *cut > room / 2)
+                    .map_or(room, |cut| cut + 1)
+            };
+            let mut line = Line::new();
+            line.raised = self.raised;
+            line = line.add(" ".repeat(margin), TEXT);
+            for (letter, color, bold) in letters.drain(..cut) {
+                match line.parts.last_mut() {
+                    Some((text, last, heavy)) if *last == color && *heavy == bold => {
+                        text.push(letter);
+                    }
+                    _ => line.parts.push((letter.into(), color, bold)),
+                }
+            }
+            lines.push(line);
+            margin = hang;
+        }
+        lines
+    }
+
+    /// Limite la ligne à `width` caractères.
+    pub fn cut(mut self, width: usize) -> Self {
+        let mut left = width;
+        for (text, ..) in &mut self.parts {
+            *text = text.chars().take(left).collect();
+            left -= text.chars().count();
+        }
+        self
+    }
+
+    /// Ligne prête à écrire hors du mode écran, sur le même fond.
+    pub fn ansi(&self) -> String {
+        let mut line = String::from("   ");
+        if !has_colors() {
+            line.extend(self.parts.iter().map(|(text, ..)| &**text));
+            return line;
+        }
+        let ground = if self.raised { RAISED } else { GROUND };
+        line.insert_str(0, &SetBackgroundColor(ground).to_string());
+        for (text, color, bold) in &self.parts {
+            line += &SetForegroundColor(*color).to_string();
+            if *bold {
+                line += &format!(
+                    "{}{text}{}",
+                    SetAttribute(Attribute::Bold),
+                    SetAttribute(Attribute::NormalIntensity)
+                );
+            } else {
+                line += text;
+            }
+        }
+        // Le fond couvre toute la largeur, pour rester lisible sur un terminal clair.
+        line + &format!("{}{ResetColor}", Clear(ClearType::UntilNewLine))
+    }
+
+    pub fn is_blank(&self) -> bool {
         !self.raised && self.width() == 0
     }
 
@@ -121,17 +222,15 @@ impl Screen {
         Ok(screen)
     }
 
-    /// Largeur utile, marges déduites.
     pub fn width(&self) -> usize {
-        let width = terminal::size().map_or(80, |(width, _)| usize::from(width));
-        width.saturating_sub(2 * MARGIN).clamp(20, MAX_WIDTH)
+        usable_width()
     }
 
     pub fn draw(&mut self, lines: &[Line]) -> io::Result<()> {
         let (columns, height) = terminal::size().unwrap_or((80, 25));
         let (columns, height) = (usize::from(columns), usize::from(height));
         let lines = fit(lines, height.saturating_sub(1));
-        let color = std::env::var_os("NO_COLOR").is_none();
+        let color = has_colors();
         queue!(self.0, BeginSynchronizedUpdate)?;
         for row in 0..height {
             let line = row.checked_sub(1).and_then(|index| lines.get(index));
@@ -162,7 +261,7 @@ impl Screen {
             let text: String = text.chars().take(left).collect();
             left -= text.chars().count();
             if color {
-                queue!(self.0, crossterm::style::SetForegroundColor(*foreground))?;
+                queue!(self.0, SetForegroundColor(*foreground))?;
             }
             if *bold {
                 queue!(self.0, SetAttribute(Attribute::Bold))?;
@@ -254,6 +353,13 @@ mod tests {
         assert_eq!(texts(5).len(), 5);
         assert_eq!(texts(4), ["titre", "a", "b", "0"]);
         assert_eq!(texts(3), ["titre", "a", "0"]);
+        let long = Line::new()
+            .add("Sortie : ", MUTED)
+            .add("un chemin vraiment long", TEXT)
+            .hang(9);
+        let rows: Vec<_> = long.wrap(24).iter().map(Line::text).collect();
+        assert_eq!(rows, ["Sortie : un chemin ", "         vraiment long"]);
+        assert_eq!(long.wrap(40).len(), 1);
         assert_eq!(bar(0.5, 10, SUN).width(), 10);
         assert_eq!(header("Titre", "Images", 40)[0].width(), 40);
     }

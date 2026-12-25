@@ -13,12 +13,13 @@ use std::time::Instant;
 use chrono::Local;
 use clap::{Parser, ValueEnum};
 
-use crate::core::console::{ask, ask_yes_no, parse_args, print_banner};
+use crate::core::console::{ask_yes_no, parse_args, print_banner};
 use crate::core::files::{
     clean_input_path, collect_files, expand_user, resolve, split_paths, unique_path,
 };
 use crate::core::format::format_size;
 use crate::core::interrupt;
+use crate::core::question::{exists, is_folder, steps, Question};
 use compress::{Kind, Verify};
 use extract::{base_name, detect, Outcome};
 use scan::{unique_roots, Exclusions, Sources};
@@ -102,9 +103,9 @@ impl Cli {
         )
     }
 
-    fn paths(&self, prompt: &str) -> io::Result<Vec<PathBuf>> {
+    fn paths(&self, question: Question, prompt: &str) -> io::Result<Vec<PathBuf>> {
         let paths = if self.interactive() {
-            split_paths(&ask(prompt)?)
+            split_paths(&question.text(prompt)?)
         } else {
             self.input
                 .iter()
@@ -117,10 +118,13 @@ impl Cli {
             .collect()
     }
 
-    fn ask_output(&self, prompt: &str) -> io::Result<Option<PathBuf>> {
+    fn ask_output(&self, default: &str, prompt: &str) -> io::Result<Option<PathBuf>> {
         let answer = match &self.output {
             Some(output) => output.clone(),
-            None if self.interactive() => ask(prompt)?,
+            None if self.interactive() => Question::new("Enregistrer dans")
+                .hint("Glissez un dossier, ou laissez vide.")
+                .default(default)
+                .text(prompt)?,
             None => String::new(),
         };
         let path = clean_input_path(&answer);
@@ -131,11 +135,11 @@ impl Cli {
 }
 
 fn title(text: &str) {
-    println!("\n{LINE}\n{text}\n{LINE}");
+    say!("\n{LINE}\n{text}\n{LINE}");
 }
 
 fn usage_error(message: impl std::fmt::Display) -> io::Result<u8> {
-    println!("[Erreur] {message}");
+    say!("[Erreur] {message}");
     Ok(2)
 }
 
@@ -203,97 +207,132 @@ fn compress_one(
     }
     // Une ancienne archive placée dans la source ne s'inclut pas elle-même.
     sources.remove(&output);
-    println!(
+    say!(
         "\n[Analyse] {label} : {} ({} fichiers)",
         format_size(sources.size),
         sources.entries.len()
     );
     if !sources.skipped.is_empty() {
-        println!(
+        say!(
             "[Attention] {} élément(s) illisible(s), absents de l'archive :",
             sources.skipped.len()
         );
         for (path, error) in sources.skipped.iter().take(5) {
-            println!("  - {} : {error}", path.display());
+            say!("  - {} : {error}", path.display());
         }
     }
     if sources.entries.is_empty() {
-        println!("[Erreur] Aucun fichier à archiver.");
+        say!("[Erreur] Aucun fichier à archiver.");
         return Ok(false);
     }
 
     let workers = args.workers();
     title(&format!("COMPRESSION {}", kind.label()));
-    println!("[Sortie] {}", output.display());
-    println!("[Threads] {workers}");
+    say!("[Sortie] {}", output.display());
+    say!("[Threads] {workers}");
     let started = Instant::now();
     let size = match compress::create(&sources, kind, &output, workers, args.verify, !args.quiet) {
         Ok(size) => size,
         Err(_) if interrupt::requested() => return Ok(false),
         Err(error) => {
-            println!("\n[Erreur] {error}");
+            say!("\n[Erreur] {error}");
             return Ok(false);
         }
     };
     let seconds = started.elapsed().as_secs_f64();
     title("COMPRESSION TERMINÉE");
-    println!("Temps total         : {seconds:.2} s");
-    println!(
+    say!("Temps total         : {seconds:.2} s");
+    say!(
         "Débit source        : {}/s",
         format_size((sources.size as f64 / seconds.max(0.001)) as u64)
     );
-    println!("Taille source       : {}", format_size(sources.size));
-    println!("Taille finale       : {}", format_size(size));
+    say!("Taille source       : {}", format_size(sources.size));
+    say!("Taille finale       : {}", format_size(size));
     let change = 100.0 * (sources.size as f64 - size as f64) / sources.size.max(1) as f64;
     let label = if change >= 0.0 {
         "Gain d'espace"
     } else {
         "Augmentation"
     };
-    println!("{label:<20}: {:.2} %", change.abs());
-    println!("Fichiers            : {}", sources.entries.len());
-    println!("Emplacement         : {}\n{LINE}", output.display());
+    say!("{label:<20}: {:.2} %", change.abs());
+    say!("Fichiers            : {}", sources.entries.len());
+    say!("Emplacement         : {}\n{LINE}", output.display());
     Ok(true)
 }
 
 fn compress(args: &Cli) -> io::Result<u8> {
-    let folders = args.paths("📂 Dossier à compresser (glissez-déposez ou nom) : ")?;
-    if folders.is_empty() {
-        return usage_error("Aucun dossier indiqué.");
-    }
-    if let Some(folder) = folders.iter().find(|folder| !folder.is_dir()) {
-        return usage_error(format!(
-            "'{}' n'est pas un dossier valide.",
-            folder.display()
-        ));
-    }
-    let mode = match &args.mode {
-        Some(mode) => mode.clone(),
-        None => {
-            println!("\n1. CLASSIQUE - ZIP Deflate, priorité à la vitesse");
-            println!("2. MEDIUM    - ZIP BZip2, meilleur gain d'espace");
-            println!("3. ULTRA     - TAR.XZ, gain d'espace maximal");
-            ask("\nVotre choix (1, 2 ou 3) : ")?
+    let answers = steps(|| {
+        let folders = args.paths(
+            Question::new("Dossiers")
+                .hint("Glissez ici un ou plusieurs dossiers à compresser.")
+                .check(&|answer| {
+                    let paths = split_paths(answer);
+                    if paths.is_empty() {
+                        return is_folder("");
+                    }
+                    paths.iter().try_for_each(|path| is_folder(path))
+                }),
+            "📂 Dossier à compresser (glissez-déposez ou nom) : ",
+        )?;
+        if folders.is_empty() {
+            return usage_error("Aucun dossier indiqué.").map(Err);
         }
-    };
-    let Some(kind) = Kind::from_mode(&mode) else {
-        return usage_error("Choix invalide.");
-    };
-    let batch = match args.batch_archive {
-        Some(batch) => batch,
-        None if folders.len() < 2 => Batch::Single,
-        None => {
-            println!("\nPlusieurs dossiers détectés :");
-            println!("1. Une seule archive contenant tous les dossiers");
-            println!("2. Une archive par dossier");
-            match &*ask("\nVotre choix (1 ou 2) : ")? {
-                "1" => Batch::Single,
-                "2" => Batch::Separate,
-                _ => return usage_error("Choix invalide."),
+        if let Some(folder) = folders.iter().find(|folder| !folder.is_dir()) {
+            return usage_error(format!(
+                "'{}' n'est pas un dossier valide.",
+                folder.display()
+            ))
+            .map(Err);
+        }
+        let mode = match &args.mode {
+            Some(mode) => mode.clone(),
+            None => {
+                plain!("\n1. CLASSIQUE - ZIP Deflate, priorité à la vitesse");
+                plain!("2. MEDIUM    - ZIP BZip2, meilleur gain d'espace");
+                plain!("3. ULTRA     - TAR.XZ, gain d'espace maximal");
+                Question::new("Niveau").choose(
+                    "\nVotre choix (1, 2 ou 3) : ",
+                    &[
+                        ("1", "Rapide", "ZIP, lisible partout."),
+                        ("2", "Compact", "ZIP BZip2, plus petit et plus lent."),
+                        ("3", "Maximal", "TAR.XZ, le plus petit et le plus lent."),
+                    ],
+                )?
             }
-        }
+        };
+        let Some(kind) = Kind::from_mode(&mode) else {
+            return usage_error("Choix invalide.").map(Err);
+        };
+        let batch = match args.batch_archive {
+            Some(batch) => batch,
+            None if folders.len() < 2 => Batch::Single,
+            None => {
+                plain!("\nPlusieurs dossiers détectés :");
+                plain!("1. Une seule archive contenant tous les dossiers");
+                plain!("2. Une archive par dossier");
+                let options = [
+                    ("1", "Une seule archive", "Contient tous les dossiers."),
+                    ("2", "Une par dossier", ""),
+                ];
+                match &*Question::new("Plusieurs dossiers")
+                    .choose("\nVotre choix (1 ou 2) : ", &options)?
+                {
+                    "1" => Batch::Single,
+                    "2" => Batch::Separate,
+                    _ => return usage_error("Choix invalide.").map(Err),
+                }
+            }
+        };
+        let output = args.ask_output(
+            "à côté du dossier",
+            "Chemin de sortie (Entrée = à côté du dossier source) : ",
+        )?;
+        Ok(Ok((folders, kind, batch, output)))
+    })?;
+    let (folders, kind, batch, output) = match answers {
+        Ok(answers) => answers,
+        Err(code) => return Ok(code),
     };
-    let output = args.ask_output("Chemin de sortie (Entrée = à côté du dossier source) : ")?;
     let groups: Vec<&[PathBuf]> = match batch {
         Batch::Single => vec![&folders],
         Batch::Separate => folders.chunks(1).collect(),
@@ -311,7 +350,7 @@ fn compress(args: &Cli) -> io::Result<u8> {
     for group in groups {
         failed |= !compress_one(args, group, kind, output.as_deref())?;
         if interrupt::requested() {
-            println!("\n[Interruption] Opération annulée. Archive partielle supprimée.");
+            say!("\n[Interruption] Opération annulée. Archive partielle supprimée.");
             return Ok(130);
         }
     }
@@ -332,7 +371,12 @@ fn find_archives(folder: &Path, recursive: bool) -> io::Result<Vec<PathBuf>> {
 }
 
 fn decompress(args: &Cli) -> io::Result<u8> {
-    let paths = args.paths("📦 Archive ou dossier d'archives à décompresser : ")?;
+    let paths = args.paths(
+        Question::new("Archive")
+            .hint("Glissez ici une archive, ou un dossier qui en contient.")
+            .check(&exists),
+        "📦 Archive ou dossier d'archives à décompresser : ",
+    )?;
     let [input] = &paths[..] else {
         return usage_error("Indiquez une seule archive ou un seul dossier d'archives.");
     };
@@ -346,6 +390,7 @@ fn decompress(args: &Cli) -> io::Result<u8> {
             && !args.recursive
             && args.interactive()
             && ask_yes_no(
+                "Chercher plus loin",
                 "Aucune archive au 1er niveau. Chercher dans les sous-dossiers ?",
                 false,
             )?
@@ -353,13 +398,13 @@ fn decompress(args: &Cli) -> io::Result<u8> {
             archives = find_archives(input, true)?;
         }
         if archives.is_empty() {
-            println!(
+            say!(
                 "[Info] Aucune archive (.zip, .tar.xz, .txz) dans '{}'.",
                 input.display()
             );
             return Ok(0);
         }
-        println!("[Analyse] {} archive(s) détectée(s).", archives.len());
+        say!("[Analyse] {} archive(s) détectée(s).", archives.len());
         archives
     } else if detect(input).is_some() {
         vec![input.clone()]
@@ -368,11 +413,18 @@ fn decompress(args: &Cli) -> io::Result<u8> {
             "Format non pris en charge. Utilisez une archive .zip, .tar.xz ou .txz.",
         );
     };
-    let output = args.ask_output("Dossier de destination (Entrée = à côté des archives) : ")?;
+    let output = args.ask_output(
+        "à côté de l'archive",
+        "Dossier de destination (Entrée = à côté des archives) : ",
+    )?;
     let subfolder = !args.no_subfolder
         && (!batch
             || !args.interactive()
-            || ask_yes_no("Créer un sous-dossier pour chaque archive ?", true)?);
+            || ask_yes_no(
+                "Un dossier par archive",
+                "Créer un sous-dossier pour chaque archive ?",
+                true,
+            )?);
     let parent = if batch {
         input
     } else {
@@ -392,44 +444,44 @@ fn decompress(args: &Cli) -> io::Result<u8> {
         } else {
             root.to_path_buf()
         };
-        println!("[Archive] {}", archive.display());
+        say!("[Archive] {}", archive.display());
         match extract::extract(archive, root, &target, args.workers(), !args.quiet) {
             Ok(outcome) if outcome.already_extracted => {
-                println!("  -> Déjà extraite à l'identique dans {}", target.display());
+                say!("  -> Déjà extraite à l'identique dans {}", target.display());
             }
             Ok(outcome) => {
-                println!("  -> Extraite dans {}", target.display());
+                say!("  -> Extraite dans {}", target.display());
                 total.add(&outcome);
             }
             Err(_) if interrupt::requested() => {
-                println!("\n[Interruption] Opération annulée. Extraction partielle supprimée.");
+                say!("\n[Interruption] Opération annulée. Extraction partielle supprimée.");
                 return Ok(130);
             }
             Err(error) => {
                 failures += 1;
-                println!("  -> [Erreur] {error}");
+                say!("  -> [Erreur] {error}");
             }
         }
     }
     title("BILAN DE LA DÉCOMPRESSION");
-    println!(
+    say!(
         "Archives traitées   : {}/{}",
         archives.len() - failures,
         archives.len()
     );
-    println!("Nouveaux fichiers   : {}", total.created);
+    say!("Nouveaux fichiers   : {}", total.created);
     if total.identical > 0 {
-        println!("Fichiers identiques : {} (non dupliqués)", total.identical);
+        say!("Fichiers identiques : {} (non dupliqués)", total.identical);
     }
     if total.renamed > 0 {
-        println!("Fichiers renommés   : {} (conflits évités)", total.renamed);
+        say!("Fichiers renommés   : {} (conflits évités)", total.renamed);
     }
-    println!("Taille extraite     : {}", format_size(total.size));
-    println!(
+    say!("Taille extraite     : {}", format_size(total.size));
+    say!(
         "Temps total         : {:.2} s",
         started.elapsed().as_secs_f64()
     );
-    println!("Emplacement         : {}\n{LINE}", root.display());
+    say!("Emplacement         : {}\n{LINE}", root.display());
     Ok(u8::from(failures > 0))
 }
 
@@ -447,9 +499,17 @@ pub fn run(arguments: &[String]) -> io::Result<u8> {
     let action = match (action, &args.input[..]) {
         (Some(action), _) => action,
         (None, []) => {
-            println!("1. Compresser un dossier");
-            println!("2. Décompresser une archive ou un dossier d'archives");
-            match &*ask("\nVotre choix (1 ou 2) : ")? {
+            plain!("1. Compresser un dossier");
+            plain!("2. Décompresser une archive ou un dossier d'archives");
+            let options = [
+                ("1", "Compresser", "Un dossier ou plusieurs."),
+                (
+                    "2",
+                    "Décompresser",
+                    "Une archive, ou un dossier d'archives.",
+                ),
+            ];
+            match &*Question::new("Action").choose("\nVotre choix (1 ou 2) : ", &options)? {
                 "1" => Action::Compress,
                 "2" => Action::Decompress,
                 _ => return usage_error("Choix invalide."),

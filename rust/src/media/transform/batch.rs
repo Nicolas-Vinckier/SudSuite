@@ -74,12 +74,12 @@ pub fn process(
             }
             Some(Err(error)) => {
                 stats.errors += 1;
-                println!("❌ {} : {error}", path.display());
+                say!("❌ {} : {error}", path.display());
             }
         }
     }
     if interrupt::requested() {
-        println!("\n⚠️ Interruption : les images restantes n'ont pas été traitées.");
+        say!("\n⚠️ Interruption : les images restantes n'ont pas été traitées.");
     }
     stats.seconds = started.elapsed().as_secs_f64();
     stats
@@ -89,35 +89,35 @@ impl Stats {
     /// Affiche le bilan et renvoie le code de sortie.
     pub fn report(&self, label: &str, output: Option<&Path>) -> u8 {
         let line = "=".repeat(45);
-        println!("\n{line}\n📊 BILAN DE L'OPÉRATION\n{line}");
-        println!("✅ {label} : {}/{}", self.done, self.total);
+        say!("\n{line}\n📊 BILAN DE L'OPÉRATION\n{line}");
+        say!("✅ {label} : {}/{}", self.done, self.total);
         if self.skipped > 0 {
-            println!("⏩ Fichiers ignorés : {}", self.skipped);
+            say!("⏩ Fichiers ignorés : {}", self.skipped);
         }
         if self.errors > 0 {
-            println!("⚠️  Erreurs : {}", self.errors);
+            say!("⚠️  Erreurs : {}", self.errors);
         }
         if self.animated > 0 {
-            println!(
+            say!(
                 "⚠️  Animations réduites à leur première image : {}",
                 self.animated
             );
         }
-        println!("⏱️  Temps écoulé : {:.2} secondes", self.seconds);
-        println!("📦 Taille initiale : {}", format_size(self.original));
-        println!("📦 Taille finale : {}", format_size(self.size));
+        say!("⏱️  Temps écoulé : {:.2} secondes", self.seconds);
+        say!("📦 Taille initiale : {}", format_size(self.original));
+        say!("📦 Taille finale : {}", format_size(self.size));
         let percent =
             100.0 * self.original.abs_diff(self.size) as f64 / self.original.max(1) as f64;
         let change = format_size(self.original.abs_diff(self.size));
         match self.size.cmp(&self.original) {
-            std::cmp::Ordering::Less => println!("📉 Gain d'espace : {change} ({percent:.1} %)"),
-            std::cmp::Ordering::Greater => println!("📈 Augmentation : {change} ({percent:.1} %)"),
-            std::cmp::Ordering::Equal => println!("➖ Variation : aucune"),
+            std::cmp::Ordering::Less => say!("📉 Gain d'espace : {change} ({percent:.1} %)"),
+            std::cmp::Ordering::Greater => say!("📈 Augmentation : {change} ({percent:.1} %)"),
+            std::cmp::Ordering::Equal => say!("➖ Variation : aucune"),
         }
         if let Some(output) = output {
-            println!("📂 Sortie : {}", output.display());
+            say!("📂 Sortie : {}", output.display());
         }
-        println!("{line}");
+        say!("{line}");
         if interrupt::requested() {
             130
         } else {

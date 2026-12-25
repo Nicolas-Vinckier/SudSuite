@@ -9,9 +9,10 @@ use std::path::{Path, PathBuf};
 use super::batch::process;
 use super::questions::ask_quality;
 use super::{file_name, file_size, inputs};
-use crate::core::console::{ask, ask_choice, ask_yes_no, print_banner};
+use crate::core::console::{ask, ask_yes_no, print_banner};
 use crate::core::files::atomic_write;
 use crate::core::format::format_size;
+use crate::core::question::Question;
 use crate::core::screen::interactive;
 use crate::media::image::workers;
 use engine::{outputs, Settings, EXTENSIONS};
@@ -20,12 +21,15 @@ fn ask_settings() -> io::Result<Settings> {
     println!("\n🎨 MODE DE COMPRESSION");
     println!("1. SANS PERTE : optimisation sans dégradation");
     println!("2. AVEC PERTE : qualité réduite, fichier beaucoup plus léger");
-    if ask_choice("\nVotre choix (1 ou 2) : ", &[true, false])? {
+    if Question::new("Mode").pick(
+        "\nVotre choix (1 ou 2) : ",
+        &[(true, "Sans perte", ""), (false, "Avec perte", "")],
+    )? {
         return Ok(Settings::Lossless);
     }
     Ok(Settings::Lossy {
         quality: ask_quality(70)?,
-        webp: ask_yes_no("Convertir en WebP pour un gain maximum ?", true)?,
+        webp: ask_yes_no("WebP", "Convertir en WebP pour un gain maximum ?", true)?,
     })
 }
 
@@ -84,7 +88,13 @@ pub fn run(arguments: &[String]) -> io::Result<u8> {
         Ok(inputs) => inputs.files,
         Err(code) => return Ok(code),
     };
-    if files.len() > 1 && ask_yes_no("\n📦 Appliquer les mêmes réglages à toutes ?", false)? {
+    if files.len() > 1
+        && ask_yes_no(
+            "Tout le lot",
+            "\n📦 Appliquer les mêmes réglages à toutes ?",
+            false,
+        )?
+    {
         println!("\n--- Réglages choisis sur la première image ---");
         return Ok(match compress_one(&files[0])? {
             Some(settings) => compress_all(&files, settings),

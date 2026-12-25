@@ -9,6 +9,7 @@ use super::questions::{ask_resize, confirm};
 use super::{file_size, inputs, parent, stem};
 use crate::core::console::print_banner;
 use crate::core::files::{atomic_write, Names};
+use crate::core::question::steps;
 use crate::media::image::resize::resize;
 use crate::media::image::save::{encode, Format, Mode};
 use crate::media::image::{read, workers_for};
@@ -17,24 +18,29 @@ const EXTENSIONS: [&str; 7] = ["png", "jpeg", "jpg", "webp", "bmp", "tiff", "svg
 
 pub fn run(arguments: &[String]) -> io::Result<u8> {
     print_banner("SudResizer");
-    let inputs = match inputs("resize", arguments, &EXTENSIONS)? {
-        Ok(inputs) => inputs,
+    let answers = steps(|| {
+        let inputs = match inputs("resize", arguments, &EXTENSIONS)? {
+            Ok(inputs) => inputs,
+            Err(code) => return Ok(Err(code)),
+        };
+        let (target, method) = ask_resize(&inputs.files)?;
+        let single = inputs.files.len() == 1;
+        let folder = if single {
+            parent(&inputs.files[0]).to_path_buf()
+        } else {
+            inputs.sibling_folder("_resized", "resized")
+        };
+        say!("\n📂 Dossier de sortie : {}", folder.display());
+        let prompt = format!("🚀 Prêt à traiter {} image(s) ?", inputs.files.len());
+        if !confirm("Redimensionner", &prompt)? {
+            return Ok(Err(0));
+        }
+        Ok(Ok((inputs, target, method, single, folder)))
+    })?;
+    let (inputs, target, method, single, folder) = match answers {
+        Ok(answers) => answers,
         Err(code) => return Ok(code),
     };
-    let (target, method) = ask_resize(&inputs.files)?;
-    let single = inputs.files.len() == 1;
-    let folder = if single {
-        parent(&inputs.files[0]).to_path_buf()
-    } else {
-        inputs.sibling_folder("_resized", "resized")
-    };
-    println!("\n📂 Dossier de sortie : {}", folder.display());
-    if !confirm(&format!(
-        "🚀 Prêt à traiter {} image(s) ?",
-        inputs.files.len()
-    ))? {
-        return Ok(0);
-    }
     let date = Local::now().format("%Y%m%d_%H%M%S").to_string();
     let names = Names::default();
     let pixels = u64::from(target.0.unwrap_or(0)) * u64::from(target.1.unwrap_or(0));

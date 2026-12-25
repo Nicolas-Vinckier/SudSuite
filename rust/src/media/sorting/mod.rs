@@ -10,9 +10,10 @@ use std::path::{Path, PathBuf};
 use clap::Parser;
 use serde_json::{json, Value};
 
-use crate::core::console::{ask, ask_choice, parse_args, print_banner};
+use crate::core::console::{parse_args, print_banner};
 use crate::core::files::{atomic_write_json, clean_input_path, expand_user, resolve};
 use crate::core::launcher::data_folder;
+use crate::core::question::{steps, Question};
 use date::{detect_format, Mode, NameFormat};
 use moves::{count, media_files, Content};
 
@@ -81,7 +82,7 @@ fn load_config() -> io::Result<Option<Config>> {
     };
     let config = Config::parse(&data);
     if config.is_none() {
-        println!("⚠️  Fichier de configuration invalide. Création d'une nouvelle configuration.");
+        say!("⚠️  Fichier de configuration invalide. Création d'une nouvelle configuration.");
     }
     Ok(config)
 }
@@ -94,53 +95,85 @@ fn ask_name_format(source: &Path, files: &[PathBuf]) -> io::Result<NameFormat> {
         .collect();
     match detect_format(names.iter().map(|name| &**name)) {
         Some(format) => {
-            println!(
+            say!(
                 "\n🔍 Analyse des noms de fichiers dans '{}'...",
                 source.display()
             );
-            println!("Format de date détecté : {}", format.name());
-            let answer = ask("Est-ce correct ? (o/n) : ")?.to_lowercase();
+            say!("Format de date détecté : {}", format.name());
+            let answer = Question::new("Est-ce correct ?")
+                .yes_no("Est-ce correct ? (o/n) : ")?
+                .to_lowercase();
             if matches!(answer.as_str(), "o" | "oui") {
                 return Ok(format);
             }
         }
-        None => println!("\nℹ️  Aucune date reconnue dans les noms de fichiers."),
+        None => say!("\nℹ️  Aucune date reconnue dans les noms de fichiers."),
     }
-    println!("\nVeuillez choisir le format de date utilisé dans vos noms de fichiers :");
-    println!("1) AAAAMMDD (ex: 20231231)");
-    println!("2) DDMMAAAA (ex: 31122023)");
-    println!("3) MMDDAAAA (ex: 12312023)");
-    ask_choice("Votre choix (1, 2 ou 3) : ", &NameFormat::ALL)
+    plain!("\nVeuillez choisir le format de date utilisé dans vos noms de fichiers :");
+    plain!("1) AAAAMMDD (ex: 20231231)");
+    plain!("2) DDMMAAAA (ex: 31122023)");
+    plain!("3) MMDDAAAA (ex: 12312023)");
+    Question::new("Format des noms").pick(
+        "Votre choix (1, 2 ou 3) : ",
+        &[
+            (NameFormat::ALL[0], "AAAAMMJJ", "20231231"),
+            (NameFormat::ALL[1], "JJMMAAAA", "31122023"),
+            (NameFormat::ALL[2], "MMJJAAAA", "12312023"),
+        ],
+    )
 }
 
-fn ask_folder(label: &str, default: &str) -> io::Result<PathBuf> {
-    let answer = ask(&format!(
-        "Dossier {label} (laisser vide pour '{default}') : "
-    ))?;
+fn ask_folder(title: &str, label: &str, default: &str) -> io::Result<PathBuf> {
+    let shown = std::path::absolute(default)?.display().to_string();
+    let answer = Question::new(title)
+        .hint("Glissez un dossier ici, ou laissez vide pour garder le dossier proposé.")
+        .default(&shown)
+        .text(&format!(
+            "Dossier {label} (laisser vide pour '{default}') : "
+        ))?;
     let answer = clean_input_path(&answer);
     let folder = if answer.is_empty() { default } else { &answer };
     std::path::absolute(expand_user(folder))
 }
 
 fn configure() -> io::Result<Config> {
-    println!("\n--- Configuration du tri des médias ---");
-    let source = ask_folder("source", "Source_photo")?;
-    let destination = ask_folder("de destination", "Destination_photo")?;
-    println!("\nComment souhaitez-vous extraire la date des fichiers ?");
-    println!("1) Par la date de modification du fichier (recommandé pour les transferts simples)");
-    println!("2) Par la date de création du fichier");
-    println!(
+    plain!("\n--- Configuration du tri des médias ---");
+    let config = steps(|| {
+        let source = ask_folder("Photos à trier", "source", "Source_photo")?;
+        let destination = ask_folder("Ranger dans", "de destination", "Destination_photo")?;
+        plain!("\nComment souhaitez-vous extraire la date des fichiers ?");
+        plain!(
+            "1) Par la date de modification du fichier (recommandé pour les transferts simples)"
+        );
+        plain!("2) Par la date de création du fichier");
+        plain!(
         "3) Par le nom du fichier (idéal pour les photos de téléphone, ex: IMG_20230101_120000.jpg)"
     );
-    let mode = ask_choice("Votre choix (1, 2 ou 3) : ", &Mode::ALL)?;
-    let config = Config {
-        source,
-        destination,
-        mode,
-        format: None,
-    };
+        let mode = Question::new("Date utilisée").pick(
+            "Votre choix (1, 2 ou 3) : ",
+            &[
+                (
+                    Mode::Modified,
+                    "Modification",
+                    "Recommandé pour un simple transfert.",
+                ),
+                (Mode::Created, "Création", "Date de création du fichier."),
+                (
+                    Mode::Name,
+                    "Nom du fichier",
+                    "Photos de téléphone, comme IMG_20230101_120000.",
+                ),
+            ],
+        )?;
+        Ok(Config {
+            source,
+            destination,
+            mode,
+            format: None,
+        })
+    })?;
     config.save()?;
-    println!("Configuration sauvegardée dans {}", config_file().display());
+    say!("Configuration sauvegardée dans {}", config_file().display());
     Ok(config)
 }
 
@@ -151,7 +184,7 @@ fn complete(config: &mut Config) -> io::Result<()> {
     }
     let files = media_files(&config.source);
     if files.is_empty() {
-        println!("\nℹ️  Aucun média dans la source. Le format sera demandé lors du premier tri.");
+        say!("\nℹ️  Aucun média dans la source. Le format sera demandé lors du premier tri.");
         return Ok(());
     }
     config.format = Some(ask_name_format(&config.source, &files)?);
@@ -185,55 +218,58 @@ fn full_cleaning(config: &Config) -> io::Result<u8> {
         count(folder, &mut content);
     }
     let line = "!".repeat(50);
-    println!("\n{line}\nATTENTION : CETTE ACTION EST IRRÉVERSIBLE\n{line}");
-    println!("\nCette opération va supprimer :");
-    println!(
+    say!("\n{line}\nATTENTION : CETTE ACTION EST IRRÉVERSIBLE\n{line}");
+    say!("\nCette opération va supprimer :");
+    say!(
         "  - Le fichier de configuration : {}",
         config_file().display()
     );
-    println!("  - Dossier source      : '{}'", config.source.display());
-    println!(
+    say!("  - Dossier source      : '{}'", config.source.display());
+    say!(
         "  - Dossier destination : '{}'",
         config.destination.display()
     );
-    println!("\nBILAN DE SUPPRESSION :");
-    println!(
+    say!("\nBILAN DE SUPPRESSION :");
+    say!(
         "  - {} fichiers seront SUPPRIMÉS DÉFINITIVEMENT.",
         content.files
     );
     if content.others > 0 {
-        println!(
+        say!(
             "    ⚠️  dont {} qui ne sont ni des photos ni des vidéos.",
             content.others
         );
     }
-    println!(
+    say!(
         "  - {} dossiers seront SUPPRIMÉS DÉFINITIVEMENT.",
         content.folders
     );
-    let answer = ask(
-        "\nÊtes-vous ABSOLUMENT sûr de vouloir tout supprimer ? (écrire 'OUI' en majuscules) : ",
-    )?;
+    let answer = Question::new("Tout supprimer")
+        .hint("Définitif, sans corbeille. Écrivez OUI en majuscules pour confirmer.")
+        .default("non")
+        .text(
+            "\nÊtes-vous ABSOLUMENT sûr de vouloir tout supprimer ? (écrire 'OUI' en majuscules) : ",
+        )?;
     if answer != "OUI" {
-        println!("\nOpération annulée. Rien n'a été supprimé.");
+        say!("\nOpération annulée. Rien n'a été supprimé.");
         return Ok(0);
     }
     let mut failed = false;
     for folder in folders {
         match fs::remove_dir_all(folder) {
-            Ok(()) => println!("Suppression de : {} [OK]", folder.display()),
+            Ok(()) => say!("Suppression de : {} [OK]", folder.display()),
             Err(error) => {
                 failed = true;
-                println!("❌ Impossible de supprimer {} : {error}", folder.display());
+                say!("❌ Impossible de supprimer {} : {error}", folder.display());
             }
         }
     }
     if failed {
-        println!("\n⚠️  Nettoyage incomplet. La configuration est conservée pour réessayer.");
+        say!("\n⚠️  Nettoyage incomplet. La configuration est conservée pour réessayer.");
         return Ok(1);
     }
     fs::remove_file(config_file())?;
-    println!("\n✅ Nettoyage terminé. Tout a été réinitialisé.");
+    say!("\n✅ Nettoyage terminé. Tout a été réinitialisé.");
     Ok(0)
 }
 
@@ -252,26 +288,34 @@ pub fn run(arguments: &[String]) -> io::Result<u8> {
     }
     let mut config = match load_config()? {
         Some(config) => {
-            println!("\nUne configuration existante a été trouvée :");
-            println!("  - Dossier source      : {}", config.source.display());
-            println!("  - Dossier destination : {}", config.destination.display());
-            println!("  - Mode de tri         : {}", config.mode.name());
+            say!("\nUne configuration existante a été trouvée :");
+            say!("  - Dossier source      : {}", config.source.display());
+            say!("  - Dossier destination : {}", config.destination.display());
+            say!("  - Mode de tri         : {}", config.mode.name());
             if config.mode == Mode::Name {
                 let format = config.format.map_or("à définir", NameFormat::name);
-                println!("  - Format de nom       : {format}");
+                say!("  - Format de nom       : {format}");
             }
-            println!("\nQue voulez-vous faire ?");
-            println!("1) Utiliser la configuration présente");
-            println!("2) Recommencer la configuration");
-            println!("3) Tri inverse (déplacer Destination -> Source)");
-            println!("4) Nettoyage complet (TOUT SUPPRIMER : photos + configuration)");
+            plain!("\nQue voulez-vous faire ?");
+            plain!("1) Utiliser la configuration présente");
+            plain!("2) Recommencer la configuration");
+            plain!("3) Tri inverse (déplacer Destination -> Source)");
+            plain!("4) Nettoyage complet (TOUT SUPPRIMER : photos + configuration)");
             let actions = [
-                Action::Sort,
-                Action::Configure,
-                Action::Restore,
-                Action::Clean,
+                (Action::Sort, "Trier", "Avec ces réglages."),
+                (Action::Configure, "Changer les réglages", ""),
+                (
+                    Action::Restore,
+                    "Tri inverse",
+                    "Remet les fichiers dans le dossier source.",
+                ),
+                (
+                    Action::Clean,
+                    "Tout supprimer",
+                    "Photos et réglages, définitivement.",
+                ),
             ];
-            match ask_choice("Votre choix (1, 2, 3 ou 4) : ", &actions)? {
+            match Question::new("Action").pick("Votre choix (1, 2, 3 ou 4) : ", &actions)? {
                 Action::Sort => config,
                 Action::Configure => configure()?,
                 Action::Restore => return moves::restore(&config),
@@ -279,12 +323,12 @@ pub fn run(arguments: &[String]) -> io::Result<u8> {
             }
         }
         None => {
-            println!("\nCréation d'une nouvelle configuration.");
+            say!("\nCréation d'une nouvelle configuration.");
             configure()?
         }
     };
     complete(&mut config)?;
-    println!("\n--- Lancement du tri ---");
+    say!("\n--- Lancement du tri ---");
     moves::sort(&config)
 }
 

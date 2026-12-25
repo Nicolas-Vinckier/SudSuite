@@ -8,8 +8,10 @@ use std::path::PathBuf;
 use clap::{Parser, ValueEnum};
 use qrcodegen::QrCodeEcc;
 
-use crate::core::console::{ask, ask_path, ask_yes_no, parse_args, print_banner};
+use crate::core::console::{ask_yes_no, parse_args, print_banner};
 use crate::core::files::{atomic_write, clean_input_path, expand_user, unique_path};
+use crate::core::question::{exists, is_cancel, required, steps, Question};
+use crate::core::screen::interactive;
 use crate::media::image::extension;
 use crate::media::image::save::{encode, Format, Mode};
 
@@ -177,7 +179,10 @@ fn path(value: &str) -> PathBuf {
 }
 
 fn ask_data() -> io::Result<String> {
-    let data = ask("Contenu du QR code (URL, texte, Wi-Fi, vCard...) : ")?;
+    let data = Question::new("Contenu")
+        .hint("Une adresse web, un texte, un accès Wi-Fi, une vCard...")
+        .check(&required)
+        .text("Contenu du QR code (URL, texte, Wi-Fi, vCard...) : ")?;
     if data.is_empty() {
         return Err(io::Error::other("Aucun contenu à encoder."));
     }
@@ -223,14 +228,25 @@ fn ask_value<T: std::fmt::Display>(
     parse: impl Fn(&str) -> Option<T>,
     expected: &str,
 ) -> io::Result<T> {
+    let shown = default.to_string();
+    let hint = format!("Valeur attendue : {expected}.");
     loop {
-        let answer = ask(&format!("{prompt} [{default}] : "))?;
+        let answer = Question::new(prompt)
+            .hint(&hint)
+            .default(&shown)
+            .check(&|answer| {
+                if answer.is_empty() || parse(answer).is_some() {
+                    return Ok(());
+                }
+                Err(hint.clone())
+            })
+            .text(&format!("{prompt} [{shown}] : "))?;
         if answer.is_empty() {
             return Ok(default);
         }
         match parse(&answer) {
             Some(value) => return Ok(value),
-            None => println!("Valeur attendue : {expected}."),
+            None => say!("Valeur attendue : {expected}."),
         }
     }
 }
@@ -256,8 +272,28 @@ fn ask_option<T: Copy + PartialEq>(
     options: &[(T, &str)],
     default: T,
 ) -> io::Result<T> {
+    if interactive() {
+        let numbers: Vec<String> = (1..=options.len()).map(|n| n.to_string()).collect();
+        let shown: Vec<_> = numbers
+            .iter()
+            .zip(options)
+            .map(|(number, (_, label))| {
+                let (name, detail) = label.split_once(" - ").unwrap_or((label, ""));
+                (
+                    &**number,
+                    if name == "advanced" { "avancé" } else { name },
+                    detail,
+                )
+            })
+            .collect();
+        let position = options.iter().position(|(option, _)| *option == default);
+        let default = position.map_or("1", |index| &numbers[index]);
+        let answer = Question::new(prompt).default(default).choose("", &shown)?;
+        let index = numbers.iter().position(|number| *number == answer);
+        return Ok(options[index.unwrap_or(0)].0);
+    }
     for (index, (_, label)) in options.iter().enumerate() {
-        println!("{}. {label}", index + 1);
+        plain!("{}. {label}", index + 1);
     }
     let position = options
         .iter()
@@ -268,7 +304,7 @@ fn ask_option<T: Copy + PartialEq>(
 }
 
 fn ask_rendering(config: &mut Config) -> io::Result<()> {
-    println!("\n--- Rendu ---");
+    plain!("\n--- Rendu ---");
     let formats = [
         (Output::Png, "png"),
         (Output::Webp, "webp"),
@@ -281,28 +317,42 @@ fn ask_rendering(config: &mut Config) -> io::Result<()> {
     style.fill = ask_value("Couleur du QR", style.fill.clone(), color, expected)?;
     style.background = ask_value("Couleur du fond", style.background.clone(), color, expected)?;
     if config.format != Output::Jpeg {
-        style.transparent = ask_yes_no("Fond transparent", false)?;
+        style.transparent = ask_yes_no("Fond transparent", "Fond transparent", false)?;
     }
     style.box_size = ask_number("Taille des modules en pixels", style.box_size, 2, 40)?;
     style.border = ask_number("Marge autour du QR", style.border, 0, 20)?;
-    println!("\n--- Fiabilité ---");
+    plain!("\n--- Fiabilité ---");
     let levels = Correction::ALL.map(|level| (level, level.describe()));
     config.correction = ask_option("Correction d'erreur", &levels, config.correction)?;
     Ok(())
 }
 
 fn ask_advanced(config: &mut Config) -> io::Result<()> {
-    println!("\n--- Options avancées ---");
-    if ask_yes_no("Forcer une version QR précise", false)? {
+    plain!("\n--- Options avancées ---");
+    if ask_yes_no("Version imposée", "Forcer une version QR précise", false)? {
         let minimum = render::matrix(&config.data, config.correction.level(), None)?.version();
-        println!("Version minimale pour ce contenu : {}", minimum.value());
+        say!("Version minimale pour ce contenu : {}", minimum.value());
         let minimum = u32::from(minimum.value());
         config.version = Some(ask_number("Version QR", minimum, minimum, 40)? as u8);
     }
-    config.style.rounded = ask_yes_no("Modules arrondis", false)?;
-    config.style.logo = ask_path("Logo central, vide pour aucun")?
-        .as_deref()
-        .map(path);
+    config.style.rounded = ask_yes_no("Modules arrondis", "Modules arrondis", false)?;
+    config.style.logo = match Question::new("Logo central")
+        .hint("Glissez une image, ou laissez vide.")
+        .check(&|answer| {
+            if answer.is_empty() {
+                return Ok(());
+            }
+            exists(answer)
+        })
+        .text("Logo central, vide pour aucun (0 = retour) : ")?
+        .trim_matches(['"', '\''])
+        .trim()
+    {
+        "" | "0" => None,
+        logo => Some(logo.to_string()),
+    }
+    .as_deref()
+    .map(path);
     if config.style.logo.is_some() {
         config.style.logo_ratio = ask_value(
             "Taille du logo, ratio du QR",
@@ -311,8 +361,12 @@ fn ask_advanced(config: &mut Config) -> io::Result<()> {
             "un nombre entre 0 et 0.35",
         )?;
         if matches!(config.correction, Correction::L | Correction::M) {
-            println!("Conseil : avec un logo, Q ou H est plus fiable.");
-            if ask_yes_no("Passer automatiquement en correction H", true)? {
+            say!("Conseil : avec un logo, Q ou H est plus fiable.");
+            if ask_yes_no(
+                "Correction maximale",
+                "Passer automatiquement en correction H",
+                true,
+            )? {
                 config.correction = Correction::H;
                 // La version choisie peut devenir trop petite.
                 config.version = None;
@@ -324,7 +378,7 @@ fn ask_advanced(config: &mut Config) -> io::Result<()> {
 
 fn ask_config() -> io::Result<Config> {
     let data = ask_data()?;
-    println!("\n--- Niveau de personnalisation ---");
+    plain!("\n--- Niveau de personnalisation ---");
     let presets = [
         (
             Preset::Simple,
@@ -348,17 +402,27 @@ fn ask_config() -> io::Result<Config> {
     if preset == Preset::Advanced {
         ask_advanced(&mut config)?;
     }
-    println!("\n--- Sortie ---");
-    let folder = clean_input_path(&ask("Dossier de sortie [QR_Codes] : ")?);
+    plain!("\n--- Sortie ---");
+    let folder = clean_input_path(
+        &Question::new("Dossier de sortie")
+            .default("QR_Codes")
+            .text("Dossier de sortie [QR_Codes] : ")?,
+    );
     let folder = path(if folder.is_empty() {
         "QR_Codes"
     } else {
         &folder
     });
-    let name = ask("Nom du fichier sans extension [qr_code] : ")?;
+    let name = Question::new("Nom du fichier")
+        .default("qr_code")
+        .text("Nom du fichier sans extension [qr_code] : ")?;
     let name = if name.is_empty() { "qr_code" } else { &name };
     config.output = folder.join(format!("{name}.{}", config.format.format().extension()));
-    config.overwrite = ask_yes_no("Remplacer le fichier s'il existe", false)?;
+    config.overwrite = ask_yes_no(
+        "Remplacer si présent",
+        "Remplacer le fichier s'il existe",
+        false,
+    )?;
     Ok(config)
 }
 
@@ -391,19 +455,21 @@ pub fn run(arguments: &[String]) -> io::Result<u8> {
         Err(code) => return Ok(code),
     };
     let config = if arguments.is_empty() {
-        ask_config()
+        steps(ask_config)
     } else {
         config_from_args(args)
     };
     match config.and_then(|config| Ok((generate(&config)?, config.correction))) {
         Ok((output, correction)) => {
-            println!("QR code créé : {}", output.display());
-            println!("Correction d'erreur : {}", correction.describe());
+            say!("QR code créé : {}", output.display());
+            say!("Correction d'erreur : {}", correction.describe());
             Ok(0)
         }
-        Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => Err(error),
+        Err(error) if error.kind() == io::ErrorKind::UnexpectedEof || is_cancel(&error) => {
+            Err(error)
+        }
         Err(error) => {
-            println!("Erreur : {error}");
+            say!("Erreur : {error}");
             Ok(2)
         }
     }

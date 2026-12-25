@@ -10,9 +10,10 @@ use std::path::PathBuf;
 use chrono::Local;
 use clap::Parser;
 
-use crate::core::console::{ask, ask_path, parse_args, print_banner};
+use crate::core::console::{ask_path, parse_args, print_banner};
 use crate::core::files::{clean_input_path, expand_user};
 use crate::core::format::format_size;
+use crate::core::question::Question;
 use scan::Group;
 
 #[derive(Parser)]
@@ -38,19 +39,19 @@ fn print_groups(title: &str, groups: &[Group]) {
     if groups.is_empty() {
         return;
     }
-    println!("\n{title}");
+    say!("\n{title}");
     for (index, group) in groups.iter().enumerate() {
         let suffix = group
             .distance
             .map(|distance| format!(" — distance max {distance}"))
             .unwrap_or_default();
-        println!(
+        say!(
             "\n  Groupe {} ({} récupérables){suffix}",
             index + 1,
             format_size(group.recoverable_bytes())
         );
         for file in &group.files {
-            println!("    • {} ({})", file.path.display(), format_size(file.size));
+            say!("    • {} ({})", file.path.display(), format_size(file.size));
         }
     }
 }
@@ -62,7 +63,10 @@ fn quarantine_destination(cli: &Cli) -> io::Result<Option<PathBuf>> {
         return Ok((!folder.is_empty()).then(|| expand_user(&folder)));
     }
     if !cli.yes {
-        let answer = ask("\nDéplacer les copies exactes en quarantaine ? [o/N] : ")?;
+        let answer = Question::new("Mettre de côté")
+            .hint("Déplace les copies exactes en quarantaine ; un exemplaire reste en place.")
+            .default("n")
+            .yes_no("\nDéplacer les copies exactes en quarantaine ? [o/N] : ")?;
         if !matches!(answer.to_lowercase().as_str(), "o" | "oui") {
             return Ok(None);
         }
@@ -78,7 +82,7 @@ pub fn run(arguments: &[String]) -> io::Result<u8> {
         Err(code) => return Ok(code),
     };
     let paths = if cli.paths.is_empty() {
-        match ask_path("📂 Fichier ou dossier à analyser")? {
+        match ask_path("Source", "📂 Fichier ou dossier à analyser")? {
             Some(path) => vec![path],
             None => return Ok(0),
         }
@@ -92,11 +96,11 @@ pub fn run(arguments: &[String]) -> io::Result<u8> {
         .map(|path| expand_user(&path))
         .collect();
     if !paths.iter().any(|path| path.exists()) {
-        println!("❌ Aucun chemin valide à analyser.");
+        say!("❌ Aucun chemin valide à analyser.");
         return Ok(2);
     }
 
-    println!("🔍 Analyse des tailles et empreintes...");
+    say!("🔍 Analyse des tailles et empreintes...");
     let report = scan::scan_duplicates(&paths, cli.similar.then_some(cli.threshold));
     print_groups("📎 Doublons exacts", &report.exact_groups);
     print_groups(
@@ -109,17 +113,17 @@ pub fn run(arguments: &[String]) -> io::Result<u8> {
         .iter()
         .map(Group::recoverable_bytes)
         .sum();
-    println!("\n{}", "=".repeat(52));
-    println!("📊 Fichiers analysés : {}", report.scanned_files);
-    println!("📚 Groupes exacts : {}", report.exact_groups.len());
-    println!("💾 Espace récupérable sûr : {}", format_size(recoverable));
+    say!("\n{}", "=".repeat(52));
+    say!("📊 Fichiers analysés : {}", report.scanned_files);
+    say!("📚 Groupes exacts : {}", report.exact_groups.len());
+    say!("💾 Espace récupérable sûr : {}", format_size(recoverable));
     if !report.errors.is_empty() {
-        println!("⚠️  Fichiers non analysés : {}", report.errors.len());
+        say!("⚠️  Fichiers non analysés : {}", report.errors.len());
         for error in report.errors.iter().take(10) {
-            println!("    • {error}");
+            say!("    • {error}");
         }
     }
-    println!("{}", "=".repeat(52));
+    say!("{}", "=".repeat(52));
 
     if report.exact_groups.is_empty() {
         return Ok(0);
@@ -128,17 +132,17 @@ pub fn run(arguments: &[String]) -> io::Result<u8> {
         return Ok(0);
     };
     let result = quarantine::quarantine(&report.exact_groups, &destination)?;
-    println!(
+    say!(
         "✅ {} fichier(s) déplacé(s) vers {}",
         result.moved_files,
         result.destination.display()
     );
     for path in &result.changed {
-        println!(
+        say!(
             "⚠️  Laissé en place, modifié depuis l'analyse : {}",
             path.display()
         );
     }
-    println!("↩️  Le manifeste permet de retrouver chaque emplacement d'origine.");
+    say!("↩️  Le manifeste permet de retrouver chaque emplacement d'origine.");
     Ok(0)
 }

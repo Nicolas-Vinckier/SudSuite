@@ -5,8 +5,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use super::format::{format_elapsed, format_size};
+use super::format::{format_duration, format_elapsed, format_size, format_size_short};
 use super::interrupt;
+use super::screen::{bar, interactive, usable_width, Line, MUTED, SUN, TEXT};
 
 const BAR_LENGTH: usize = 24;
 const REFRESH: Duration = Duration::from_millis(100);
@@ -28,6 +29,13 @@ impl StatusLine {
         self.length = length;
     }
 
+    /// Ligne mise en forme, pour un terminal.
+    fn draw(&mut self, line: Line) {
+        print!("\r{}", line.cut(usable_width()).ansi());
+        let _ = io::stdout().flush();
+        self.length = 1;
+    }
+
     /// Passe à la ligne si quelque chose a été affiché.
     pub fn close(&mut self) {
         if self.length > 0 {
@@ -39,6 +47,22 @@ impl StatusLine {
 
 fn fit(line: &str, width: usize) -> String {
     line.replace('\n', " ").chars().take(width).collect()
+}
+
+/// Barre commune : libellé, avancement, puis détails.
+fn status(label: &str, ratio: f64, count: &str, remaining: f64, item: &str) -> Line {
+    if ratio <= 0.0 {
+        // Rien n'est encore fini : le temps restant est inconnu.
+        let mut line = Line::new().bold(format!("{label}  "), TEXT);
+        line.append(bar(0.0, BAR_LENGTH, SUN));
+        return line.add(format!("  {count}"), TEXT);
+    }
+    let mut line = Line::new().bold(format!("{label}  "), TEXT);
+    line.append(bar(ratio, BAR_LENGTH, SUN));
+    line.add(format!("  {count}"), TEXT).add(
+        format!("   encore {}   {item}", format_duration(remaining)),
+        MUTED,
+    )
 }
 
 /// Barre d'avancement d'un lot de fichiers ; muette hors d'un terminal.
@@ -54,7 +78,7 @@ pub struct Progress {
 
 impl Progress {
     pub fn new(label: &'static str, total: usize) -> Self {
-        Progress {
+        let mut progress = Progress {
             label,
             total,
             done: 0,
@@ -62,7 +86,12 @@ impl Progress {
             rendered: None,
             enabled: io::stdout().is_terminal(),
             line: StatusLine::default(),
+        };
+        if interactive() && total > 0 {
+            let count = format!("0 / {total}");
+            progress.line.draw(status(label, 0.0, &count, 0.0, ""));
         }
+        progress
     }
 
     pub fn advance(&mut self, item: &str) {
@@ -70,7 +99,15 @@ impl Progress {
         let due = self.rendered.is_none_or(|last| last.elapsed() >= REFRESH);
         if self.enabled && (due || self.done >= self.total) {
             let elapsed = self.started.elapsed().as_secs_f64();
-            self.line.render(&self.text(item, elapsed));
+            if interactive() {
+                let ratio = self.done as f64 / self.total.max(1) as f64;
+                let remaining = elapsed * (1.0 - ratio).max(0.0) / ratio;
+                let count = format!("{} / {}", self.done, self.total);
+                self.line
+                    .draw(status(self.label, ratio, &count, remaining, item));
+            } else {
+                self.line.render(&self.text(item, elapsed));
+            }
             self.rendered = Some(Instant::now());
         }
     }
@@ -128,10 +165,29 @@ impl ByteProgress {
         let Ok(mut line) = self.line.try_lock() else {
             return;
         };
-        if line.1.is_none_or(|last| last.elapsed() >= REFRESH) {
+        // La fin s'affiche toujours : un petit lot ne reste pas figé à 5 %.
+        if done >= self.total || line.1.is_none_or(|last| last.elapsed() >= REFRESH) {
             line.1 = Some(Instant::now());
-            line.0
-                .render(&self.text(done, self.started.elapsed().as_secs_f64()));
+            let elapsed = self.started.elapsed().as_secs_f64();
+            if interactive() {
+                let ratio = (done as f64 / self.total.max(1) as f64).min(1.0);
+                let remaining = elapsed * (1.0 - ratio) / ratio.max(1e-9);
+                let count = format!(
+                    "{} / {}",
+                    format_size_short(done),
+                    format_size_short(self.total)
+                );
+                let speed = format_size_short((done as f64 / elapsed.max(0.001)) as u64);
+                line.0.draw(status(
+                    self.label,
+                    ratio,
+                    &count,
+                    remaining,
+                    &format!("{speed}/s"),
+                ));
+            } else {
+                line.0.render(&self.text(done, elapsed));
+            }
         }
     }
 

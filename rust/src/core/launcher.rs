@@ -4,8 +4,10 @@ use std::env;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use super::browser::{announce, browse};
 use super::console::{ask, run_cli};
 use super::files::expand_user;
+use super::screen::interactive;
 
 pub type Run = fn(&[String]) -> io::Result<u8>;
 
@@ -20,10 +22,15 @@ pub struct Entry {
     pub key: &'static str,
     pub title: &'static str,
     pub description: &'static str,
+    /// Nom de la tâche, forme courte, détail et rubrique, pour le menu du terminal.
+    pub label: &'static str,
+    pub short: &'static str,
+    pub detail: &'static str,
+    pub group: &'static str,
     pub tool: Tool,
 }
 
-fn find_entry<'a>(entries: &'a [Entry], token: &str) -> Option<&'a Entry> {
+fn find_entry(entries: &'static [Entry], token: &str) -> Option<&'static Entry> {
     let token = token.trim().to_lowercase();
     entries
         .iter()
@@ -46,7 +53,7 @@ fn print_catalog(title: &str, entries: &[Entry]) {
 }
 
 /// Dossier du dépôt, reconnu à `sudsuite.py`.
-fn find_root(start: &Path) -> Option<PathBuf> {
+pub fn find_root(start: &Path) -> Option<PathBuf> {
     start
         .ancestors()
         .find(|folder| folder.join("sudsuite.py").is_file())
@@ -68,15 +75,23 @@ pub fn data_folder(package: &str) -> PathBuf {
         .join(package)
 }
 
-fn run_entry(entry: &Entry, arguments: &[String]) -> io::Result<u8> {
+fn run_entry(entry: &'static Entry, program: &'static str, arguments: &[String]) -> io::Result<u8> {
     match entry.tool {
-        Tool::Run(run) => Ok(run_cli(|| run(arguments))),
-        Tool::Menu(entries) => launch(entry.title, entries, arguments),
+        Tool::Run(run) => {
+            announce(entry);
+            Ok(run_cli(|| run(arguments)))
+        }
+        Tool::Menu(entries) => launch(entry.title, entries, program, arguments),
     }
 }
 
 /// Sans argument : menu interactif. Avec `<outil> [args...]` : lancement direct.
-pub fn launch(title: &str, entries: &[Entry], arguments: &[String]) -> io::Result<u8> {
+pub fn launch(
+    title: &str,
+    entries: &'static [Entry],
+    program: &'static str,
+    arguments: &[String],
+) -> io::Result<u8> {
     if let Some((first, rest)) = arguments.split_first() {
         if matches!(first.as_str(), "-l" | "--list" | "-h" | "--help") {
             let categories = entries
@@ -85,6 +100,7 @@ pub fn launch(title: &str, entries: &[Entry], arguments: &[String]) -> io::Resul
             let category = if categories { "[catégorie] " } else { "" };
             println!("Usage : {category}[outil [arguments...]]   |   --list");
             print_catalog(title, entries);
+            println!("\nLe programme : install, uninstall, update, --version");
             return Ok(0);
         }
         let Some(entry) = find_entry(entries, first) else {
@@ -92,7 +108,10 @@ pub fn launch(title: &str, entries: &[Entry], arguments: &[String]) -> io::Resul
             print_catalog(title, entries);
             return Ok(2);
         };
-        return run_entry(entry, rest);
+        return run_entry(entry, program, rest);
+    }
+    if interactive() {
+        return browse(title, entries, program);
     }
 
     loop {
@@ -113,7 +132,7 @@ pub fn launch(title: &str, entries: &[Entry], arguments: &[String]) -> io::Resul
             println!("❌ Choix invalide.");
             continue;
         };
-        run_entry(entry, &[])?;
+        run_entry(entry, program, &[])?;
         if !matches!(entry.tool, Tool::Menu(_)) {
             let _ = ask("\n↩️  Entrée pour revenir au menu... ");
         }

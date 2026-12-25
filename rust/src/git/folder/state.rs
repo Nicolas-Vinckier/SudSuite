@@ -58,7 +58,7 @@ impl Store {
             (Value::Object(_), Some(Value::Object(files))) => files.keys().cloned().collect(),
             (Value::Object(_), None) => HashSet::new(),
             _ => {
-                println!("⚠️  État de synchro illisible, ignoré : {}", path.display());
+                say!("⚠️  État de synchro illisible, ignoré : {}", path.display());
                 HashSet::new()
             }
         }

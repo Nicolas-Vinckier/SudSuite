@@ -97,7 +97,7 @@ fn run_loop(job: &Job, interval: u64, compact: bool, renderer: &mut StatusLine) 
     let mut live = Live::default();
     loop {
         if !compact {
-            println!("\n--- 🔄 Passage n°{} ---", live.iteration);
+            say!("\n--- 🔄 Passage n°{} ---", live.iteration);
         }
         let changed = live.pass(job)?;
         if compact {
@@ -110,9 +110,9 @@ fn run_loop(job: &Job, interval: u64, compact: bool, renderer: &mut StatusLine) 
             }
         } else {
             if !changed {
-                println!("✅ Aucun changement metadata détecté, synchro ignorée.");
+                say!("✅ Aucun changement metadata détecté, synchro ignorée.");
             }
-            println!("⏳ Attente de {interval}s...");
+            say!("⏳ Attente de {interval}s...");
             interrupt::sleep(Duration::from_secs(interval));
         }
         if interrupt::requested() {
@@ -123,8 +123,8 @@ fn run_loop(job: &Job, interval: u64, compact: bool, renderer: &mut StatusLine) 
 
 pub fn run_live(job: &Job, interval: u64, compact: bool) -> io::Result<()> {
     if !compact {
-        println!("\n🔄 Mode live actif : vérification toutes les {interval}s.");
-        println!("Appuyez sur Ctrl+C pour arrêter.\n");
+        say!("\n🔄 Mode live actif : vérification toutes les {interval}s.");
+        say!("Appuyez sur Ctrl+C pour arrêter.\n");
     }
     let mut renderer = StatusLine::default();
     let result = run_loop(job, interval, compact, &mut renderer);

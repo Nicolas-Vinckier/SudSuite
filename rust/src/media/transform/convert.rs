@@ -9,6 +9,7 @@ use super::questions::{ask_format, confirm};
 use super::{file_size, inputs, stem};
 use crate::core::console::print_banner;
 use crate::core::files::{atomic_write, Names};
+use crate::core::question::steps;
 use crate::media::image::save::{encode, Format, Mode};
 use crate::media::image::{read, workers};
 
@@ -37,19 +38,27 @@ fn convert(source: &Path, target: &Path, format: Format) -> io::Result<Outcome> 
 
 pub fn run(arguments: &[String]) -> io::Result<u8> {
     print_banner("SudConverter");
-    let inputs = match inputs("convert", arguments, &EXTENSIONS)? {
-        Ok(inputs) => inputs,
+    let answers = steps(|| {
+        let inputs = match inputs("convert", arguments, &EXTENSIONS)? {
+            Ok(inputs) => inputs,
+            Err(code) => return Ok(Err(code)),
+        };
+        let format = ask_format(&Format::ALL)?;
+        let folder = inputs.sibling_folder("_convert", "converted");
+        say!("\n📂 Dossier de sortie : {}", folder.display());
+        let prompt = format!(
+            "⚠️  Les images seront converties en {}. Continuer ?",
+            format.name()
+        );
+        if !confirm("Convertir", &prompt)? {
+            return Ok(Err(0));
+        }
+        Ok(Ok((inputs, format, folder)))
+    })?;
+    let (inputs, format, folder) = match answers {
+        Ok(answers) => answers,
         Err(code) => return Ok(code),
     };
-    let format = ask_format(&Format::ALL)?;
-    let folder = inputs.sibling_folder("_convert", "converted");
-    println!("\n📂 Dossier de sortie : {}", folder.display());
-    if !confirm(&format!(
-        "⚠️  Les images seront converties en {}. Continuer ?",
-        format.name()
-    ))? {
-        return Ok(0);
-    }
     // Noms attribués dans l'ordre du lot : une relance retrouve les mêmes.
     let names = Names::default();
     let targets: HashMap<&PathBuf, PathBuf> = inputs

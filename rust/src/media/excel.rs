@@ -184,7 +184,7 @@ pub fn run(arguments: &[String]) -> io::Result<u8> {
     };
     let mut paths = cli.paths;
     if paths.is_empty() {
-        match ask_path("📊 Tableur ou dossier")? {
+        match ask_path("Tableur ou dossier", "📊 Tableur ou dossier")? {
             Some(path) => paths.push(path),
             None => return Ok(0),
         }
@@ -194,7 +194,7 @@ pub fn run(arguments: &[String]) -> io::Result<u8> {
         .map(|path| expand_user(&clean_input_path(path)))
         .collect();
     for path in paths.iter().filter(|path| !path.exists()) {
-        println!("⚠️ Introuvable : {}", path.display());
+        say!("⚠️ Introuvable : {}", path.display());
     }
     let mut files = collect_files(&paths);
     files.retain(|path| {
@@ -205,14 +205,14 @@ pub fn run(arguments: &[String]) -> io::Result<u8> {
         EXTENSIONS.contains(&&*extension(path)) && !locked
     });
     let Some(first) = files.first() else {
-        println!("❌ Aucun tableur Excel ou LibreOffice trouvé.");
+        say!("❌ Aucun tableur Excel ou LibreOffice trouvé.");
         return Ok(1);
     };
     let soffice = match &cli.soffice {
         Some(path) => {
             let program = expand_user(&clean_input_path(path));
             if !program.is_file() {
-                println!("❌ Exécutable LibreOffice introuvable : {path}");
+                say!("❌ Exécutable LibreOffice introuvable : {path}");
                 return Ok(2);
             }
             Some(program)
@@ -227,7 +227,7 @@ pub fn run(arguments: &[String]) -> io::Result<u8> {
         )),
     })?;
     fs::create_dir_all(&folder)?;
-    println!(
+    say!(
         "📊 Conversion de {} tableur(s) vers : {}",
         files.len(),
         folder.display()
@@ -252,20 +252,20 @@ pub fn run(arguments: &[String]) -> io::Result<u8> {
             Ok(()) => {
                 converted += 1;
                 let target = target.file_name().unwrap_or_default().to_string_lossy();
-                println!("✅ {name} → {target}");
+                say!("✅ {name} → {target}");
             }
             Err(error) => {
                 errors += 1;
-                println!("❌ {name} : {error}");
+                say!("❌ {name} : {error}");
             }
         }
     }
     let line = "=".repeat(45);
-    println!("\n{line}\n📄 PDF créés : {converted}/{}", files.len());
+    say!("\n{line}\n📄 PDF créés : {converted}/{}", files.len());
     if errors > 0 {
-        println!("⚠️  Erreurs : {errors}");
+        say!("⚠️  Erreurs : {errors}");
     }
-    println!("📂 Sortie : {}\n{line}", folder.display());
+    say!("📂 Sortie : {}\n{line}", folder.display());
     Ok(if interrupt::requested() {
         130
     } else {

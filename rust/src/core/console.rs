@@ -4,6 +4,10 @@ use std::io::{self, Write};
 
 use clap::Parser;
 
+use super::question::{exists, is_cancel, Question};
+use super::screen::interactive;
+use super::style::print_header;
+
 /// Pose une question ; la fin de saisie est une erreur `UnexpectedEof`.
 pub fn ask(prompt: &str) -> io::Result<String> {
     print!("{prompt}");
@@ -15,25 +19,25 @@ pub fn ask(prompt: &str) -> io::Result<String> {
     Ok(answer.trim().to_string())
 }
 
-/// Demande un chemin ; `0` ou une saisie vide annule.
-pub fn ask_path(prompt: &str) -> io::Result<Option<String>> {
-    let answer = ask(&format!("{prompt} (0 = retour) : "))?;
+/// Demande un chemin existant ; `0`, Échap ou une saisie vide annule.
+pub fn ask_path(label: &str, prompt: &str) -> io::Result<Option<String>> {
+    let question = Question::new(label)
+        .hint("Glissez l'élément ici ou tapez son chemin.")
+        .check(&exists);
+    let answer = match question.text(&format!("{prompt} (0 = retour) : ")) {
+        Err(error) if is_cancel(&error) => return Ok(None),
+        answer => answer?,
+    };
     let path = answer.trim_matches(['"', '\'']).trim();
     Ok((!path.is_empty() && path != "0").then(|| path.to_string()))
 }
 
-/// Demande un numéro, à partir de 1, et renvoie l'option correspondante.
-pub fn ask_choice<T: Copy>(prompt: &str, options: &[T]) -> io::Result<T> {
-    loop {
-        let number = ask(prompt)?.parse::<usize>().unwrap_or(0);
-        if let Some(option) = number.checked_sub(1).and_then(|index| options.get(index)) {
-            return Ok(*option);
-        }
-        println!("❌ Choix invalide.");
+/// Question fermée ; `label` est sa forme courte pour le terminal.
+pub fn ask_yes_no(label: &str, prompt: &str, default: bool) -> io::Result<bool> {
+    if interactive() {
+        let default = if default { "o" } else { "n" };
+        return Ok(Question::new(label).default(default).yes_no("")? == "o");
     }
-}
-
-pub fn ask_yes_no(prompt: &str, default: bool) -> io::Result<bool> {
     let suffix = if default { "O/n" } else { "o/N" };
     loop {
         match ask(&format!("{prompt} ({suffix}) : "))?
@@ -49,6 +53,9 @@ pub fn ask_yes_no(prompt: &str, default: bool) -> io::Result<bool> {
 }
 
 pub fn print_banner(text: &str) {
+    if interactive() && print_header() {
+        return;
+    }
     let art = figlet_rs::FIGfont::standard()
         .ok()
         .and_then(|font| font.convert(text).map(|figure| figure.to_string()));
@@ -78,11 +85,16 @@ pub fn run_cli(main: impl FnOnce() -> io::Result<u8>) -> u8 {
     match main() {
         Ok(code) => code,
         Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => {
-            println!("\n⏹️  Interrompu.");
+            say!("\n⏹️  Interrompu.");
             130
         }
+        Err(error) if is_cancel(&error) => 0,
         // La sortie a été fermée par le programme suivant (ex. « | more »).
         Err(error) if error.kind() == io::ErrorKind::BrokenPipe => 0,
+        Err(error) if interactive() => {
+            say!("❌ {error}");
+            1
+        }
         Err(error) => {
             eprintln!("❌ {error}");
             1

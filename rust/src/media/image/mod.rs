@@ -66,7 +66,15 @@ pub fn read(path: &Path, target: (Option<u32>, Option<u32>)) -> io::Result<Pictu
             animated: false,
         });
     }
-    let (mut picture, orientation, _) = decode(ImageReader::open(path)?)?;
+    let (mut picture, orientation, _) = decode(ImageReader::open(path)?).map_err(|error| {
+        // Le détail technique d'un fichier abîmé n'aide pas l'utilisateur.
+        match error.kind() {
+            io::ErrorKind::InvalidData => {
+                io::Error::other("image illisible, abîmée ou d'un format non géré")
+            }
+            _ => error,
+        }
+    })?;
     picture.image.apply_orientation(orientation);
     picture.animated = is_animated(path, picture.format).unwrap_or(false);
     Ok(picture)

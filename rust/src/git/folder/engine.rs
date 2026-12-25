@@ -131,7 +131,7 @@ impl Job {
 
     fn log(&self, message: impl FnOnce() -> String) {
         if self.verbose {
-            println!("{}", message());
+            say!("{}", message());
         }
     }
 
@@ -379,17 +379,17 @@ impl Pass<'_> {
 fn print_stats(stats: &Stats, elapsed: f64, labels: &Labels) {
     let (left, right) = (&labels.left, &labels.right);
     let line = "=".repeat(52);
-    println!("\n{line}");
-    println!("📊 Bilan SudFolder Sync");
-    println!("  📄 {left} -> {right} : {}", stats.copied_left_to_right);
-    println!("  📄 {right} -> {left} : {}", stats.copied_right_to_left);
-    println!("  ⚠️  Supprimés {left} : {}", stats.deleted_left);
-    println!("  ⚠️  Supprimés {right} : {}", stats.deleted_right);
-    println!("  ✅ Inchangés       : {}", stats.unchanged);
-    println!("  ⚠️  Conflits ignorés  : {}", stats.conflicts);
-    println!("  ❌ Erreurs          : {}", stats.errors);
-    println!("  ⏳ Durée           : {}", format_elapsed(elapsed));
-    println!("{line}");
+    say!("\n{line}");
+    say!("📊 Bilan SudFolder Sync");
+    say!("  📄 {left} -> {right} : {}", stats.copied_left_to_right);
+    say!("  📄 {right} -> {left} : {}", stats.copied_right_to_left);
+    say!("  ⚠️  Supprimés {left} : {}", stats.deleted_left);
+    say!("  ⚠️  Supprimés {right} : {}", stats.deleted_right);
+    say!("  ✅ Inchangés       : {}", stats.unchanged);
+    say!("  ⚠️  Conflits ignorés  : {}", stats.conflicts);
+    say!("  ❌ Erreurs          : {}", stats.errors);
+    say!("  ⏳ Durée           : {}", format_elapsed(elapsed));
+    say!("{line}");
 }
 
 #[cfg(test)]

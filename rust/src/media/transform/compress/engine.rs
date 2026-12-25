@@ -53,7 +53,7 @@ impl Settings {
     }
 
     pub fn encode(self, path: &Path) -> io::Result<(Vec<u8>, bool)> {
-        let picture = open(path)?;
+        let picture = read(path, (None, None))?;
         Ok((self.encode_picture(path, &picture)?, picture.animated))
     }
 
@@ -65,14 +65,6 @@ impl Settings {
             self.mode(),
         )
     }
-}
-
-/// Lit une image ; le détail technique d'un fichier abîmé n'aide pas l'utilisateur.
-fn open(path: &Path) -> io::Result<Picture> {
-    read(path, (None, None)).map_err(|error| match error.kind() {
-        io::ErrorKind::InvalidData => io::Error::other("image illisible ou abîmée"),
-        _ => error,
-    })
 }
 
 /// Images à alléger parmi des fichiers et des dossiers.
@@ -323,7 +315,7 @@ fn attempt(
     let path = &request.path;
     if opened.as_ref().is_none_or(|(current, _)| current != path) {
         *opened = None;
-        *opened = Some((path.clone(), open(path)?));
+        *opened = Some((path.clone(), read(path, (None, None))?));
     }
     let Some((_, picture)) = opened else {
         return Err(io::ErrorKind::NotFound.into());

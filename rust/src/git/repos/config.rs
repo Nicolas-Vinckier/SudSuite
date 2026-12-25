@@ -112,7 +112,7 @@ impl Config {
         values.insert("parallelisme".into(), self.workers.into());
         values.insert("use_emojis".into(), self.emojis.into());
         if let Err(error) = atomic_write_json(&config_file(), &Value::Object(values)) {
-            println!("{ERROR} \x1b[91mErreur lors de la sauvegarde : {error}\x1b[0m");
+            say!("{ERROR} \x1b[91mErreur lors de la sauvegarde : {error}\x1b[0m");
         }
     }
 

@@ -45,22 +45,25 @@ fn inputs(
     };
     let mut paths = cli.paths;
     if paths.is_empty() {
-        match ask_path("Glissez un fichier ou un dossier (ou entrez le chemin)")? {
+        match ask_path(
+            "Source",
+            "Glissez un fichier ou un dossier (ou entrez le chemin)",
+        )? {
             Some(path) => paths.push(path),
             None => return Ok(Err(0)),
         }
     }
     let paths = absolute(&paths)?;
     for path in paths.iter().filter(|path| !path.exists()) {
-        println!("⚠️ Introuvable : {}", path.display());
+        say!("⚠️ Introuvable : {}", path.display());
     }
     let mut files = collect_files(&paths);
     files.retain(|path| extensions.contains(&&*extension(path)));
     if files.is_empty() {
-        println!("❌ Aucun fichier pris en charge à traiter.");
+        say!("❌ Aucun fichier pris en charge à traiter.");
         return Ok(Err(1));
     }
-    println!("✅ {} fichier(s) détecté(s).", files.len());
+    say!("✅ {} fichier(s) détecté(s).", files.len());
     Ok(Ok(Inputs {
         first: paths[0].clone(),
         files,

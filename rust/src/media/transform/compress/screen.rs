@@ -517,7 +517,7 @@ pub fn run(arguments: &[String]) -> io::Result<u8> {
     if !cli.paths.is_empty() {
         form.open(&cli.paths)?;
         if let Some(message) = &form.message {
-            println!("❌ {message}");
+            say!("❌ {message}");
             return Ok(1);
         }
     }
@@ -569,7 +569,7 @@ pub fn run(arguments: &[String]) -> io::Result<u8> {
         }
         drop(screen);
         // L'écran disparaît : le résultat reste lisible dans le terminal.
-        println!(
+        say!(
             "{} : {} gagnés, {} sur {} allégées. {}",
             outcome(&summary),
             format_size_short(summary.saved()),

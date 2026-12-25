@@ -10,11 +10,12 @@ use image::{DynamicImage, RgbImage};
 use super::batch::{process, Outcome};
 use super::questions::{ask_format, confirm};
 use super::{file_size, inputs, stem};
-use crate::core::console::{ask, ask_yes_no, print_banner};
+use crate::core::console::{ask_yes_no, print_banner};
 use crate::core::files::{atomic_write, clean_input_path, expand_user, Names};
 use crate::core::interrupt;
 use crate::core::parallel;
 use crate::core::progress::Progress;
+use crate::core::question::{between, steps, Question};
 use crate::media::image::save::{encode, Format, Mode};
 use crate::media::image::workers_for_pixels;
 use crate::media::pdf::{Cache, Document};
@@ -97,48 +98,67 @@ fn convert(
 }
 
 fn ask_settings() -> io::Result<Settings> {
-    println!("\n--- 🎯 PARAMÈTRES DE CONVERSION ---");
-    let answer = ask("Résolution en DPI (150 = standard, 300 = haute qualité) [150] : ")?;
+    plain!("\n--- 🎯 PARAMÈTRES DE CONVERSION ---");
+    let answer = Question::new("Résolution")
+        .hint("En points par pouce : 150 suffit à l'écran, 300 pour imprimer.")
+        .default("150")
+        .check(&between(1, 2400))
+        .text("Résolution en DPI (150 = standard, 300 = haute qualité) [150] : ")?;
     let dpi = match answer.as_str() {
         "" => DEFAULT_DPI,
         text => match text.parse() {
             Ok(dpi @ 1..=2400) => dpi,
             _ => {
-                println!("⚠️ Résolution invalide, utilisation de {DEFAULT_DPI} DPI.");
+                say!("⚠️ Résolution invalide, utilisation de {DEFAULT_DPI} DPI.");
                 DEFAULT_DPI
             }
         },
     };
-    let crop = ask_yes_no("Recadrer le blanc autour du contenu ?", false)?;
+    let crop = ask_yes_no(
+        "Recadrer le blanc",
+        "Recadrer le blanc autour du contenu ?",
+        false,
+    )?;
     let format = ask_format(&[Format::Png, Format::Jpeg])?;
     Ok(Settings { dpi, crop, format })
 }
 
 pub fn run(arguments: &[String]) -> io::Result<u8> {
     print_banner("SudPDF2Img");
-    let inputs = match inputs("pdf2img", arguments, &["pdf"])? {
-        Ok(inputs) => inputs,
+    let answers = steps(|| {
+        let inputs = match inputs("pdf2img", arguments, &["pdf"])? {
+            Ok(inputs) => inputs,
+            Err(code) => return Ok(Err(code)),
+        };
+        let settings = ask_settings()?;
+        let default = inputs.sibling_folder("_images", &format!("{}_images", stem(&inputs.first)));
+        let shown = default.display().to_string();
+        let answer = Question::new("Dossier de sortie")
+            .hint("Laissez vide pour garder le dossier proposé.")
+            .default(&shown)
+            .text(&format!("\n📂 Dossier de sortie [{shown}] : "))?;
+        let answer = clean_input_path(&answer);
+        let folder = if answer.is_empty() {
+            default
+        } else {
+            std::path::absolute(expand_user(&answer))?
+        };
+        let count = inputs.files.len();
+        let name = settings.format.name();
+        let prompt = format!(
+            "⚠️  {count} PDF en {name} à {} DPI. Continuer ?",
+            settings.dpi
+        );
+        if !confirm("Convertir", &prompt)? {
+            return Ok(Err(0));
+        }
+        Ok(Ok((inputs, settings, folder)))
+    })?;
+    let (inputs, settings, folder) = match answers {
+        Ok(answers) => answers,
         Err(code) => return Ok(code),
     };
-    let settings = ask_settings()?;
-    let default = inputs.sibling_folder("_images", &format!("{}_images", stem(&inputs.first)));
-    let answer = clean_input_path(&ask(&format!(
-        "\n📂 Dossier de sortie [{}] : ",
-        default.display()
-    ))?);
-    let folder = if answer.is_empty() {
-        default
-    } else {
-        std::path::absolute(expand_user(&answer))?
-    };
     let count = inputs.files.len();
-    let name = settings.format.name();
-    if !confirm(&format!(
-        "⚠️  {count} PDF en {name} à {} DPI. Continuer ?",
-        settings.dpi
-    ))? {
-        return Ok(0);
-    }
     // Deux PDF de même nom gardent des pages distinctes.
     let names = Names::default();
     let bases: HashMap<&PathBuf, PathBuf> = inputs

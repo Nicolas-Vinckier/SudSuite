@@ -51,7 +51,7 @@ pub fn optimize(media: &[(String, Vec<u8>)], settings: &Settings) -> io::Result<
         match change {
             // Une image illisible est laissée telle quelle.
             Err(error) => {
-                println!("   ⚠️  {name} gardé tel quel : {error}");
+                say!("   ⚠️  {name} gardé tel quel : {error}");
                 None
             }
             Ok(change) => change

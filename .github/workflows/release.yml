@@ -23,6 +23,12 @@ jobs:
       RUSTFLAGS: -C target-feature=+crt-static
     steps:
       - uses: actions/checkout@v7
+      - name: Vérifier que le tag correspond à la version du programme
+        if: github.ref_type == 'tag'
+        shell: bash
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+          test "$GITHUB_REF_NAME" = "v$version"
       - run: cargo test --locked
       - run: cargo build --release --locked
       - name: Vérifier que chaque programme démarre

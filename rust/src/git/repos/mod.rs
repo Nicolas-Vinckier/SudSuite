@@ -11,9 +11,12 @@ use std::time::Duration;
 
 use clap::Parser;
 
-use crate::core::console::{ask, ask_path, parse_args, print_banner};
+use crate::core::console::{ask_path, parse_args, print_banner};
 use crate::core::files::expand_user;
 use crate::core::interrupt;
+use crate::core::question::{between, is_cancel, Question};
+use crate::core::screen::interactive;
+use crate::core::style::set_rows;
 use command::{detect_branch, is_git_repo};
 use config::{scan_parent, Config, Repo};
 use symbols::*;
@@ -25,15 +28,15 @@ const MINIMUM_INTERVAL: u64 = 10;
 struct Cli {}
 
 fn error(message: impl std::fmt::Display) {
-    println!("{ERROR} \x1b[91m{message}\x1b[0m");
+    say!("{ERROR} \x1b[91m{message}\x1b[0m");
 }
 
 fn warn(message: impl std::fmt::Display) {
-    println!("{WARN}  \x1b[93m{message}\x1b[0m");
+    say!("{WARN}  \x1b[93m{message}\x1b[0m");
 }
 
 fn success(message: impl std::fmt::Display) {
-    println!("{SUCCESS} \x1b[92m{message}\x1b[0m");
+    say!("{SUCCESS} \x1b[92m{message}\x1b[0m");
 }
 
 fn path_cell(path: &str) -> String {
@@ -65,9 +68,16 @@ fn branch_cell(repo: &Repo) -> String {
 }
 
 fn print_repos(repos: &[Repo]) {
+    if interactive() {
+        for (index, repo) in repos.iter().enumerate() {
+            let path = path_cell(&repo.path);
+            say!("{:>3}  {path:<50}{}", index + 1, branch_cell(repo));
+        }
+        return;
+    }
     let line = |left: &str, middle: &str, right: &str| {
         let dashes = |count| "─".repeat(count);
-        println!(
+        say!(
             "\x1b[96m{left}{}{middle}{}{middle}{}{right}\x1b[0m",
             dashes(4),
             dashes(50),
@@ -75,16 +85,17 @@ fn print_repos(repos: &[Repo]) {
         );
     };
     let bar = "\x1b[96m│\x1b[0m";
-    println!();
+    say!();
     line("┌", "┬", "┐");
-    println!(
+    say!(
         "{bar} ID {bar} {:<48} {bar} {:<18} {bar}",
-        "Dossier / Chemin", "Branche"
+        "Dossier / Chemin",
+        "Branche"
     );
     line("├", "┼", "┤");
     for (index, repo) in repos.iter().enumerate() {
         let (path, branch) = (path_cell(&repo.path), branch_cell(repo));
-        println!(
+        say!(
             "{bar} {:<2} {bar} {path:<48} {bar} {branch} {bar}",
             index + 1
         );
@@ -93,40 +104,54 @@ fn print_repos(repos: &[Repo]) {
 }
 
 fn print_config_menu(config: &Config) {
-    println!("\n\x1b[93m--- {GEAR}  Configuration des dépôts ---\x1b[0m");
+    say!("\n\x1b[93m--- {GEAR}  Configuration des dépôts ---\x1b[0m");
     if config.repos.is_empty() {
-        println!("{FOLDER} Aucun dépôt configuré pour le moment.");
+        say!("{FOLDER} Aucun dépôt configuré pour le moment.");
     } else {
         print_repos(&config.repos);
     }
-    println!(
+    say!(
         "{STOPWATCH}  Intervalle actuel : \x1b[93m{} secondes\x1b[0m",
         config.interval
     );
-    println!(
+    say!(
         "{LIGHTNING} Dépôts traités en parallèle : \x1b[93m{}\x1b[0m",
         config.workers
     );
+    if interactive() {
+        return;
+    }
     let emojis = if config.emojis {
         "\x1b[92mActivés\x1b[0m"
     } else {
         "\x1b[91mDésactivés (Mode Texte)\x1b[0m"
     };
-    println!("{SHUFFLE} Émojis : {emojis}");
-    println!("\nOptions :");
-    println!("1. {PLUS} Ajouter un dossier");
-    println!("2. {MINUS} Supprimer un dossier");
-    println!("3. {SEARCH} Scan de dossier parent");
-    println!("4. {PENCIL}  Modifier la branche d'un dossier");
-    println!("5. {STOPWATCH}  Modifier l'intervalle de sync (Mode Continu)");
-    println!("6. {LIGHTNING} Modifier le nombre de dépôts en parallèle");
-    println!("7. {SHUFFLE} Basculer Émojis / Texte seul");
-    println!("0. {RETURN} Retour au menu principal");
+    say!("{SHUFFLE} Émojis : {emojis}");
+    say!("\nOptions :");
+    say!("1. {PLUS} Ajouter un dossier");
+    say!("2. {MINUS} Supprimer un dossier");
+    say!("3. {SEARCH} Scan de dossier parent");
+    say!("4. {PENCIL}  Modifier la branche d'un dossier");
+    say!("5. {STOPWATCH}  Modifier l'intervalle de sync (Mode Continu)");
+    say!("6. {LIGHTNING} Modifier le nombre de dépôts en parallèle");
+    say!("7. {SHUFFLE} Basculer Émojis / Texte seul");
+    say!("0. {RETURN} Retour au menu principal");
 }
 
 /// Demande un entier ; `None` si la saisie est annulée (0) ou invalide.
-fn ask_number(prompt: &str) -> io::Result<Option<i64>> {
-    let number = ask(prompt)?.parse::<i64>().ok();
+fn ask_number(
+    label: &str,
+    hint: &str,
+    (minimum, maximum): (u32, u32),
+    prompt: &str,
+) -> io::Result<Option<i64>> {
+    let check = |answer: &str| match answer {
+        "" => Err("Indiquez un nombre, ou 0 pour annuler.".to_string()),
+        "0" => Ok(()),
+        answer => between(minimum, maximum)(answer),
+    };
+    let answer = Question::new(label).hint(hint).check(&check).text(prompt)?;
+    let number = answer.parse::<i64>().ok();
     if number.is_none() {
         error("Entrée invalide, veuillez saisir un nombre entier.");
     }
@@ -140,7 +165,8 @@ fn ask_repo(config: &Config, action: &str) -> io::Result<Option<usize>> {
         return Ok(None);
     }
     let prompt = format!("Numéro du dépôt à {action} (1-{count}, 0 pour annuler) : ");
-    let Some(number) = ask_number(&prompt)? else {
+    let hint = format!("Numéro du dépôt à {action}, ou 0 pour annuler.");
+    let Some(number) = ask_number("Dépôt", &hint, (1, count as u32), &prompt)? else {
         return Ok(None);
     };
     let index = usize::try_from(number - 1)
@@ -152,8 +178,8 @@ fn ask_repo(config: &Config, action: &str) -> io::Result<Option<usize>> {
     Ok(index)
 }
 
-fn ask_folder(prompt: &str) -> io::Result<Option<std::path::PathBuf>> {
-    let Some(answer) = ask_path(prompt)? else {
+fn ask_folder(label: &str, prompt: &str) -> io::Result<Option<std::path::PathBuf>> {
+    let Some(answer) = ask_path(label, prompt)? else {
         return Ok(None);
     };
     let path = std::path::absolute(expand_user(&answer))?;
@@ -164,18 +190,28 @@ fn ask_folder(prompt: &str) -> io::Result<Option<std::path::PathBuf>> {
     Ok(Some(path))
 }
 
+fn ask_branch(prompt: &str) -> io::Result<String> {
+    Question::new("Branche")
+        .hint("Laissez vide pour la branche principale du dépôt.")
+        .default("automatique")
+        .text(prompt)
+}
+
 fn add_repo(config: &mut Config) -> io::Result<()> {
-    let Some(path) = ask_folder("Chemin absolu ou relatif du dépôt git")? else {
+    let Some(path) = ask_folder("Dépôt", "Chemin absolu ou relatif du dépôt git")? else {
         return Ok(());
     };
     if !is_git_repo(&path) {
         warn("Ce dossier ne semble pas être un dépôt git valide (aucun dossier .git trouvé).");
-        let answer = ask("Voulez-vous tout de même l'ajouter ? (o/n) : ")?.to_lowercase();
+        let answer = Question::new("L'ajouter quand même")
+            .default("n")
+            .yes_no("Voulez-vous tout de même l'ajouter ? (o/n) : ")?
+            .to_lowercase();
         if !matches!(answer.as_str(), "o" | "oui") {
             return Ok(());
         }
     }
-    let branch = ask("Branche cible (laissez vide pour auto-détection) : ")?;
+    let branch = ask_branch("Branche cible (laissez vide pour auto-détection) : ")?;
     if config.add_or_update(&path.to_string_lossy(), &branch) {
         warn("Ce chemin est déjà configuré, modification de la branche...");
     }
@@ -185,19 +221,23 @@ fn add_repo(config: &mut Config) -> io::Result<()> {
 }
 
 fn scan(config: &mut Config) -> io::Result<()> {
-    let Some(parent) = ask_folder("Dossier parent à scanner (ex: C:/Dev/Projets)")? else {
+    let Some(parent) = ask_folder(
+        "Dossier parent",
+        "Dossier parent à scanner (ex: C:/Dev/Projets)",
+    )?
+    else {
         return Ok(());
     };
-    println!("{HOURGLASS} Scan de {} en cours...", parent.display());
+    say!("{HOURGLASS} Scan de {} en cours...", parent.display());
     match scan_parent(&mut config.repos, &parent) {
         Ok(scan) => {
             if scan.added + scan.removed > 0 {
                 config.save();
             }
             success("Scan terminé !");
-            println!("   {SEARCH} Dépôts Git détectés : {}", scan.found);
-            println!("   {PLUS} Nouveaux dépôts ajoutés : {}", scan.added);
-            println!("   {MINUS} Dépôts retirés (non trouvés) : {}", scan.removed);
+            say!("   {SEARCH} Dépôts Git détectés : {}", scan.found);
+            say!("   {PLUS} Nouveaux dépôts ajoutés : {}", scan.added);
+            say!("   {MINUS} Dépôts retirés (non trouvés) : {}", scan.removed);
         }
         Err(cause) => error(format!("Erreur lors du scan : {cause}")),
     }
@@ -208,99 +248,138 @@ fn configure() -> io::Result<()> {
     let mut config = Config::load()?;
     loop {
         print_config_menu(&config);
-        match ask(&format!("\n{POINTER} Votre choix (0-7) : "))?.as_str() {
-            "0" => return Ok(()),
-            "1" => add_repo(&mut config)?,
-            "2" => {
-                if let Some(index) = ask_repo(&config, "supprimer")? {
-                    let repo = config.repos.remove(index);
-                    config.save();
-                    success(format!("Dépôt retiré de la liste : {}", repo.path));
-                }
-            }
-            "3" => scan(&mut config)?,
-            "4" => {
-                if let Some(index) = ask_repo(&config, "modifier")? {
-                    config.repos[index].branch =
-                        ask("Nouvelle branche cible (laissez vide pour auto-détection) : ")?;
-                    config.save();
-                    success("Branche mise à jour.");
-                }
-            }
-            "5" => {
-                let prompt = "Nouvel intervalle en secondes (min 10, 0 pour annuler) : ";
-                if let Some(seconds) = ask_number(prompt)? {
-                    config.interval = u64::try_from(seconds).unwrap_or(0).max(MINIMUM_INTERVAL);
-                    config.save();
-                    success(format!("Intervalle réglé à {}s.", config.interval));
-                }
-            }
-            "6" => {
-                let prompt = "Nombre de dépôts à traiter en parallèle (1 à 64, 0 pour annuler) : ";
-                if let Some(workers) = ask_number(prompt)? {
-                    config.workers = workers.clamp(1, 64) as usize;
-                    config.save();
-                    success(format!("{} dépôt(s) en parallèle.", config.workers));
-                }
-            }
-            "7" => {
-                config.emojis = !config.emojis;
-                config.save();
-                use_emojis(config.emojis);
-                let mode = if config.emojis { "Émojis" } else { "Texte" };
-                success(format!("Mode {mode} activé."));
-            }
-            _ => error("Option invalide."),
+        let mut options = vec![
+            ("1", "Ajouter un dépôt", ""),
+            ("2", "Retirer un dépôt", "Le dossier n'est pas supprimé."),
+            ("3", "Chercher des dépôts", "Dans un dossier parent."),
+            ("4", "Changer une branche", ""),
+            ("5", "Intervalle", "Entre deux passages, en mode continu."),
+            ("6", "Dépôts en parallèle", ""),
+            ("0", "Retour", ""),
+        ];
+        if config.repos.is_empty() {
+            options.retain(|(key, ..)| !matches!(*key, "2" | "4"));
+        }
+        let choice =
+            Question::new("Réglage").choose(&format!("\n{POINTER} Votre choix (0-7) : "), &options);
+        let choice = match choice {
+            Err(error) if is_cancel(&error) => return Ok(()),
+            choice => choice?,
+        };
+        let result = apply(&mut config, &choice);
+        match result {
+            Err(error) if is_cancel(&error) => {}
+            Ok(true) => return Ok(()),
+            result => drop(result?),
         }
     }
+}
+
+/// Applique un choix du menu des réglages ; `true` pour en sortir.
+fn apply(config: &mut Config, choice: &str) -> io::Result<bool> {
+    match choice {
+        "0" => return Ok(true),
+        "1" => add_repo(config)?,
+        "2" => {
+            if let Some(index) = ask_repo(config, "supprimer")? {
+                let repo = config.repos.remove(index);
+                config.save();
+                success(format!("Dépôt retiré de la liste : {}", repo.path));
+            }
+        }
+        "3" => scan(config)?,
+        "4" => {
+            if let Some(index) = ask_repo(config, "modifier")? {
+                config.repos[index].branch =
+                    ask_branch("Nouvelle branche cible (laissez vide pour auto-détection) : ")?;
+                config.save();
+                success("Branche mise à jour.");
+            }
+        }
+        "5" => {
+            let prompt = "Nouvel intervalle en secondes (min 10, 0 pour annuler) : ";
+            if let Some(seconds) = ask_number(
+                "Intervalle",
+                "En secondes, au moins 10 ; 0 pour annuler.",
+                (10, u32::MAX),
+                prompt,
+            )? {
+                config.interval = u64::try_from(seconds).unwrap_or(0).max(MINIMUM_INTERVAL);
+                config.save();
+                success(format!("Intervalle réglé à {}s.", config.interval));
+            }
+        }
+        "6" => {
+            let prompt = "Nombre de dépôts à traiter en parallèle (1 à 64, 0 pour annuler) : ";
+            if let Some(workers) = ask_number(
+                "Dépôts en parallèle",
+                "De 1 à 64 ; 0 pour annuler.",
+                (1, 64),
+                prompt,
+            )? {
+                config.workers = workers.clamp(1, 64) as usize;
+                config.save();
+                success(format!("{} dépôt(s) en parallèle.", config.workers));
+            }
+        }
+        "7" => {
+            config.emojis = !config.emojis;
+            config.save();
+            use_emojis(config.emojis);
+            let mode = if config.emojis { "Émojis" } else { "Texte" };
+            success(format!("Mode {mode} activé."));
+        }
+        _ => error("Option invalide."),
+    }
+    Ok(false)
 }
 
 /// Renvoie `false` si aucun dépôt n'est configuré.
 fn synchronize() -> io::Result<bool> {
     let config = Config::load()?;
     if config.repos.is_empty() {
-        println!();
+        say!();
         warn("Aucun dépôt configuré. Ajoutez-en avec le choix 3 du menu.");
         return Ok(false);
     }
     let workers = config.workers.min(config.repos.len());
-    println!(
+    say!(
         "\n\x1b[94m{ROCKET} Lancement de la synchronisation (GitSync) — {workers} dépôt(s) en parallèle...\x1b[0m"
     );
     let summary = sync::sync_all(&config.repos, workers);
     let line = "=".repeat(45);
-    println!("\n{line}");
-    println!("{CHART} \x1b[1mBilan final de la GitSync :\x1b[0m");
-    println!(
+    say!("\n{line}");
+    say!("{CHART} \x1b[1mBilan final de la GitSync :\x1b[0m");
+    say!(
         "  {SUCCESS} \x1b[92mDépôts à jour ou mis à jour : {}\x1b[0m",
         summary.succeeded
     );
-    println!(
+    say!(
         "  {ERROR} \x1b[91mDépôts en échec ou ignorés  : {}\x1b[0m",
         summary.failed
     );
-    println!(
+    say!(
         "  {STOPWATCH}  Durée totale : \x1b[93m{:.1}s\x1b[0m",
         summary.seconds
     );
-    println!("{line}");
+    say!("{line}");
     Ok(true)
 }
 
 fn synchronize_continuously() -> io::Result<()> {
     let interval = Config::load()?.interval;
-    println!(
+    say!(
         "\n\x1b[94m{SYNC} Mode de synchronisation continue activé (intervalle : {interval}s).\x1b[0m"
     );
-    println!("\x1b[93mAppuyez sur Ctrl+C pour arrêter et quitter.\x1b[0m\n");
+    say!("\x1b[93mAppuyez sur Ctrl+C pour arrêter et quitter.\x1b[0m\n");
     let mut iteration = 1;
     while !interrupt::requested() {
-        println!("\n\x1b[95m--- {SYNC} Itération n°{iteration} ---\x1b[0m");
+        say!("\n\x1b[95m--- {SYNC} Itération n°{iteration} ---\x1b[0m");
         if !synchronize()? {
             return Ok(());
         }
         if !interrupt::requested() {
-            println!("\n\x1b[90m[Attente de {interval} secondes avant la prochaine vérification...]\x1b[0m");
+            say!("\n\x1b[90m[Attente de {interval} secondes avant la prochaine vérification...]\x1b[0m");
             interrupt::sleep(Duration::from_secs(interval));
         }
         iteration += 1;
@@ -315,12 +394,21 @@ pub fn run(arguments: &[String]) -> io::Result<u8> {
     }
     loop {
         let config = Config::load()?;
-        println!("\n\x1b[95m--- {COMPASS} Menu Principal ---\x1b[0m");
-        println!("1. {ROCKET} Lancement unique");
-        println!("2. {SYNC} Lancement continu ({}s)", config.interval);
-        println!("3. {GEAR}  Configurer les dossiers à vérifier");
-        println!("0. {DOOR} Quitter");
-        let choice = ask(&format!("\n{POINTER} Votre choix (0-3) : "))?;
+        plain!("\n\x1b[95m--- {COMPASS} Menu Principal ---\x1b[0m");
+        plain!("1. {ROCKET} Lancement unique");
+        plain!("2. {SYNC} Lancement continu ({}s)", config.interval);
+        plain!("3. {GEAR}  Configurer les dossiers à vérifier");
+        plain!("0. {DOOR} Quitter");
+        let continuous = format!("Toutes les {} secondes, jusqu'à Ctrl+C.", config.interval);
+        let options = [
+            ("1", "Mettre à jour", "Un seul passage."),
+            ("2", "En continu", &*continuous),
+            ("3", "Réglages", "Dépôts, branches, intervalle."),
+            ("0", "Quitter", ""),
+        ];
+        let choice = Question::new("Action")
+            .default(if config.repos.is_empty() { "3" } else { "1" })
+            .choose(&format!("\n{POINTER} Votre choix (0-3) : "), &options)?;
         let result = match choice.as_str() {
             "1" | "2" => {
                 let _guard = interrupt::guard();
@@ -330,7 +418,7 @@ pub fn run(arguments: &[String]) -> io::Result<u8> {
                     synchronize_continuously()
                 };
                 if interrupt::requested() {
-                    println!();
+                    say!();
                     warn("Interruption détectée (Ctrl+C). Fermeture de SudGit Sync.");
                     return Ok(0);
                 }
@@ -338,7 +426,8 @@ pub fn run(arguments: &[String]) -> io::Result<u8> {
             }
             "3" => configure(),
             "0" => {
-                println!("\n{BYE} \x1b[96mMerci d'avoir utilisé SudGit Sync. À bientôt !\x1b[0m\n");
+                set_rows(0);
+                plain!("\n{BYE} \x1b[96mMerci d'avoir utilisé SudGit Sync. À bientôt !\x1b[0m\n");
                 return Ok(0);
             }
             _ => {
@@ -348,6 +437,7 @@ pub fn run(arguments: &[String]) -> io::Result<u8> {
         };
         match result {
             Err(cause) if cause.kind() == io::ErrorKind::UnexpectedEof => return Err(cause),
+            Err(cause) if is_cancel(&cause) => {}
             Err(cause) => error(cause),
             Ok(()) => {}
         }

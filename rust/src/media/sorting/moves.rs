@@ -43,7 +43,7 @@ fn check_folders(config: &Config) -> io::Result<()> {
 fn create(folder: &Path, label: &str) -> io::Result<()> {
     if !folder.is_dir() {
         fs::create_dir_all(folder)?;
-        println!("{label} créé : {}", folder.display());
+        say!("{label} créé : {}", folder.display());
     }
     Ok(())
 }
@@ -52,12 +52,12 @@ fn print_list(title: &str, items: &[String]) {
     if items.is_empty() {
         return;
     }
-    println!("\n{title} : {}", items.len());
+    say!("\n{title} : {}", items.len());
     for item in items.iter().take(SHOWN) {
-        println!("    • {item}");
+        say!("    • {item}");
     }
     if items.len() > SHOWN {
-        println!("    • ...");
+        say!("    • ...");
     }
 }
 
@@ -76,7 +76,7 @@ fn remove_empty_folders(folder: &Path) {
         remove_empty_folders(&path);
         // `remove_dir` refuse un dossier qui contient encore quelque chose.
         if fs::remove_dir(&path).is_ok() {
-            println!("Dossier vide supprimé : {}", path.display());
+            say!("Dossier vide supprimé : {}", path.display());
         }
     }
 }
@@ -85,12 +85,12 @@ fn remove_empty_folders(folder: &Path) {
 fn finish(cleaned: &Path, errors: &[String], summary: String) -> u8 {
     print_list("⚠️  Erreurs, fichiers laissés en place", errors);
     if interrupt::requested() {
-        println!("\n👋 Arrêt demandé. {summary}");
+        say!("\n👋 Arrêt demandé. {summary}");
         return 130;
     }
-    println!("\nNettoyage de '{}'...", cleaned.display());
+    say!("\nNettoyage de '{}'...", cleaned.display());
     remove_empty_folders(cleaned);
-    println!("\n✅ Terminé ! {summary}");
+    say!("\n✅ Terminé ! {summary}");
     u8::from(!errors.is_empty())
 }
 
@@ -156,7 +156,7 @@ pub fn restore(config: &Config) -> io::Result<u8> {
     }
     create(&config.source, "Répertoire source")?;
 
-    println!("\n--- Lancement du tri inverse (Destination -> Source) ---");
+    say!("\n--- Lancement du tri inverse (Destination -> Source) ---");
     let _guard = interrupt::guard();
     let files = media_files(&config.destination);
     let (mut restored, mut errors) = (0, Vec::new());

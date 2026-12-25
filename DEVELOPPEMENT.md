@@ -19,18 +19,32 @@ cargo run --release                                   # menu principal
 cargo run --release --bin sudmedia                    # une seule catégorie
 cargo run --release --bin sudsuite-fenetre            # essai de la version fenêtre
 cargo run --release -- media weight "C:\Users\Moi"    # lance un outil
-cargo build --release                                 # crée les quatre .exe dans target/release/
+cargo build --release                                 # crée les .exe dans target/release/
 ```
 
 | Dossier de `rust/src/` | Contenu |
 |---|---|
 | `lib.rs` | déclaration des outils et point d'entrée de chaque programme |
 | `main.rs`, `bin/` | les programmes : `sudsuite`, `sudmedia`, `sudgit`, `sudsecurity` |
-| `core/` | code partagé : fichiers, console, lanceur, progression, parallélisme |
+| `core/` | code partagé : fichiers, menus, questions, progression, installation, parallélisme |
 | `media/`, `git/`, `security/` | outils de chaque catégorie |
 | `window/` | version fenêtre (essai : « Alléger des images », non publié) |
 
 Les tests d'ensemble sont dans `rust/tests/`.
+
+### Affichage
+
+Un outil n'écrit jamais directement avec `println!` :
+
+| Pour | Utiliser |
+|---|---|
+| Un message ou un bilan | `say!` : ✅, ⚠️ et ❌ deviennent des couleurs, « Libellé : valeur » s'aligne |
+| L'énoncé d'une question en mode ligne | `plain!`, sans effet dans un terminal |
+| Une question | `Question` (`core/question.rs`) : texte, choix, oui ou non, avec contrôle de la réponse |
+| Plusieurs questions à la suite | `steps`, pour qu'Échap revienne à la précédente. Il relance les questions : ne rien modifier sur le disque à l'intérieur |
+
+Dès que l'entrée ou la sortie est redirigée (script, tests), l'affichage repasse en texte simple,
+ligne par ligne.
 
 ## 🐍 Version Python
 
@@ -101,7 +115,8 @@ GitHub lance ces commandes à chaque envoi sur `main` et sur chaque pull request
 
 ## 📦 Publier une version
 
-Envoyer un tag suffit : GitHub teste, compile et publie les quatre programmes dans les Releases, en une
+Mettez d'abord à jour `version` dans `rust/Cargo.toml` : `sudsuite update` compare ce numéro à celui
+du tag, et la publication échoue s'ils diffèrent. Envoyer un tag suffit ensuite : GitHub teste, compile et publie les quatre programmes dans les Releases, en une
 quinzaine de minutes ([release.yml](.github/workflows/release.yml)).
 
 ```bash

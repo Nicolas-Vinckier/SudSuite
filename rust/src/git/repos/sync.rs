@@ -192,7 +192,7 @@ pub fn sync_all(repos: &[Repo], workers: usize) -> Summary {
             return false;
         }
         let (succeeded, logs) = sync_repo(repo);
-        println!("{}", logs.join("\n"));
+        say!("{}", logs.join("\n"));
         succeeded
     });
     let succeeded = results.iter().filter(|succeeded| **succeeded).count();

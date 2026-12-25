@@ -371,7 +371,7 @@ struct Pending {
 
 fn extract_tar(path: &Path, staging: &Path, workers: usize, show: bool) -> io::Result<()> {
     if show {
-        println!("[Décompression] Extraction du TAR.XZ...");
+        say!("[Décompression] Extraction du TAR.XZ...");
     }
     let failure: Mutex<Option<io::Error>> = Mutex::new(None);
     let (sender, receiver) = mpsc::sync_channel::<Pending>(64);

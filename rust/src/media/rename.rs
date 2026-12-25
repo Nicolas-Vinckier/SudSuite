@@ -10,10 +10,11 @@ use chrono::{DateTime, Local};
 use clap::Parser;
 
 use super::is_media;
-use crate::core::console::{ask, parse_args, print_banner};
+use crate::core::console::{parse_args, print_banner};
 use crate::core::files::{clean_input_path, copy_new, expand_user};
 use crate::core::interrupt;
 use crate::core::progress::Progress;
+use crate::core::question::{is_folder, steps, Question};
 
 const DEFAULT_PATTERN: &str = "YYYYMMDD_HHmmSS_#";
 const PREVIEW: usize = 5;
@@ -116,7 +117,10 @@ fn target_folder(folder: &Path) -> PathBuf {
 
 fn ask_folder() -> io::Result<PathBuf> {
     loop {
-        let answer = ask("\n📂 Chemin du dossier à traiter (ou glissez-déposez) : ")?;
+        let answer = Question::new("Dossier")
+            .hint("Glissez ici le dossier de photos et vidéos à renommer.")
+            .check(&is_folder)
+            .text("\n📂 Chemin du dossier à traiter (ou glissez-déposez) : ")?;
         let answer = clean_input_path(&answer);
         if !answer.is_empty() {
             let folder = std::path::absolute(expand_user(&answer))?;
@@ -124,26 +128,33 @@ fn ask_folder() -> io::Result<PathBuf> {
                 return Ok(folder);
             }
         }
-        println!("❌ Dossier invalide. Veuillez réessayer.");
+        say!("❌ Dossier invalide. Veuillez réessayer.");
     }
 }
 
 fn ask_pattern() -> io::Result<String> {
-    println!("\n--- Format de renommage ---");
-    println!(
-        "Symboles : YYYY (Année), MM (Mois), DD (Jour), HH (Heure), mm (Minute), SS (Seconde)"
-    );
-    println!("Utilisez '#' pour placer le numéro des fichiers de même date.");
-    println!("Exemple : {DEFAULT_PATTERN}");
+    plain!("\n--- Format de renommage ---");
+    plain!("Symboles : YYYY (Année), MM (Mois), DD (Jour), HH (Heure), mm (Minute), SS (Seconde)");
+    plain!("Utilisez '#' pour placer le numéro des fichiers de même date.");
+    plain!("Exemple : {DEFAULT_PATTERN}");
     loop {
-        let answer = ask(&format!("Format souhaité (défaut: {DEFAULT_PATTERN}) : "))?;
+        let answer = Question::new("Format des noms")
+            .hint("YYYY année, MM mois, DD jour, HH heure, mm minute, SS seconde, # numéro.")
+            .default(DEFAULT_PATTERN)
+            .check(&|answer| {
+                if answer.is_empty() || is_valid_pattern(answer) {
+                    return Ok(());
+                }
+                Err("Un nom de fichier est attendu, sans / \\ : * ? \" < > |".into())
+            })
+            .text(&format!("Format souhaité (défaut: {DEFAULT_PATTERN}) : "))?;
         if answer.is_empty() {
             return Ok(DEFAULT_PATTERN.to_string());
         }
         if is_valid_pattern(&answer) {
             return Ok(answer);
         }
-        println!("❌ Le motif doit former un nom de fichier, sans chemin ni / \\ : * ? \" < > |");
+        say!("❌ Le motif doit former un nom de fichier, sans chemin ni / \\ : * ? \" < > |");
     }
 }
 
@@ -179,47 +190,54 @@ pub fn run(arguments: &[String]) -> io::Result<u8> {
     if let Err(code) = parse_args::<Cli>("rename", arguments) {
         return Ok(code);
     }
-    let folder = ask_folder()?;
-    let files = list_media(&folder)?;
-    if files.is_empty() {
-        println!("⚠️ Aucun fichier média trouvé dans ce dossier.");
-        return Ok(0);
-    }
-    println!("✅ {} fichiers trouvés.", files.len());
+    let answers = steps(|| {
+        let folder = ask_folder()?;
+        let files = list_media(&folder)?;
+        if files.is_empty() {
+            say!("⚠️ Aucun fichier média trouvé dans ce dossier.");
+            return Ok(None);
+        }
+        say!("✅ {} fichiers trouvés.", files.len());
 
-    let pattern = ask_pattern()?;
-    let destination = target_folder(&folder);
-    let copies = plan(&files, &destination, &pattern);
-    println!("\n🧐 Prévisualisation ({PREVIEW} premiers fichiers) :");
-    for copy in copies.iter().take(PREVIEW) {
-        println!(
-            "  {}  ->  {}",
-            file_name(&copy.source),
-            file_name(&copy.target)
-        );
-    }
-    println!("\n📂 Dossier de destination : {}", destination.display());
-    let answer = ask("\n🚀 Confirmer la copie et le renommage ? (O/N) : ")?;
-    if !matches!(answer.to_lowercase().as_str(), "o" | "oui") {
-        println!("❌ Opération annulée.");
+        let pattern = ask_pattern()?;
+        let destination = target_folder(&folder);
+        let copies = plan(&files, &destination, &pattern);
+        say!("\n🧐 Prévisualisation ({PREVIEW} premiers fichiers) :");
+        for copy in copies.iter().take(PREVIEW) {
+            say!(
+                "  {}  ->  {}",
+                file_name(&copy.source),
+                file_name(&copy.target)
+            );
+        }
+        say!("\n📂 Dossier de destination : {}", destination.display());
+        let answer = Question::new("Copier et renommer")
+            .yes_no("\n🚀 Confirmer la copie et le renommage ? (O/N) : ")?;
+        if !matches!(answer.to_lowercase().as_str(), "o" | "oui") {
+            say!("❌ Opération annulée.");
+            return Ok(None);
+        }
+        Ok(Some((destination, copies)))
+    })?;
+    let Some((destination, copies)) = answers else {
         return Ok(0);
-    }
+    };
 
     fs::create_dir_all(&destination)?;
-    println!("\n🔄 Traitement en cours...");
+    say!("\n🔄 Traitement en cours...");
     let (copied, errors) = copy_all(&copies);
     let interrupted = interrupt::requested();
     if interrupted {
-        println!("\n👋 Arrêt demandé. Les fichiers déjà copiés sont conservés.");
+        say!("\n👋 Arrêt demandé. Les fichiers déjà copiés sont conservés.");
     } else {
-        println!("\n✅ Opération terminée !");
+        say!("\n✅ Opération terminée !");
     }
-    println!("📊 Fichiers copiés et renommés : {copied}");
-    println!("📂 Retrouvez vos fichiers dans : {}", destination.display());
+    say!("📊 Fichiers copiés et renommés : {copied}");
+    say!("📂 Retrouvez vos fichiers dans : {}", destination.display());
     if !errors.is_empty() {
-        println!("⚠️ Erreurs rencontrées : {}", errors.len());
+        say!("⚠️ Erreurs rencontrées : {}", errors.len());
         for error in errors.iter().take(SHOWN_ERRORS) {
-            println!("    • {error}");
+            say!("    • {error}");
         }
     }
     Ok(match (interrupted, errors.is_empty()) {

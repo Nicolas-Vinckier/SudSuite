@@ -12,12 +12,13 @@ use chrono::Local;
 use clap::{Args, Parser, Subcommand};
 use serde_json::{json, Value};
 
-use crate::core::console::{ask, ask_path, parse_args, print_banner};
+use crate::core::console::{ask_path, parse_args, print_banner};
 use crate::core::files::{
     atomic_write_json, clean_input_path, collect_files, expand_user, iso_timestamp, modified_ns,
     resolve, sha256_file,
 };
 use crate::core::parallel::{self, FILE_WORKERS};
+use crate::core::question::Question;
 
 const FORMAT: &str = "sudsuite-integrity-v1";
 const ALGORITHM: &str = "sha256";
@@ -255,10 +256,11 @@ fn verify_manifest(manifest: &Path, root: &Path, detect_unexpected: bool) -> io:
 }
 
 fn print_report(report: &Report) {
-    println!("\n{}", "=".repeat(52));
-    println!(
+    say!("\n{}", "=".repeat(52));
+    say!(
         "✅ Fichiers intacts : {}/{}",
-        report.unchanged_files, report.checked_files
+        report.unchanged_files,
+        report.checked_files
     );
     for (kind, label) in [
         (Kind::Missing, "Absents"),
@@ -272,14 +274,14 @@ fn print_report(report: &Report) {
             .filter(|issue| issue.kind == kind)
             .collect();
         if !issues.is_empty() {
-            println!("⚠️  {label} : {}", issues.len());
+            say!("⚠️  {label} : {}", issues.len());
             for issue in issues {
-                println!("    • {} — {}", issue.path, issue.detail);
+                say!("    • {} — {}", issue.path, issue.detail);
             }
         }
     }
-    println!("{}", "=".repeat(52));
-    println!(
+    say!("{}", "=".repeat(52));
+    say!(
         "{}",
         if report.issues.is_empty() {
             "✅ Intégrité confirmée."
@@ -290,24 +292,24 @@ fn print_report(report: &Report) {
 }
 
 /// Chemin donné en argument, sinon demandé ; `None` si la saisie est annulée.
-fn path_or_ask(argument: Option<String>, prompt: &str) -> io::Result<Option<PathBuf>> {
+fn path_or_ask(argument: Option<String>, label: &str, prompt: &str) -> io::Result<Option<PathBuf>> {
     let raw = match argument {
         Some(path) => Some(clean_input_path(&path)).filter(|path| !path.is_empty()),
         None => None,
     };
     let raw = match raw {
         Some(path) => Some(path),
-        None => ask_path(prompt)?,
+        None => ask_path(label, prompt)?,
     };
     raw.map(|path| resolve(&expand_user(&path))).transpose()
 }
 
 fn create(args: CreateArgs) -> io::Result<u8> {
-    let Some(root) = path_or_ask(args.root, "📂 Dossier à protéger")? else {
+    let Some(root) = path_or_ask(args.root, "Dossier", "📂 Dossier à protéger")? else {
         return Ok(0);
     };
     if !root.is_dir() {
-        println!("❌ Dossier invalide.");
+        say!("❌ Dossier invalide.");
         return Ok(2);
     }
     let output = match args.output {
@@ -320,36 +322,37 @@ fn create(args: CreateArgs) -> io::Result<u8> {
             ))
         }
     };
-    println!("🔐 Calcul des empreintes SHA-256...");
+    say!("🔐 Calcul des empreintes SHA-256...");
     match create_manifest(&root, &output) {
         Ok(count) => {
-            println!(
+            say!(
                 "✅ {count} fichier(s) enregistrés dans {}",
                 output.display()
             );
             Ok(0)
         }
         Err(error) => {
-            println!("❌ Impossible de créer le manifeste : {error}");
+            say!("❌ Impossible de créer le manifeste : {error}");
             Ok(2)
         }
     }
 }
 
 fn verify(args: VerifyArgs) -> io::Result<u8> {
-    let Some(manifest) = path_or_ask(args.manifest, "📄 Manifeste à vérifier")? else {
+    let Some(manifest) = path_or_ask(args.manifest, "Manifeste", "📄 Manifeste à vérifier")?
+    else {
         return Ok(0);
     };
     if !manifest.is_file() {
-        println!("❌ Manifeste introuvable.");
+        say!("❌ Manifeste introuvable.");
         return Ok(2);
     }
-    let Some(root) = path_or_ask(args.root, "📂 Dossier à contrôler")? else {
+    let Some(root) = path_or_ask(args.root, "Dossier", "📂 Dossier à contrôler")? else {
         return Ok(0);
     };
-    println!("🔎 Vérification des fichiers...");
+    say!("🔎 Vérification des fichiers...");
     if !root.is_dir() {
-        println!("❌ Dossier invalide.");
+        say!("❌ Dossier invalide.");
         return Ok(2);
     }
     match verify_manifest(&manifest, &root, !args.ignore_new) {
@@ -358,11 +361,11 @@ fn verify(args: VerifyArgs) -> io::Result<u8> {
             Ok(u8::from(!report.issues.is_empty()))
         }
         Err(error) if error.kind() == io::ErrorKind::InvalidData => {
-            println!("❌ {error}");
+            say!("❌ {error}");
             Ok(2)
         }
         Err(error) => {
-            println!("❌ Impossible de vérifier le manifeste : {error}");
+            say!("❌ Impossible de vérifier le manifeste : {error}");
             Ok(2)
         }
     }
@@ -378,9 +381,22 @@ pub fn run(arguments: &[String]) -> io::Result<u8> {
         Some(Action::Create(args)) => create(args),
         Some(Action::Verify(args)) => verify(args),
         None => {
-            match ask("1. Créer un manifeste\n2. Vérifier un manifeste\n0. Retour\nVotre choix : ")?
-                .as_str()
-            {
+            let options = [
+                (
+                    "1",
+                    "Créer un manifeste",
+                    "Empreinte de chaque fichier d'un dossier.",
+                ),
+                (
+                    "2",
+                    "Vérifier un dossier",
+                    "Compare un dossier à son manifeste.",
+                ),
+                ("0", "Retour", ""),
+            ];
+            let plain =
+                "1. Créer un manifeste\n2. Vérifier un manifeste\n0. Retour\nVotre choix : ";
+            match Question::new("Action").choose(plain, &options)?.as_str() {
                 "1" => create(CreateArgs::default()),
                 "2" => verify(VerifyArgs::default()),
                 _ => Ok(0),

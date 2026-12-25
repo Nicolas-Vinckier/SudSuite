@@ -9,10 +9,10 @@ synchronisation et chiffrement. Tout se fait par des menus en français, sur vot
 ## 🚀 Démarrer
 
 1.  Ouvrez la page [Releases](https://github.com/Nicolas-Vinckier/SudSuite/releases/latest) et
-    téléchargez `sudsuite.exe` (sous « Assets »). Il n'y a rien à installer.
+    téléchargez `sudsuite.exe` (sous « Assets »). Il fonctionne sans installation.
 2.  Double-cliquez dessus.
-3.  Tapez le numéro d'une catégorie, puis celui d'un outil, et répondez aux questions.
-    `0` permet de revenir ou de quitter.
+3.  Choisissez une rubrique, puis un outil, avec les flèches et `Entrée` ou avec son numéro.
+    `Échap` revient à la question ou au menu précédent.
 
 > [!NOTE]
 > Le programme n'est pas signé : Windows peut afficher un avertissement au premier lancement.
@@ -26,6 +26,19 @@ Vous pouvez aussi lancer un outil directement depuis un terminal, dans le dossie
 .\sudsuite.exe media resize .\vacances  # un outil, avec un fichier ou un dossier
 .\sudsuite.exe media ocr --help         # toutes les options d'un outil
 ```
+
+### Installer la commande
+
+Pour lancer `sudsuite` depuis n'importe quel terminal, installez-la une fois :
+
+```powershell
+.\sudsuite.exe install      # puis, dans un nouveau terminal : sudsuite
+sudsuite uninstall          # la retire, en gardant vos réglages et votre clé
+```
+
+Le programme est copié dans `%LOCALAPPDATA%\Programs\SudSuite` et ce dossier est ajouté au `PATH`
+de votre compte. Aucun droit d'administrateur n'est nécessaire. Le fichier téléchargé peut ensuite
+être supprimé.
 
 ### Une seule catégorie
 
@@ -351,15 +364,22 @@ supprimés. Rangez le fichier `.json` hors du dossier contrôlé, si possible su
 
 ## ⬆️ Mettre à jour
 
-Le programme ne se met pas à jour tout seul :
+```powershell
+sudsuite update
+```
 
-1.  Fermez SudSuite, y compris une synchronisation en cours.
-2.  Téléchargez le nouveau `sudsuite.exe` (ou le programme de votre catégorie) sur la page
-    [Releases](https://github.com/Nicolas-Vinckier/SudSuite/releases/latest).
-3.  Remplacez l'ancien fichier par le nouveau.
+Télécharge la dernière version, vérifie son empreinte et son démarrage, puis remplace l'ancienne.
+En cas de problème, la version en place est gardée. La même action se trouve dans le menu
+**Installation et mises à jour**.
 
-Vos réglages et votre clé sont conservés. Pour être prévenu des nouvelles versions, choisissez
-**Watch** > **Custom** > **Releases** sur la page du dépôt GitHub.
+Le menu principal prévient quand une nouvelle version existe, sans jamais l'installer seul. Pour
+cela, il interroge GitHub au plus une fois par jour, sans rien envoyer de vos fichiers. Cette
+recherche se désactive dans **Installation et mises à jour**.
+
+> [!NOTE]
+> La version 1.0.0 ne connaît pas encore cette commande : téléchargez une dernière fois
+> `sudsuite.exe` depuis la page
+> [Releases](https://github.com/Nicolas-Vinckier/SudSuite/releases/latest).
 
 ## 📁 Réglages et clé
 
@@ -371,6 +391,7 @@ Ils sont dans le dossier `.sudsuite` de votre dossier personnel, par exemple
 | Clé de chiffrement | `sudsuite.key` |
 | Synchronisation (dossiers et dépôts Git) | `SudGit\` |
 | Tri des photos | `SudMedia\` |
+| Recherche des mises à jour | `updates.json` |
 
 Pour les placer ailleurs, définissez les variables d'environnement `SUDSUITE_KEY` (fichier de la
 clé) et `SUDSUITE_DATA_DIR` (dossier des réglages). Si le programme est rangé dans le dossier du

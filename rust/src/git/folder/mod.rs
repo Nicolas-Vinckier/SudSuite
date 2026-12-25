@@ -12,10 +12,11 @@ use std::path::{Path, PathBuf};
 use clap::{Parser, ValueEnum};
 use serde_json::Value;
 
-use crate::core::console::{ask, parse_args, print_banner};
+use crate::core::console::{parse_args, print_banner};
 use crate::core::files::{expand_user, resolve};
 use crate::core::interrupt;
 use crate::core::launcher::data_folder;
+use crate::core::question::{between, is_folder, steps, Question};
 use engine::Job;
 use state::Store;
 
@@ -216,7 +217,10 @@ fn root_or_ask(argument: Option<&String>, label: &str) -> io::Result<PathBuf> {
         return normalize_root(path);
     }
     loop {
-        let answer = ask(&format!("👉 Dossier {label} : "))?;
+        let answer = Question::new(label)
+            .hint("Glissez ici le dossier, ou tapez son chemin.")
+            .check(&is_folder)
+            .text(&format!("👉 Dossier {label} : "))?;
         if !answer.is_empty() {
             return normalize_root(&answer);
         }
@@ -224,30 +228,44 @@ fn root_or_ask(argument: Option<&String>, label: &str) -> io::Result<PathBuf> {
 }
 
 fn ask_mode() -> io::Result<Mode> {
-    println!("\nModes :");
-    println!("1. Lancement unique (un seul scan puis arrêt)");
-    println!("2. Live (boucle continue)");
+    plain!("\nModes :");
+    plain!("1. Lancement unique (un seul scan puis arrêt)");
+    plain!("2. Live (boucle continue)");
+    let options = [
+        ("1", "Une fois", "Un seul passage, puis arrêt."),
+        ("2", "En continu", "Jusqu'à Ctrl+C."),
+    ];
     loop {
-        match ask("👉 Votre choix (1-2) : ")?.as_str() {
+        match &*Question::new("Mode").choose("👉 Votre choix (1-2) : ", &options)? {
             "1" => return Ok(Mode::Once),
             "2" => return Ok(Mode::Live),
-            _ => println!("❌ Choix invalide."),
+            _ => say!("❌ Choix invalide."),
         }
     }
 }
 
 fn ask_direction(labels: &Labels) -> io::Result<Direction> {
     let Labels { left, right } = labels;
-    println!("\nSens de synchronisation :");
-    println!("1. {left} <-> {right} (bidirectionnel, défaut)");
-    println!("2. {left} -> {right}");
-    println!("3. {right} -> {left}");
+    plain!("\nSens de synchronisation :");
+    plain!("1. {left} <-> {right} (bidirectionnel, défaut)");
+    plain!("2. {left} -> {right}");
+    plain!("3. {right} -> {left}");
+    let names = [
+        format!("{left} ↔ {right}"),
+        format!("{left} → {right}"),
+        format!("{right} → {left}"),
+    ];
+    let options = [
+        ("1", &*names[0], "Le fichier le plus récent est gardé."),
+        ("2", &*names[1], "La source fait référence."),
+        ("3", &*names[2], "La source fait référence."),
+    ];
     loop {
-        match ask("👉 Votre choix (1-3) : ")?.as_str() {
+        match &*Question::new("Sens").choose("👉 Votre choix (1-3) : ", &options)? {
             "" | "1" => return Ok(Direction::Both),
             "2" => return Ok(Direction::LeftToRight),
             "3" => return Ok(Direction::RightToLeft),
-            _ => println!("❌ Choix invalide."),
+            _ => say!("❌ Choix invalide."),
         }
     }
 }
@@ -257,12 +275,16 @@ fn valid_interval(seconds: i64) -> u64 {
 }
 
 fn ask_interval() -> io::Result<u64> {
-    let answer = ask("Intervalle en secondes (défaut 60, minimum 10) : ")?;
+    let answer = Question::new("Intervalle")
+        .hint("En secondes entre deux passages, au moins 10.")
+        .default("60")
+        .check(&between(10, u32::MAX))
+        .text("Intervalle en secondes (défaut 60, minimum 10) : ")?;
     if answer.is_empty() {
         return Ok(DEFAULT_INTERVAL);
     }
     Ok(answer.parse().map(valid_interval).unwrap_or_else(|_| {
-        println!("⚠️  Valeur invalide, intervalle réglé à 60s.");
+        say!("⚠️  Valeur invalide, intervalle réglé à 60s.");
         DEFAULT_INTERVAL
     }))
 }
@@ -273,53 +295,60 @@ fn print_summary(job: &Job, direction: Direction) {
         Direction::LeftToRight => "->",
         Direction::RightToLeft => "<-",
     };
-    println!(
+    plain!(
         "\n🔄 Sens : {} {arrow} {}",
-        job.labels.left, job.labels.right
+        job.labels.left,
+        job.labels.right
     );
     if job.source.is_some() {
-        println!("La source fait référence, même si la destination est plus récente.");
+        say!("La source fait référence, même si la destination est plus récente.");
     }
-    println!("\n⚙️ Comparaison basée sur date de création + date de modification + taille.");
+    say!("\n⚙️ Comparaison basée sur date de création + date de modification + taille.");
     if job.propagate_deletes {
-        println!("⚠️  Propagation des suppressions active, basée sur l'état précédent.");
+        say!("⚠️  Propagation des suppressions active, basée sur l'état précédent.");
     } else {
-        println!("⚠️  Les suppressions ne sont propagées qu'avec --delete.");
+        say!("⚠️  Les suppressions ne sont propagées qu'avec --delete.");
     }
     if job.dry_run {
-        println!("🧪 Mode test actif : scan complet, affichage des modifications, aucune copie.");
+        say!("🧪 Mode test actif : scan complet, affichage des modifications, aucune copie.");
     }
 }
 
 fn synchronize(cli: Cli) -> io::Result<()> {
     let labels = load_labels(cli.config.as_deref())?;
     let explicit_roots = cli.left.is_some() && cli.right.is_some();
-    let left = root_or_ask(cli.left.as_ref(), &labels.left)?;
-    let right = root_or_ask(cli.right.as_ref(), &labels.right)?;
-    let direction = match cli.direction {
-        Some(direction) => direction,
-        None if explicit_roots => Direction::Both,
-        None => ask_direction(&labels)?,
-    };
-    let explicit_mode = match cli.mode {
-        _ if cli.once => Some(Mode::Once),
-        _ if cli.live => Some(Mode::Live),
-        mode => mode,
-    };
-    let mode = match explicit_mode {
-        Some(mode) => mode,
-        None => ask_mode()?,
-    };
-    let interval = match cli.interval {
-        Some(seconds) => valid_interval(seconds),
-        None if mode == Mode::Live && explicit_mode.is_none() => ask_interval()?,
-        None => DEFAULT_INTERVAL,
-    };
-    let dry_run = cli.dry_run
-        || (!explicit_roots && {
-            let answer = ask("Mode test sans copie ? (o/N) : ")?;
-            matches!(answer.to_lowercase().as_str(), "o" | "oui" | "y" | "yes")
-        });
+    let (left, right, direction, mode, interval, dry_run) = steps(|| {
+        let left = root_or_ask(cli.left.as_ref(), &labels.left)?;
+        let right = root_or_ask(cli.right.as_ref(), &labels.right)?;
+        let direction = match cli.direction {
+            Some(direction) => direction,
+            None if explicit_roots => Direction::Both,
+            None => ask_direction(&labels)?,
+        };
+        let explicit_mode = match cli.mode {
+            _ if cli.once => Some(Mode::Once),
+            _ if cli.live => Some(Mode::Live),
+            mode => mode,
+        };
+        let mode = match explicit_mode {
+            Some(mode) => mode,
+            None => ask_mode()?,
+        };
+        let interval = match cli.interval {
+            Some(seconds) => valid_interval(seconds),
+            None if mode == Mode::Live && explicit_mode.is_none() => ask_interval()?,
+            None => DEFAULT_INTERVAL,
+        };
+        let dry_run = cli.dry_run
+            || (!explicit_roots && {
+                let answer = Question::new("Essai sans copie")
+                    .hint("Montre ce qui changerait, sans rien modifier.")
+                    .default("n")
+                    .yes_no("Mode test sans copie ? (o/N) : ")?;
+                matches!(answer.to_lowercase().as_str(), "o" | "oui" | "y" | "yes")
+            });
+        Ok((left, right, direction, mode, interval, dry_run))
+    })?;
     validate_roots(&left, &right, &labels)?;
 
     let job = Job {
@@ -350,7 +379,7 @@ fn synchronize(cli: Cli) -> io::Result<()> {
         Mode::Live => live::run_live(&job, interval, cli.compact),
     };
     if interrupt::requested() {
-        println!("\n👋 Arrêt demandé. Fermeture de SudFolder Sync.");
+        say!("\n👋 Arrêt demandé. Fermeture de SudFolder Sync.");
         return Ok(());
     }
     result

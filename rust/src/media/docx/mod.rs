@@ -11,11 +11,12 @@ use chrono::Local;
 use clap::{Parser, ValueEnum};
 
 use super::image::extension;
-use crate::core::console::{ask, ask_path, parse_args, print_banner};
+use crate::core::console::{ask_path, parse_args, print_banner};
 use crate::core::files::{
     atomic_write, clean_input_path, collect_files, expand_user, resolve, unique_path,
 };
 use crate::core::format::format_size;
+use crate::core::question::Question;
 use package::Package;
 use pictures::{optimize, Action, Settings};
 
@@ -74,15 +75,33 @@ fn percent(text: &str) -> Result<f64, String> {
 }
 
 fn ask_mode() -> io::Result<Mode> {
-    println!("\n🎚️  MODE D'OPTIMISATION");
-    println!("1. Sans perte  : recompression PNG uniquement");
-    println!("2. Intelligent : PNG et conversion JPEG prudente (recommandé)");
-    println!("3. Agressif    : tous les PNG opaques et les JPEG existants");
-    Ok(match &*ask("Votre choix [2] : ")? {
-        "1" => Mode::Lossless,
-        "3" => Mode::Aggressive,
-        _ => Mode::Smart,
-    })
+    plain!("\n🎚️  MODE D'OPTIMISATION");
+    plain!("1. Sans perte  : recompression PNG uniquement");
+    plain!("2. Intelligent : PNG et conversion JPEG prudente (recommandé)");
+    plain!("3. Agressif    : tous les PNG opaques et les JPEG existants");
+    let options = [
+        ("1", "Sans perte", "Recompresse seulement les PNG."),
+        (
+            "2",
+            "Intelligent",
+            "PNG et conversion JPEG prudente, recommandé.",
+        ),
+        (
+            "3",
+            "Agressif",
+            "Tous les PNG opaques et les JPEG existants.",
+        ),
+    ];
+    Ok(
+        match &*Question::new("Mode")
+            .default("2")
+            .choose("Votre choix [2] : ", &options)?
+        {
+            "1" => Mode::Lossless,
+            "3" => Mode::Aggressive,
+            _ => Mode::Smart,
+        },
+    )
 }
 
 fn target(source: &Path, output: Option<&str>, multiple: bool) -> io::Result<PathBuf> {
@@ -122,23 +141,23 @@ fn process(source: &Path, target: &Path, settings: &Settings) -> io::Result<(u64
             .filter(|change| change.action == action)
             .count()
     };
-    println!("   Médias internes       : {}", media.len());
-    println!("   Médias optimisés      : {}", changes.len());
-    println!("   PNG → JPEG            : {}", count(Action::PngToJpeg));
-    println!("   PNG sans perte        : {}", count(Action::Png));
-    println!("   JPEG recompressés     : {}", count(Action::Jpeg));
-    println!("   Taille avant          : {}", format_size(before));
-    println!("   Taille après          : {}", format_size(after));
+    say!("   Médias internes       : {}", media.len());
+    say!("   Médias optimisés      : {}", changes.len());
+    say!("   PNG → JPEG            : {}", count(Action::PngToJpeg));
+    say!("   PNG sans perte        : {}", count(Action::Png));
+    say!("   JPEG recompressés     : {}", count(Action::Jpeg));
+    say!("   Taille avant          : {}", format_size(before));
+    say!("   Taille après          : {}", format_size(after));
     if after < before {
         let percent = 100.0 * (before - after) as f64 / before as f64;
-        println!(
+        say!(
             "   ✅ Gain               : {} ({percent:.2} %)",
             format_size(before - after)
         );
     } else {
-        println!("   ℹ️  Gain               : aucun changement utile");
+        say!("   ℹ️  Gain               : aucun changement utile");
     }
-    println!("   📂 Sortie             : {}", target.display());
+    say!("   📂 Sortie             : {}", target.display());
     Ok((before, after))
 }
 
@@ -151,7 +170,7 @@ pub fn run(arguments: &[String]) -> io::Result<u8> {
     let interactive = cli.paths.is_empty();
     let mut paths = cli.paths;
     if interactive {
-        match ask_path("📄 DOCX ou dossier à optimiser")? {
+        match ask_path("Document ou dossier", "📄 DOCX ou dossier à optimiser")? {
             Some(path) => paths.push(path),
             None => return Ok(0),
         }
@@ -161,7 +180,7 @@ pub fn run(arguments: &[String]) -> io::Result<u8> {
         .map(|path| expand_user(&clean_input_path(path)))
         .collect();
     for path in paths.iter().filter(|path| !path.exists()) {
-        println!("⚠️ Introuvable : {}", path.display());
+        say!("⚠️ Introuvable : {}", path.display());
     }
     let mut files = collect_files(&paths);
     files.retain(|path| {
@@ -172,7 +191,7 @@ pub fn run(arguments: &[String]) -> io::Result<u8> {
         extension(path) == "docx" && !locked
     });
     if files.is_empty() {
-        println!("❌ Aucun fichier DOCX trouvé.");
+        say!("❌ Aucun fichier DOCX trouvé.");
         return Ok(1);
     }
     let mode = match cli.mode {
@@ -185,8 +204,8 @@ pub fn run(arguments: &[String]) -> io::Result<u8> {
         quality: cli.quality,
         min_gain: cli.min_gain.unwrap_or(mode.default_gain()),
     };
-    println!("\n🔒 L'original ne sera jamais modifié.");
-    println!(
+    say!("\n🔒 L'original ne sera jamais modifié.");
+    say!(
         "⚙️  Mode : {} | qualité JPEG : {} | gain min. : {} %",
         mode.name(),
         settings.quality,
@@ -196,7 +215,7 @@ pub fn run(arguments: &[String]) -> io::Result<u8> {
     let line = "=".repeat(60);
     let (mut done, mut before, mut after) = (0, 0, 0);
     for path in &files {
-        println!("\n{line}\n📄 {}", path.display());
+        say!("\n{line}\n📄 {}", path.display());
         let result = resolve(path).and_then(|source| {
             let target = target(&source, cli.output.as_deref(), files.len() > 1)?;
             process(&source, &target, &settings)
@@ -207,16 +226,16 @@ pub fn run(arguments: &[String]) -> io::Result<u8> {
                 before += sizes.0;
                 after += sizes.1;
             }
-            Err(error) => println!("❌ {error}"),
+            Err(error) => say!("❌ {error}"),
         }
     }
     let errors = files.len() - done;
-    println!("\n{line}\n📊 BILAN SUD DOCX OPTIMIZER");
-    println!("   Documents réussis     : {done}/{}", files.len());
+    say!("\n{line}\n📊 BILAN SUD DOCX OPTIMIZER");
+    say!("   Documents réussis     : {done}/{}", files.len());
     if errors > 0 {
-        println!("   Erreurs               : {errors}");
+        say!("   Erreurs               : {errors}");
     }
-    println!("   Taille totale avant   : {}", format_size(before));
-    println!("   Taille totale après   : {}\n{line}", format_size(after));
+    say!("   Taille totale avant   : {}", format_size(before));
+    say!("   Taille totale après   : {}\n{line}", format_size(after));
     Ok(u8::from(errors > 0))
 }

@@ -159,7 +159,7 @@ pub fn run(arguments: &[String]) -> io::Result<u8> {
     };
     let mut paths = cli.paths;
     if paths.is_empty() {
-        match ask_path("📂 Image, PDF ou dossier")? {
+        match ask_path("Source", "📂 Image, PDF ou dossier")? {
             Some(path) => paths.push(path),
             None => return Ok(0),
         }
@@ -168,7 +168,7 @@ pub fn run(arguments: &[String]) -> io::Result<u8> {
         Some(path) => {
             let program = expand_user(&clean_input_path(path));
             if !program.is_file() {
-                println!("❌ Exécutable Tesseract introuvable : {path}");
+                say!("❌ Exécutable Tesseract introuvable : {path}");
                 return Ok(2);
             }
             Some(program)
@@ -176,14 +176,14 @@ pub fn run(arguments: &[String]) -> io::Result<u8> {
         None => process::find_program(&["tesseract"], &["Tesseract-OCR"]),
     };
     if program.is_none() {
-        println!("⚠️  Tesseract absent : seul le texte déjà présent dans les PDF sera extrait.");
+        say!("⚠️  Tesseract absent : seul le texte déjà présent dans les PDF sera extrait.");
     }
     let paths: Vec<PathBuf> = paths
         .iter()
         .map(|path| expand_user(&clean_input_path(path)))
         .collect();
     for path in paths.iter().filter(|path| !path.exists()) {
-        println!("⚠️ Introuvable : {}", path.display());
+        say!("⚠️ Introuvable : {}", path.display());
     }
     let mut files = collect_files(&paths);
     files.retain(|path| {
@@ -191,7 +191,7 @@ pub fn run(arguments: &[String]) -> io::Result<u8> {
         extension == "pdf" || IMAGE_EXTENSIONS.contains(&extension.as_str())
     });
     if files.is_empty() {
-        println!("❌ Aucune image ni aucun PDF à traiter.");
+        say!("❌ Aucune image ni aucun PDF à traiter.");
         return Ok(1);
     }
     let output = std::path::absolute(match &cli.output {
@@ -207,6 +207,7 @@ pub fn run(arguments: &[String]) -> io::Result<u8> {
     let names = Names::default();
     let _guard = interrupt::guard();
     let (workers, page_workers) = parallel::split(files.len(), workers_for_pixels(0));
+    say!("Extraction du texte : {} document(s)...", files.len());
     let results = parallel::map(&files, workers, |path| {
         if interrupt::requested() {
             return Err(io::Error::other("Opération interrompue."));
@@ -215,7 +216,7 @@ pub fn run(arguments: &[String]) -> io::Result<u8> {
         let stem = path.file_stem().unwrap_or_default().to_string_lossy();
         let target = names.reserve_free(&output.join(format!("{stem}_ocr.txt")));
         atomic_write(&target, format!("{}\n", text.trim_end()).as_bytes())?;
-        println!("📄 {}", target.display());
+        say!("📄 {}", target.display());
         Ok(())
     });
     let errors: Vec<_> = files
@@ -224,19 +225,19 @@ pub fn run(arguments: &[String]) -> io::Result<u8> {
         .filter_map(|(path, result)| Some((path, result.as_ref().err()?)))
         .collect();
     let line = "=".repeat(52);
-    println!(
+    say!(
         "\n{line}\n✅ Documents traités : {}/{}",
         files.len() - errors.len(),
         files.len()
     );
-    println!("📂 Sortie : {}", output.display());
+    say!("📂 Sortie : {}", output.display());
     if !errors.is_empty() {
-        println!("⚠️  Erreurs : {}", errors.len());
+        say!("⚠️  Erreurs : {}", errors.len());
         for (path, error) in &errors {
-            println!("    • {} : {error}", path.display());
+            say!("    • {} : {error}", path.display());
         }
     }
-    println!("{line}");
+    say!("{line}");
     Ok(if interrupt::requested() {
         130
     } else {

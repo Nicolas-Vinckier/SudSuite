@@ -6,8 +6,9 @@ use std::path::{Path, PathBuf};
 use super::batch::{process, Outcome};
 use super::questions::{ask_format, ask_quality, ask_resize, Dimensions};
 use super::{file_size, inputs, parent, stem, Inputs};
-use crate::core::console::{ask, ask_choice, ask_yes_no, print_banner};
+use crate::core::console::{ask_yes_no, print_banner};
 use crate::core::files::{atomic_write, clean_input_path, expand_user, Names};
+use crate::core::question::{steps, Question};
 use crate::media::image::resize::{resize, Method};
 use crate::media::image::save::{encode, Format, Mode};
 use crate::media::image::{extension, read, workers_for};
@@ -29,24 +30,36 @@ struct Workflow {
 }
 
 fn ask_workflow(files: &[PathBuf]) -> io::Result<Option<Workflow>> {
-    println!("\n--- 🛠️ OPÉRATIONS À EFFECTUER ---");
-    let do_resize = ask_yes_no("📏 Redimensionner ?", false)?;
-    let do_convert = ask_yes_no("🔄 Convertir le format ?", false)?;
-    let do_compress = ask_yes_no("🗜️ Compresser ?", false)?;
+    plain!("\n--- 🛠️ OPÉRATIONS À EFFECTUER ---");
+    let do_resize = ask_yes_no("Redimensionner", "📏 Redimensionner ?", false)?;
+    let do_convert = ask_yes_no("Convertir", "🔄 Convertir le format ?", false)?;
+    let do_compress = ask_yes_no("Compresser", "🗜️ Compresser ?", false)?;
     if !do_resize && !do_convert && !do_compress {
         return Ok(None);
     }
     let resize = do_resize.then(|| ask_resize(files)).transpose()?;
     let convert = do_convert.then(|| ask_format(&OUTPUTS)).transpose()?;
     let compress = if do_compress {
-        println!("\n--- 🗜️ COMPRESSION ---");
-        println!("1. SANS PERTE (Optimisation)");
-        println!("2. AVEC PERTE (Réduction de la qualité)");
-        Some(if ask_choice("Mode (1 ou 2) : ", &[true, false])? {
-            Mode::Best(100)
-        } else {
-            Mode::Lossy(ask_quality(75)?)
-        })
+        plain!("\n--- 🗜️ COMPRESSION ---");
+        plain!("1. SANS PERTE (Optimisation)");
+        plain!("2. AVEC PERTE (Réduction de la qualité)");
+        Some(
+            if Question::new("Mode").pick(
+                "Mode (1 ou 2) : ",
+                &[
+                    (true, "Sans perte", "L'image reste identique."),
+                    (
+                        false,
+                        "Avec perte",
+                        "Bien plus léger, avec une qualité réglable.",
+                    ),
+                ],
+            )? {
+                Mode::Best(100)
+            } else {
+                Mode::Lossy(ask_quality(75)?)
+            },
+        )
     } else {
         None
     };
@@ -63,10 +76,11 @@ fn ask_folder(inputs: &Inputs) -> io::Result<PathBuf> {
         return Ok(parent(file).to_path_buf());
     }
     let default = inputs.sibling_folder("_MASTER", "output_processed");
-    let answer = ask(&format!(
-        "\n📂 Dossier de sortie (par défaut : {}) : ",
-        default.display()
-    ))?;
+    let shown = default.display().to_string();
+    let answer = Question::new("Dossier de sortie")
+        .hint("Laissez vide pour garder le dossier proposé.")
+        .default(&shown)
+        .text(&format!("\n📂 Dossier de sortie (par défaut : {shown}) : "))?;
     let answer = clean_input_path(&answer);
     if answer.is_empty() {
         Ok(default)
@@ -118,15 +132,22 @@ fn transform(
 
 pub fn run(arguments: &[String]) -> io::Result<u8> {
     print_banner("SudMaster");
-    let inputs = match inputs("master", arguments, &EXTENSIONS)? {
-        Ok(inputs) => inputs,
+    let answers = steps(|| {
+        let inputs = match inputs("master", arguments, &EXTENSIONS)? {
+            Ok(inputs) => inputs,
+            Err(code) => return Ok(Err(code)),
+        };
+        let Some(workflow) = ask_workflow(&inputs.files)? else {
+            say!("⚠️ Aucune opération sélectionnée.");
+            return Ok(Err(0));
+        };
+        let folder = ask_folder(&inputs)?;
+        Ok(Ok((inputs, workflow, folder)))
+    })?;
+    let (inputs, workflow, folder) = match answers {
+        Ok(answers) => answers,
         Err(code) => return Ok(code),
     };
-    let Some(workflow) = ask_workflow(&inputs.files)? else {
-        println!("⚠️ Aucune opération sélectionnée.");
-        return Ok(0);
-    };
-    let folder = ask_folder(&inputs)?;
     let names = Names::default();
     let target = workflow.resize.map_or((None, None), |(target, _)| target);
     let pixels = u64::from(target.0.unwrap_or(0)) * u64::from(target.1.unwrap_or(0));

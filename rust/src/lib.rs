@@ -3,6 +3,7 @@
 //! `sudsuite` réunit toutes les catégories ; `sudmedia`, `sudgit` et
 //! `sudsecurity` n'embarquent que les outils de la leur.
 
+#[macro_use]
 mod core;
 mod git;
 mod media;
@@ -12,88 +13,187 @@ mod window;
 use std::process::ExitCode;
 
 use crate::core::console::{print_banner, run_cli};
+use crate::core::install;
 use crate::core::launcher::{launch, Entry, Tool};
+use crate::core::screen::interactive;
+
+type Labels = (&'static str, &'static str, &'static str, &'static str);
+
+const IMAGES: &str = "Images";
+const DOCUMENTS: &str = "Documents";
+const FILES: &str = "Fichiers et dossiers";
+const SYNC: &str = "Synchronisation";
+const SAFETY: &str = "Sécurité";
 
 const MEDIA: &[Entry] = &[
     tool(
         "compressor",
         "Sud Compressor",
         "compresse les images",
+        (
+            "Alléger des images",
+            "alléger",
+            "PNG, JPEG, WebP et GIF, avec aperçu du gain",
+            IMAGES,
+        ),
         media::transform::compress::run,
     ),
     tool(
         "sorting",
         "Sud Sorting",
         "trie les médias par date",
+        (
+            "Trier ses photos",
+            "trier",
+            "Rangés par année et par mois",
+            IMAGES,
+        ),
         media::sorting::run,
     ),
     tool(
         "rename",
         "Sud Rename",
         "renomme les fichiers en masse",
+        (
+            "Renommer ses photos",
+            "renommer",
+            "Selon leur date, dans une copie",
+            IMAGES,
+        ),
         media::rename::run,
     ),
     tool(
         "convert",
         "Sud Convert",
         "convertit les formats d'images",
+        (
+            "Convertir des images",
+            "convertir",
+            "PNG, JPEG, WebP, BMP, TIFF ou GIF",
+            IMAGES,
+        ),
         media::transform::convert::run,
     ),
     tool(
         "resize",
         "Sud Resize",
         "redimensionne les images",
+        (
+            "Redimensionner des images",
+            "redimensionner",
+            "Une image ou un dossier entier",
+            IMAGES,
+        ),
         media::transform::resize::run,
     ),
     tool(
         "master",
         "Sud Master",
         "resize + convert + compress",
+        (
+            "Tout faire en une fois",
+            "tout en un",
+            "Redimensionner, convertir et alléger",
+            IMAGES,
+        ),
         media::transform::master::run,
     ),
     tool(
         "pdf2img",
         "Sud PDF to Image",
         "PDF vers images",
+        (
+            "PDF vers images",
+            "PDF vers images",
+            "Une image par page",
+            DOCUMENTS,
+        ),
         media::transform::pdf::run,
     ),
     tool(
         "excel2pdf",
         "Sud Excel to PDF",
         "tableurs vers PDF",
+        (
+            "Tableur vers PDF",
+            "tableur vers PDF",
+            "Excel ou LibreOffice nécessaire",
+            DOCUMENTS,
+        ),
         media::excel::run,
     ),
     tool(
         "archive",
         "Sud Archive",
         "compresse/décompresse des dossiers",
+        (
+            "Compresser ou décompresser",
+            "archives",
+            "ZIP ou TAR.XZ",
+            FILES,
+        ),
         media::archive::run,
     ),
     tool(
         "weight",
         "Sud Weight",
         "analyse le poids d'un dossier",
+        (
+            "Voir ce qui prend de la place",
+            "poids",
+            "Poids de chaque dossier et plus gros fichiers",
+            FILES,
+        ),
         media::weight::run,
     ),
     tool(
         "duplicate",
         "Sud Duplicate",
         "détecte les doublons",
+        (
+            "Trouver les doublons",
+            "doublons",
+            "Fichiers identiques, mis de côté sans suppression",
+            FILES,
+        ),
         media::duplicate::run,
     ),
     tool(
         "ocr",
         "Sud OCR",
         "extrait le texte des documents",
+        (
+            "Extraire le texte",
+            "extraire le texte",
+            "Images et PDF ; Tesseract pour les scans",
+            DOCUMENTS,
+        ),
         media::ocr::run,
     ),
     tool(
         "docx",
         "Sud DOCX Optimizer",
         "allège les documents Word",
+        (
+            "Alléger un document Word",
+            "alléger un Word",
+            "Réduit le poids des images qu'il contient",
+            DOCUMENTS,
+        ),
         media::docx::run,
     ),
-    tool("qr", "Sud QR Code", "génère des QR codes", media::qr::run),
+    tool(
+        "qr",
+        "Sud QR Code",
+        "génère des QR codes",
+        (
+            "Créer un QR code",
+            "QR code",
+            "Adresse web, texte ou Wi-Fi",
+            IMAGES,
+        ),
+        media::qr::run,
+    ),
 ];
 
 const GIT: &[Entry] = &[
@@ -101,12 +201,24 @@ const GIT: &[Entry] = &[
         "git",
         "SudGit Sync",
         "synchronise vos dépôts Git",
+        (
+            "Mettre à jour ses dépôts Git",
+            "dépôts Git",
+            "Sans perdre le travail en cours",
+            SYNC,
+        ),
         git::repos::run,
     ),
     tool(
         "folder",
         "SudFolder Sync",
         "synchronise deux dossiers",
+        (
+            "Synchroniser deux dossiers",
+            "deux dossiers",
+            "Une fois ou en continu",
+            SYNC,
+        ),
         git::folder::run,
     ),
 ];
@@ -116,12 +228,24 @@ const SECURITY: &[Entry] = &[
         "vault",
         "Sud Vault Sync",
         "chiffre et synchronise vers le cloud",
+        (
+            "Chiffrer un dossier",
+            "chiffrer",
+            "Avant de l'envoyer dans le cloud",
+            SAFETY,
+        ),
         security::vault::run,
     ),
     tool(
         "integrity",
         "Sud Integrity",
         "manifeste et vérification d'empreintes",
+        (
+            "Contrôler un dossier",
+            "contrôler",
+            "Vérifie qu'aucun fichier n'a changé",
+            SAFETY,
+        ),
         security::integrity::run,
     ),
 ];
@@ -151,12 +275,17 @@ const fn tool(
     key: &'static str,
     title: &'static str,
     description: &'static str,
+    (label, short, detail, group): Labels,
     run: core::launcher::Run,
 ) -> Entry {
     Entry {
         key,
         title,
         description,
+        label,
+        short,
+        detail,
+        group,
         tool: Tool::Run(run),
     }
 }
@@ -171,25 +300,29 @@ const fn menu(
         key,
         title,
         description,
+        label: title,
+        short: title,
+        detail: description,
+        group: "",
         tool: Tool::Menu(entries),
     }
 }
 
 /// Programme complet : menu des catégories, puis des outils.
 pub fn sudsuite() -> ExitCode {
-    start("SudSuite", PACKAGES)
+    start("SudSuite", "sudsuite", PACKAGES)
 }
 
 pub fn sudmedia() -> ExitCode {
-    start("SudMedia", MEDIA)
+    start("SudMedia", "sudmedia", MEDIA)
 }
 
 pub fn sudgit() -> ExitCode {
-    start("SudGit", GIT)
+    start("SudGit", "sudgit", GIT)
 }
 
 pub fn sudsecurity() -> ExitCode {
-    start("SudSecurity", SECURITY)
+    start("SudSecurity", "sudsecurity", SECURITY)
 }
 
 /// Fenêtre Windows ; à ce stade, seul « Alléger des images » y est disponible.
@@ -197,16 +330,27 @@ pub fn fenetre() -> ExitCode {
     window::run()
 }
 
-fn start(title: &str, entries: &[Entry]) -> ExitCode {
+fn start(title: &str, program: &'static str, entries: &'static [Entry]) -> ExitCode {
     let arguments: Vec<String> = std::env::args_os()
         .skip(1)
         .map(|value| value.to_string_lossy().into_owned())
         .collect();
-    let code = run_cli(|| {
-        if arguments.is_empty() {
-            print_banner(title);
+    install::clean();
+    let words: Vec<&str> = arguments.iter().map(String::as_str).collect();
+    let code = run_cli(|| match words[..] {
+        ["-V" | "--version"] => {
+            println!("{program} {}", install::VERSION);
+            Ok(0)
         }
-        launch(title, entries, &arguments)
+        ["install"] => install::install(program),
+        ["uninstall"] => install::uninstall(program),
+        ["update"] => install::update(program).map(install::Update::code),
+        _ => {
+            if arguments.is_empty() && !interactive() {
+                print_banner(title);
+            }
+            launch(title, entries, program, &arguments)
+        }
     });
     ExitCode::from(code)
 }
