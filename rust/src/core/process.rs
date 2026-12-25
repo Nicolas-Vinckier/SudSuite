@@ -8,7 +8,20 @@ use std::process::{Child, Command, Output, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use super::interrupt;
+use super::{interrupt, stage};
+
+/// Commande externe ; lancée depuis la fenêtre, elle n'ouvre pas de console noire.
+pub fn command(program: impl AsRef<OsStr>) -> Command {
+    #[allow(unused_mut)]
+    let mut command = Command::new(program);
+    #[cfg(windows)]
+    if stage::windowed() {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    command
+}
 
 /// Cherche un programme dans le PATH, puis dans des sous-dossiers de Program Files.
 pub fn find_program(names: &[&str], folders: &[&str]) -> Option<PathBuf> {
@@ -39,6 +52,18 @@ pub fn open_folder(path: &Path) -> io::Result<()> {
         "xdg-open"
     };
     Command::new(program).arg(path).spawn().map(drop)
+}
+
+/// Montre un fichier dans l'Explorateur.
+pub fn show_file(path: &Path) -> io::Result<()> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let argument = format!("/select,\"{}\"", path.display());
+        Command::new("explorer").raw_arg(argument).spawn().map(drop)
+    }
+    #[cfg(not(windows))]
+    open_folder(path.parent().unwrap_or(path))
 }
 
 /// Exécute la commande et récupère sa sortie. Au-delà de `timeout`, ou sur
@@ -99,7 +124,7 @@ fn stop(child: &mut Child) {
 /// Arrête un programme et ses descendants (sous Windows uniquement).
 pub fn stop_tree(id: impl AsRef<OsStr>) {
     if cfg!(windows) {
-        let _ = Command::new("taskkill")
+        let _ = command("taskkill")
             .args(["/T", "/F", "/PID"])
             .arg(id)
             .stdout(Stdio::null())

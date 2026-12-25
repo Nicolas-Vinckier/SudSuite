@@ -3,7 +3,7 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+
 use std::time::Duration;
 
 use chrono::Local;
@@ -19,6 +19,7 @@ use crate::core::files::{
 use crate::core::interrupt;
 use crate::core::parallel;
 use crate::core::process;
+use crate::core::stage::Place;
 
 const TIMEOUT: Duration = Duration::from_secs(300);
 /// En dessous, une page de PDF est considérée comme une image à reconnaître.
@@ -58,7 +59,7 @@ impl Engine {
                 "Tesseract est nécessaire, car ce contenu est une image sans texte",
             ));
         };
-        let mut command = Command::new(program);
+        let mut command = process::command(program);
         command
             .arg(image)
             .args(["stdout", "-l", &self.language, "--psm", "3"]);
@@ -159,7 +160,7 @@ pub fn run(arguments: &[String]) -> io::Result<u8> {
     };
     let mut paths = cli.paths;
     if paths.is_empty() {
-        match ask_path("Source", "📂 Image, PDF ou dossier")? {
+        match ask_path("Source", "📂 Image, PDF ou dossier", Place::Any)? {
             Some(path) => paths.push(path),
             None => return Ok(0),
         }

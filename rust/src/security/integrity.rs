@@ -19,6 +19,7 @@ use crate::core::files::{
 };
 use crate::core::parallel::{self, FILE_WORKERS};
 use crate::core::question::Question;
+use crate::core::stage::Place;
 
 const FORMAT: &str = "sudsuite-integrity-v1";
 const ALGORITHM: &str = "sha256";
@@ -292,20 +293,26 @@ fn print_report(report: &Report) {
 }
 
 /// Chemin donné en argument, sinon demandé ; `None` si la saisie est annulée.
-fn path_or_ask(argument: Option<String>, label: &str, prompt: &str) -> io::Result<Option<PathBuf>> {
+fn path_or_ask(
+    argument: Option<String>,
+    label: &str,
+    prompt: &str,
+    place: Place,
+) -> io::Result<Option<PathBuf>> {
     let raw = match argument {
         Some(path) => Some(clean_input_path(&path)).filter(|path| !path.is_empty()),
         None => None,
     };
     let raw = match raw {
         Some(path) => Some(path),
-        None => ask_path(label, prompt)?,
+        None => ask_path(label, prompt, place)?,
     };
     raw.map(|path| resolve(&expand_user(&path))).transpose()
 }
 
 fn create(args: CreateArgs) -> io::Result<u8> {
-    let Some(root) = path_or_ask(args.root, "Dossier", "📂 Dossier à protéger")? else {
+    let Some(root) = path_or_ask(args.root, "Dossier", "📂 Dossier à protéger", Place::Folder)?
+    else {
         return Ok(0);
     };
     if !root.is_dir() {
@@ -339,7 +346,12 @@ fn create(args: CreateArgs) -> io::Result<u8> {
 }
 
 fn verify(args: VerifyArgs) -> io::Result<u8> {
-    let Some(manifest) = path_or_ask(args.manifest, "Manifeste", "📄 Manifeste à vérifier")?
+    let Some(manifest) = path_or_ask(
+        args.manifest,
+        "Manifeste",
+        "📄 Manifeste à vérifier",
+        Place::File,
+    )?
     else {
         return Ok(0);
     };
@@ -347,7 +359,13 @@ fn verify(args: VerifyArgs) -> io::Result<u8> {
         say!("❌ Manifeste introuvable.");
         return Ok(2);
     }
-    let Some(root) = path_or_ask(args.root, "Dossier", "📂 Dossier à contrôler")? else {
+    let Some(root) = path_or_ask(
+        args.root,
+        "Dossier",
+        "📂 Dossier à contrôler",
+        Place::Folder,
+    )?
+    else {
         return Ok(0);
     };
     say!("🔎 Vérification des fichiers...");

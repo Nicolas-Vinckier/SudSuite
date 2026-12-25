@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicIsize, AtomicU64, Ordering};
 use std::thread;
 
+use crate::core::interrupt::checkpoint;
+
 /// Pile des threads de parcours : réservée, mais utilisée seulement au besoin.
 /// Elle permet de descendre dans des arborescences très profondes.
 pub const STACK_SIZE: usize = 64 * 1024 * 1024;
@@ -94,6 +96,7 @@ fn take_thread(context: &Context) -> bool {
 }
 
 fn scan_folder(path: &Path, context: &Context) -> Partial {
+    checkpoint();
     let mut result = Partial {
         node: FolderNode {
             path: path.to_path_buf(),

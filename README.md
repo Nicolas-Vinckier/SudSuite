@@ -1,24 +1,35 @@
 # 🛠️ SudSuite
 
 18 outils pour Windows, réunis dans un seul programme : images, documents, archives,
-synchronisation et chiffrement. Tout se fait par des menus en français, sur votre PC.
+synchronisation et chiffrement. Tout se fait en français et sur votre PC, dans une fenêtre ou dans
+un terminal.
 
-**[📥 Télécharger sudsuite.exe](https://github.com/Nicolas-Vinckier/SudSuite/releases/latest)**
+**[📥 Télécharger SudSuite](https://github.com/Nicolas-Vinckier/SudSuite/releases/latest)**
 · [Les outils](#-les-outils) · [Mettre à jour](#-mettre-à-jour) · [Version Python](#-version-python) · [Développement](DEVELOPPEMENT.md)
 
 ## 🚀 Démarrer
 
 1.  Ouvrez la page [Releases](https://github.com/Nicolas-Vinckier/SudSuite/releases/latest) et
-    téléchargez `sudsuite.exe` (sous « Assets »). Il fonctionne sans installation.
+    téléchargez un programme (sous « Assets »). Il fonctionne sans installation.
+
+    | Programme | Pour |
+    |---|---|
+    | `sudsuite-fenetre.exe` | Tout faire à la souris, dans une fenêtre |
+    | `sudsuite.exe` | Le terminal et les scripts |
+
 2.  Double-cliquez dessus.
-3.  Choisissez une rubrique, puis un outil, avec les flèches et `Entrée` ou avec son numéro.
-    `Échap` revient à la question ou au menu précédent.
+3.  Choisissez une rubrique, puis un outil, et répondez aux questions.
+
+Les deux ont les mêmes outils et partagent leurs réglages. Dans la fenêtre, glissez vos fichiers ou
+choisissez-les ; **Modifier** corrige une réponse et **Arrêter** interrompt un traitement. Dans le
+terminal, utilisez les flèches et `Entrée`, ou les numéros ; `Échap` revient en arrière.
 
 > [!NOTE]
 > Le programme n'est pas signé : Windows peut afficher un avertissement au premier lancement.
 > Cliquez sur « Informations complémentaires », puis « Exécuter quand même ».
 
-Vous pouvez aussi lancer un outil directement depuis un terminal, dans le dossier du programme :
+Avec `sudsuite.exe`, vous pouvez aussi lancer un outil directement, depuis un terminal ouvert
+dans son dossier :
 
 ```powershell
 .\sudsuite.exe                          # menu principal
@@ -46,7 +57,6 @@ Si vous n'avez besoin que d'une catégorie, téléchargez son programme à la pl
 
 | Programme | Contenu |
 |---|---|
-| `sudsuite.exe` | Tous les outils |
 | `sudmedia.exe` | Images, documents, fichiers et dossiers |
 | `sudgit.exe` | Synchronisation de dossiers et de dépôts Git |
 | `sudsecurity.exe` | Chiffrement et contrôle d'intégrité |
@@ -364,6 +374,12 @@ supprimés. Rangez le fichier `.json` hors du dossier contrôlé, si possible su
 
 ## ⬆️ Mettre à jour
 
+**Dans la fenêtre** : cliquez sur **Mettre à jour**, en bas à gauche, quand une nouvelle version
+existe. SudSuite la télécharge puis redémarre. Pour chercher vous-même, cliquez sur le numéro de
+version.
+
+**Dans un terminal** :
+
 ```powershell
 sudsuite update
 ```
@@ -372,13 +388,13 @@ Télécharge la dernière version, vérifie son empreinte et son démarrage, pui
 En cas de problème, la version en place est gardée. La même action se trouve dans le menu
 **Installation et mises à jour**.
 
-Le menu principal prévient quand une nouvelle version existe, sans jamais l'installer seul. Pour
+SudSuite prévient quand une nouvelle version existe, sans jamais l'installer seul. Pour
 cela, il interroge GitHub au plus une fois par jour, sans rien envoyer de vos fichiers. Cette
-recherche se désactive dans **Installation et mises à jour**.
+recherche se désactive au même endroit.
 
 > [!NOTE]
-> La version 1.0.0 ne connaît pas encore cette commande : téléchargez une dernière fois
-> `sudsuite.exe` depuis la page
+> La version 1.0.0 ne sait pas encore se mettre à jour : téléchargez une dernière fois
+> SudSuite depuis la page
 > [Releases](https://github.com/Nicolas-Vinckier/SudSuite/releases/latest).
 
 ## 📁 Réglages et clé

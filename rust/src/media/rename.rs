@@ -15,6 +15,7 @@ use crate::core::files::{clean_input_path, copy_new, expand_user};
 use crate::core::interrupt;
 use crate::core::progress::Progress;
 use crate::core::question::{is_folder, steps, Question};
+use crate::core::stage::Place;
 
 const DEFAULT_PATTERN: &str = "YYYYMMDD_HHmmSS_#";
 const PREVIEW: usize = 5;
@@ -119,6 +120,7 @@ fn ask_folder() -> io::Result<PathBuf> {
     loop {
         let answer = Question::new("Dossier")
             .hint("Glissez ici le dossier de photos et vidéos à renommer.")
+            .place(Place::Folder)
             .check(&is_folder)
             .text("\n📂 Chemin du dossier à traiter (ou glissez-déposez) : ")?;
         let answer = clean_input_path(&answer);

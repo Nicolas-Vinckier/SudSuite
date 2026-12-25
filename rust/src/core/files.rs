@@ -338,6 +338,7 @@ pub fn sha256_file(path: &Path) -> io::Result<String> {
     let mut digest = Sha256::new();
     let mut buffer = vec![0; 1024 * 1024];
     loop {
+        super::interrupt::checkpoint();
         match file.read(&mut buffer) {
             Ok(0) => break,
             Ok(count) => digest.update(&buffer[..count]),

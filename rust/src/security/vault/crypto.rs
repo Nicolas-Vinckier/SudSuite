@@ -9,11 +9,12 @@ use std::env;
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 use fernet::Fernet;
 
 use crate::core::files::{atomic_write_with, expand_user};
+use crate::core::process::command;
 
 const MAGIC: &[u8] = b"SUDVAULT1\n";
 const CHUNK_SIZE: usize = 4 * 1024 * 1024;
@@ -49,7 +50,7 @@ fn restrict_permissions(path: &Path) {
     if cfg!(windows) {
         if let Ok(user) = env::var("USERNAME") {
             if !user.is_empty() {
-                let _ = Command::new("icacls")
+                let _ = command("icacls")
                     .arg(path)
                     .args(["/inheritance:r", "/grant:r", &format!("{user}:F")])
                     .stdout(Stdio::null())

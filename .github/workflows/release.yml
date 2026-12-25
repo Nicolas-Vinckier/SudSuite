@@ -37,6 +37,7 @@ jobs:
           for program in sudsuite sudmedia sudgit sudsecurity; do
             ./target/release/$program.exe --list
           done
+          ./target/release/sudsuite-fenetre.exe --version | cat
       - uses: actions/upload-artifact@v7
         with:
           name: sudsuite-windows
@@ -45,6 +46,7 @@ jobs:
             rust/target/release/sudmedia.exe
             rust/target/release/sudgit.exe
             rust/target/release/sudsecurity.exe
+            rust/target/release/sudsuite-fenetre.exe
           if-no-files-found: error
 
   publish:

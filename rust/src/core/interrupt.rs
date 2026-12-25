@@ -5,6 +5,8 @@ use std::sync::Once;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use super::stage;
+
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 static REQUESTED: AtomicBool = AtomicBool::new(false);
 
@@ -40,6 +42,18 @@ pub fn request() {
 
 pub fn requested() -> bool {
     REQUESTED.load(Ordering::SeqCst)
+}
+
+/// Oublie une demande d'arrêt précédente.
+pub fn reset() {
+    REQUESTED.store(false, Ordering::SeqCst);
+}
+
+/// Dans la fenêtre, arrête ici un outil sans garde, comme Ctrl+C dans un terminal.
+pub fn checkpoint() {
+    if stage::is_stopping() && !ACTIVE.load(Ordering::SeqCst) {
+        stage::leave();
+    }
 }
 
 /// Attend `duration`, ou moins si un arrêt est demandé.

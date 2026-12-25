@@ -12,7 +12,8 @@ use eframe::egui::{
 use image::RgbaImage;
 
 use super::theme::{
-    self, bar, button, choices, strong, title, ALERT, EDGE, FAINT, GREY, INK, PANEL, SEA, WHITE,
+    self, back, bar, button, choices, name, strong, title, ALERT, EDGE, FAINT, GREY, INK, PANEL,
+    SEA, WHITE,
 };
 use crate::core::format::{format_duration, format_size_short};
 use crate::core::interrupt;
@@ -103,10 +104,6 @@ impl Compress {
         matches!(self.view, View::Running(_))
     }
 
-    pub fn stop(&self) {
-        interrupt::request();
-    }
-
     fn settings(&self) -> Settings {
         if self.lossy {
             Settings::Lossy {
@@ -141,10 +138,7 @@ impl Compress {
 
     /// Prend en compte les fichiers déposés et le travail d'arrière-plan.
     pub fn update(&mut self, ctx: &Context) {
-        let dropped: Vec<PathBuf> = ctx.input(|input| {
-            let files = input.raw.dropped_files.iter();
-            files.map(|file| file.path().to_path_buf()).collect()
-        });
+        let dropped = theme::dropped(ctx);
         if !dropped.is_empty() && !matches!(self.view, View::Running(_) | View::Searching(_)) {
             self.open(ctx, dropped);
         }
@@ -220,7 +214,11 @@ impl Compress {
         }
     }
 
-    pub fn show(&mut self, ui: &mut Ui) {
+    /// Affiche l'outil ; vrai si l'utilisateur veut revenir à la liste.
+    pub fn show(&mut self, ui: &mut Ui) -> bool {
+        let leave = ui
+            .add_enabled_ui(!self.is_running(), |ui| back(ui, "Images").clicked())
+            .inner;
         match &self.view {
             View::Welcome => self.welcome(ui),
             View::Searching(_) => {
@@ -237,12 +235,13 @@ impl Compress {
                 }
             }
         }
+        leave
     }
 
     fn welcome(&mut self, ui: &mut Ui) {
         title(ui, NAME, "Tout se passe sur votre PC.");
         ui.add_space(16.0);
-        let hovered = ui.input(|input| !input.raw.hovered_files.is_empty());
+        let hovered = theme::is_dropping(ui);
         let size = vec2(ui.available_width(), 300.0);
         let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
         let fill = if hovered {
@@ -626,13 +625,6 @@ fn report(ui: &mut Ui, summary: &Summary, folder: &Path) -> bool {
         });
     });
     again
-}
-
-fn name(path: &Path) -> String {
-    path.file_name().map_or_else(
-        || path.display().to_string(),
-        |name| name.to_string_lossy().into_owned(),
-    )
 }
 
 fn images(count: usize) -> String {

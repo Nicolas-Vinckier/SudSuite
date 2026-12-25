@@ -1,10 +1,12 @@
 //! Couleurs, polices et éléments communs aux écrans de la fenêtre.
 
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use eframe::egui::{
-    self, pos2, vec2, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Pos2,
-    Rect, Response, RichText, Sense, Stroke, TextStyle, Ui, Vec2,
+    self, pos2, vec2, Align2, Color32, Context, CornerRadius, CursorIcon, FontData,
+    FontDefinitions, FontFamily, FontId, Pos2, Rect, Response, RichText, Role, Sense, Stroke,
+    StrokeKind, TextStyle, Ui, Vec2, WidgetInfo,
 };
 
 pub const INK: Color32 = Color32::from_rgb(22, 38, 43);
@@ -18,6 +20,7 @@ pub const SELECTED: Color32 = Color32::from_rgb(211, 227, 228);
 pub const PANEL: Color32 = Color32::from_rgb(221, 237, 236);
 pub const TRACK: Color32 = Color32::from_rgb(196, 218, 217);
 pub const WHITE: Color32 = Color32::WHITE;
+pub const AMBER: Color32 = Color32::from_rgb(154, 91, 0);
 pub const ALERT: Color32 = Color32::from_rgb(176, 58, 30);
 
 const STRONG: &str = "semibold";
@@ -45,6 +48,16 @@ fn fonts() -> FontDefinitions {
                 .entry(family)
                 .or_default()
                 .insert(0, file.into());
+        }
+    }
+    // Segoe UI n'a pas tous les symboles, comme ✓.
+    let symbols = "seguisym.ttf";
+    if let Ok(data) = std::fs::read(folder.join(symbols)) {
+        fonts
+            .font_data
+            .insert(symbols.into(), Arc::new(FontData::from_owned(data)));
+        for family in fonts.families.values_mut() {
+            family.insert(1.min(family.len()), symbols.into());
         }
     }
     fonts
@@ -128,6 +141,89 @@ pub fn button(ui: &mut Ui, text: &str, primary: bool, size: Vec2) -> Response {
     .inner
 }
 
+/// Contour de l'élément choisi au clavier.
+pub fn focus(ui: &Ui, response: &Response, radius: u8) {
+    if response.has_focus() {
+        let stroke = Stroke::new(2.0, SEA);
+        ui.painter()
+            .rect_stroke(response.rect, radius, stroke, StrokeKind::Inside);
+    }
+}
+
+/// Texte cliquable ; `name` le décrit aux lecteurs d'écran.
+pub fn link(ui: &mut Ui, text: &str, name: &str) -> Response {
+    let font = strong_font(14.0);
+    let color = if ui.is_enabled() { SEA } else { EDGE };
+    let galley = ui.painter().layout_no_wrap(text.into(), font, color);
+    let (rect, response) = ui.allocate_exact_size(galley.size(), Sense::click());
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), name));
+    ui.painter().galley(rect.min, galley, color);
+    if response.hovered() {
+        let line = Stroke::new(1.0, color);
+        ui.painter().hline(rect.x_range(), rect.bottom(), line);
+    }
+    focus(ui, &response, 2);
+    response.on_hover_cursor(CursorIcon::PointingHand)
+}
+
+/// Retour à la rubrique, au-dessus du titre d'un outil.
+pub fn back(ui: &mut Ui, place: &str) -> Response {
+    link(ui, &format!("← {place}"), &format!("Retour : {place}"))
+}
+
+/// Grand choix cliquable : un nom et son explication.
+pub fn card(ui: &mut Ui, name: &str, detail: &str, proposed: bool) -> Response {
+    let height = if detail.is_empty() { 44.0 } else { 60.0 };
+    let size = vec2(ui.available_width(), height);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
+    let hovered = response.hovered();
+    let fill = if hovered { GROUND } else { WHITE };
+    let edge = if hovered || proposed { SEA } else { FAINT };
+    let width = if proposed { 2.0 } else { 1.0 };
+    ui.painter()
+        .rect(rect, 10, fill, Stroke::new(width, edge), StrokeKind::Inside);
+    let left = rect.left_center() + vec2(18.0, 0.0);
+    let shift = if detail.is_empty() { 0.0 } else { 11.0 };
+    ui.painter().text(
+        left - vec2(0.0, shift),
+        Align2::LEFT_CENTER,
+        name,
+        strong_font(16.0),
+        INK,
+    );
+    let detail = ui.painter().layout(
+        detail.into(),
+        FontId::proportional(14.0),
+        GREY,
+        f32::INFINITY,
+    );
+    ui.painter()
+        .with_clip_rect(rect.shrink(8.0).intersect(ui.clip_rect()))
+        .galley(left + vec2(0.0, 1.0), detail, GREY);
+    focus(ui, &response, 10);
+    response.on_hover_cursor(CursorIcon::PointingHand)
+}
+
+/// Fichiers qui viennent d'être déposés sur la fenêtre.
+pub fn dropped(ctx: &Context) -> Vec<PathBuf> {
+    ctx.input(|input| {
+        let files = input.raw.dropped_files.iter();
+        files.map(|file| file.path().to_path_buf()).collect()
+    })
+}
+
+pub fn is_dropping(ui: &Ui) -> bool {
+    ui.input(|input| !input.raw.hovered_files.is_empty())
+}
+
+pub fn name(path: &Path) -> String {
+    path.file_name().map_or_else(
+        || path.display().to_string(),
+        |name| name.to_string_lossy().into_owned(),
+    )
+}
+
 /// Case ou bouton rond sur fond blanc : vide, il ne paraît pas coché.
 pub fn choices<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
     ui.scope(|ui| {
@@ -163,7 +259,7 @@ pub enum Icon {
 
 impl Icon {
     pub const ALL: [(Icon, &'static str, Color32); 5] = [
-        (Icon::Images, "Images", Color32::from_rgb(154, 91, 0)),
+        (Icon::Images, "Images", AMBER),
         (Icon::Documents, "Documents", Color32::from_rgb(36, 87, 168)),
         (
             Icon::Folders,

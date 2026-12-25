@@ -60,3 +60,18 @@ fn un_programme_par_categorie() {
         assert_eq!(run(&["inconnu"]).0, Some(2));
     }
 }
+
+#[test]
+fn version_de_la_fenetre() {
+    // La mise à jour vérifie ainsi que le programme téléchargé démarre.
+    let output = Command::new(env!("CARGO_BIN_EXE_sudsuite-fenetre"))
+        .arg("--version")
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(
+        text.trim(),
+        concat!("sudsuite-fenetre ", env!("CARGO_PKG_VERSION"))
+    );
+}

@@ -17,6 +17,7 @@ use crate::core::files::{expand_user, resolve};
 use crate::core::interrupt;
 use crate::core::launcher::data_folder;
 use crate::core::question::{between, is_folder, steps, Question};
+use crate::core::stage::Place;
 use engine::Job;
 use state::Store;
 
@@ -219,6 +220,7 @@ fn root_or_ask(argument: Option<&String>, label: &str) -> io::Result<PathBuf> {
     loop {
         let answer = Question::new(label)
             .hint("Glissez ici le dossier, ou tapez son chemin.")
+            .place(Place::Folder)
             .check(&is_folder)
             .text(&format!("👉 Dossier {label} : "))?;
         if !answer.is_empty() {

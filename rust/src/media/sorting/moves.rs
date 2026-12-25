@@ -142,7 +142,9 @@ pub fn sort(config: &Config) -> io::Result<u8> {
         &unknown,
     );
     let summary = format!("{sorted} fichier(s) média(s) classé(s).");
-    Ok(finish(&config.source, &errors, summary))
+    let code = finish(&config.source, &errors, summary);
+    say!("📂 Sortie : {}", config.destination.display());
+    Ok(code)
 }
 
 /// Ramène tous les médias de la destination à la racine de la source.

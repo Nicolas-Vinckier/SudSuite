@@ -6,6 +6,7 @@ use clap::Parser;
 
 use super::question::{exists, is_cancel, Question};
 use super::screen::interactive;
+use super::stage::{self, Place};
 use super::style::print_header;
 
 /// Pose une question ; la fin de saisie est une erreur `UnexpectedEof`.
@@ -20,9 +21,10 @@ pub fn ask(prompt: &str) -> io::Result<String> {
 }
 
 /// Demande un chemin existant ; `0`, Échap ou une saisie vide annule.
-pub fn ask_path(label: &str, prompt: &str) -> io::Result<Option<String>> {
+pub fn ask_path(label: &str, prompt: &str, place: Place) -> io::Result<Option<String>> {
     let question = Question::new(label)
         .hint("Glissez l'élément ici ou tapez son chemin.")
+        .place(place)
         .check(&exists);
     let answer = match question.text(&format!("{prompt} (0 = retour) : ")) {
         Err(error) if is_cancel(&error) => return Ok(None),
@@ -53,7 +55,7 @@ pub fn ask_yes_no(label: &str, prompt: &str, default: bool) -> io::Result<bool> 
 }
 
 pub fn print_banner(text: &str) {
-    if interactive() && print_header() {
+    if stage::windowed() || interactive() && print_header() {
         return;
     }
     let art = figlet_rs::FIGfont::standard()

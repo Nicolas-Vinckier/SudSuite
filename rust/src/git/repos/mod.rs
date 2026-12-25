@@ -16,6 +16,7 @@ use crate::core::files::expand_user;
 use crate::core::interrupt;
 use crate::core::question::{between, is_cancel, Question};
 use crate::core::screen::interactive;
+use crate::core::stage::Place;
 use crate::core::style::set_rows;
 use command::{detect_branch, is_git_repo};
 use config::{scan_parent, Config, Repo};
@@ -179,7 +180,7 @@ fn ask_repo(config: &Config, action: &str) -> io::Result<Option<usize>> {
 }
 
 fn ask_folder(label: &str, prompt: &str) -> io::Result<Option<std::path::PathBuf>> {
-    let Some(answer) = ask_path(label, prompt)? else {
+    let Some(answer) = ask_path(label, prompt, Place::Folder)? else {
         return Ok(None);
     };
     let path = std::path::absolute(expand_user(&answer))?;

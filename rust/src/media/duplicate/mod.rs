@@ -14,6 +14,7 @@ use crate::core::console::{ask_path, parse_args, print_banner};
 use crate::core::files::{clean_input_path, expand_user};
 use crate::core::format::format_size;
 use crate::core::question::Question;
+use crate::core::stage::Place;
 use scan::Group;
 
 #[derive(Parser)]
@@ -82,7 +83,7 @@ pub fn run(arguments: &[String]) -> io::Result<u8> {
         Err(code) => return Ok(code),
     };
     let paths = if cli.paths.is_empty() {
-        match ask_path("Source", "📂 Fichier ou dossier à analyser")? {
+        match ask_path("Source", "📂 Fichier ou dossier à analyser", Place::Any)? {
             Some(path) => vec![path],
             None => return Ok(0),
         }

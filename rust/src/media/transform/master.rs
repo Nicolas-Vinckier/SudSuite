@@ -9,6 +9,7 @@ use super::{file_size, inputs, parent, stem, Inputs};
 use crate::core::console::{ask_yes_no, print_banner};
 use crate::core::files::{atomic_write, clean_input_path, expand_user, Names};
 use crate::core::question::{steps, Question};
+use crate::core::stage::Place;
 use crate::media::image::resize::{resize, Method};
 use crate::media::image::save::{encode, Format, Mode};
 use crate::media::image::{extension, read, workers_for};
@@ -80,6 +81,7 @@ fn ask_folder(inputs: &Inputs) -> io::Result<PathBuf> {
     let answer = Question::new("Dossier de sortie")
         .hint("Laissez vide pour garder le dossier proposé.")
         .default(&shown)
+        .place(Place::Folder)
         .text(&format!("\n📂 Dossier de sortie (par défaut : {shown}) : "))?;
     let answer = clean_input_path(&answer);
     if answer.is_empty() {

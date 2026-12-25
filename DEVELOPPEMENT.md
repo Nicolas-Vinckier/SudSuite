@@ -5,7 +5,7 @@ Pour utiliser les outils, voir le [README](README.md). Les règles de conception
 
 SudSuite existe en deux versions, avec les mêmes menus et les mêmes 18 outils :
 
-- **Rust**, dans `rust/` : `sudsuite.exe` et un programme par catégorie, publiés dans les Releases ;
+- **Rust**, dans `rust/` : `sudsuite.exe`, sa version fenêtre et un programme par catégorie, publiés dans les Releases ;
 - **Python**, à la racine du dépôt.
 
 ## 🦀 Version Rust
@@ -17,7 +17,7 @@ Il faut [Rust](https://rustup.rs) et un compilateur C : Visual Studio Build Tool
 cd rust
 cargo run --release                                   # menu principal
 cargo run --release --bin sudmedia                    # une seule catégorie
-cargo run --release --bin sudsuite-fenetre            # essai de la version fenêtre
+cargo run --release --bin sudsuite-fenetre            # version fenêtre
 cargo run --release -- media weight "C:\Users\Moi"    # lance un outil
 cargo build --release                                 # crée les .exe dans target/release/
 ```
@@ -25,10 +25,10 @@ cargo build --release                                 # crée les .exe dans targ
 | Dossier de `rust/src/` | Contenu |
 |---|---|
 | `lib.rs` | déclaration des outils et point d'entrée de chaque programme |
-| `main.rs`, `bin/` | les programmes : `sudsuite`, `sudmedia`, `sudgit`, `sudsecurity` |
+| `main.rs`, `bin/` | les programmes : `sudsuite`, `sudmedia`, `sudgit`, `sudsecurity`, `sudsuite-fenetre` |
 | `core/` | code partagé : fichiers, menus, questions, progression, installation, parallélisme |
 | `media/`, `git/`, `security/` | outils de chaque catégorie |
-| `window/` | version fenêtre (essai : « Alléger des images », non publié) |
+| `window/` | version fenêtre : accueil, écran commun aux outils, « Alléger des images » |
 
 Les tests d'ensemble sont dans `rust/tests/`.
 
@@ -42,9 +42,17 @@ Un outil n'écrit jamais directement avec `println!` :
 | L'énoncé d'une question en mode ligne | `plain!`, sans effet dans un terminal |
 | Une question | `Question` (`core/question.rs`) : texte, choix, oui ou non, avec contrôle de la réponse |
 | Plusieurs questions à la suite | `steps`, pour qu'Échap revienne à la précédente. Il relance les questions : ne rien modifier sur le disque à l'intérieur |
+| Demander un fichier ou un dossier | `Question::place`, pour que la fenêtre propose le bon sélecteur |
+| Lancer un autre programme | `process::command`, qui évite une console noire derrière la fenêtre |
 
 Dès que l'entrée ou la sortie est redirigée (script, tests), l'affichage repasse en texte simple,
 ligne par ligne.
+
+La fenêtre fait tourner les mêmes outils, sans code propre à chacun : l'outil s'exécute dans un
+thread et `core/stage.rs` transmet ses messages, sa progression et ses questions. Un nouvel outil y
+apparaît donc tout seul. Pour que **Arrêter** agisse pendant une longue boucle, appelez
+`interrupt::checkpoint()` là où rien n'est à moitié fait. Seul « Alléger des images » a son propre
+écran.
 
 ## 🐍 Version Python
 
@@ -116,7 +124,7 @@ GitHub lance ces commandes à chaque envoi sur `main` et sur chaque pull request
 ## 📦 Publier une version
 
 Mettez d'abord à jour `version` dans `rust/Cargo.toml` : `sudsuite update` compare ce numéro à celui
-du tag, et la publication échoue s'ils diffèrent. Envoyer un tag suffit ensuite : GitHub teste, compile et publie les quatre programmes dans les Releases, en une
+du tag, et la publication échoue s'ils diffèrent. Envoyer un tag suffit ensuite : GitHub teste, compile et publie les cinq programmes dans les Releases, en une
 quinzaine de minutes ([release.yml](.github/workflows/release.yml)).
 
 ```bash

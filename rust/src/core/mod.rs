@@ -14,3 +14,4 @@ pub mod process;
 pub mod progress;
 pub mod question;
 pub mod screen;
+pub mod stage;

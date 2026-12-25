@@ -325,9 +325,17 @@ pub fn sudsecurity() -> ExitCode {
     start("SudSecurity", "sudsecurity", SECURITY)
 }
 
-/// Fenêtre Windows ; à ce stade, seul « Alléger des images » y est disponible.
+/// Fenêtre Windows, avec tous les outils.
 pub fn fenetre() -> ExitCode {
-    window::run()
+    // La mise à jour vérifie ainsi que le nouveau programme démarre.
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|word| word == "--version")
+    {
+        println!("sudsuite-fenetre {}", install::VERSION);
+        return ExitCode::SUCCESS;
+    }
+    window::run(PACKAGES)
 }
 
 fn start(title: &str, program: &'static str, entries: &'static [Entry]) -> ExitCode {

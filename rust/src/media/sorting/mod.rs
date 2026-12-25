@@ -14,6 +14,7 @@ use crate::core::console::{parse_args, print_banner};
 use crate::core::files::{atomic_write_json, clean_input_path, expand_user, resolve};
 use crate::core::launcher::data_folder;
 use crate::core::question::{steps, Question};
+use crate::core::stage::Place;
 use date::{detect_format, Mode, NameFormat};
 use moves::{count, media_files, Content};
 
@@ -128,6 +129,7 @@ fn ask_folder(title: &str, label: &str, default: &str) -> io::Result<PathBuf> {
     let answer = Question::new(title)
         .hint("Glissez un dossier ici, ou laissez vide pour garder le dossier proposé.")
         .default(&shown)
+        .place(Place::Folder)
         .text(&format!(
             "Dossier {label} (laisser vide pour '{default}') : "
         ))?;

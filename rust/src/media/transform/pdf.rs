@@ -16,6 +16,7 @@ use crate::core::interrupt;
 use crate::core::parallel;
 use crate::core::progress::Progress;
 use crate::core::question::{between, steps, Question};
+use crate::core::stage::Place;
 use crate::media::image::save::{encode, Format, Mode};
 use crate::media::image::workers_for_pixels;
 use crate::media::pdf::{Cache, Document};
@@ -136,6 +137,7 @@ pub fn run(arguments: &[String]) -> io::Result<u8> {
         let answer = Question::new("Dossier de sortie")
             .hint("Laissez vide pour garder le dossier proposé.")
             .default(&shown)
+            .place(Place::Folder)
             .text(&format!("\n📂 Dossier de sortie [{shown}] : "))?;
         let answer = clean_input_path(&answer);
         let folder = if answer.is_empty() {

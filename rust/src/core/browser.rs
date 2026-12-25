@@ -124,7 +124,7 @@ impl Menu {
 }
 
 /// Outils regroupés par rubrique, dans l'ordre des catégories.
-fn sections(entries: &'static [Entry]) -> Vec<(&'static str, Vec<&'static Entry>)> {
+pub fn sections(entries: &'static [Entry]) -> Vec<(&'static str, Vec<&'static Entry>)> {
     let mut sections: Vec<(&str, Vec<&Entry>)> = Vec::new();
     for entry in entries {
         let found = match entry.tool {

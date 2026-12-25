@@ -30,11 +30,19 @@ pub const BAD: Color = rgb(255, 158, 128);
 const MARGIN: usize = 3;
 const MAX_WIDTH: usize = 104;
 
-/// Vrai si l'utilisateur est devant un terminal ; sinon, les outils posent
+/// Vrai si l'utilisateur est devant un terminal ou la fenêtre ; sinon, les outils posent
 /// leurs questions ligne par ligne, ce qui convient aussi aux scripts.
 pub fn interactive() -> bool {
+    if super::stage::windowed() {
+        return true;
+    }
     static INTERACTIVE: OnceLock<bool> = OnceLock::new();
     *INTERACTIVE.get_or_init(|| io::stdin().is_terminal() && io::stdout().is_terminal())
+}
+
+/// Vrai si un avancement peut être affiché au fur et à mesure.
+pub fn live() -> bool {
+    super::stage::windowed() || io::stdout().is_terminal()
 }
 
 fn has_colors() -> bool {
@@ -77,6 +85,15 @@ impl Line {
     pub fn raised(mut self) -> Self {
         self.raised = true;
         self
+    }
+
+    pub fn parts(&self) -> &[(String, Color, bool)] {
+        &self.parts
+    }
+
+    /// Vrai pour un libellé suivi de sa valeur.
+    pub fn is_pair(&self) -> bool {
+        self.hang > 0
     }
 
     pub fn append(&mut self, other: Line) {
@@ -176,7 +193,6 @@ impl Line {
         !self.raised && self.width() == 0
     }
 
-    #[cfg(test)]
     pub fn text(&self) -> String {
         self.parts.iter().map(|(text, ..)| &**text).collect()
     }

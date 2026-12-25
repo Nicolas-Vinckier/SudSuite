@@ -18,6 +18,7 @@ use super::files::{clean_input_path, expand_user};
 use super::screen::{
     interactive, is_interrupt, keys, usable_width, Line, BAD, GOOD, MUTED, SUN, TEXT,
 };
+use super::stage::{self, Ask, Choice, Place, Reply as Sent};
 use super::style::{print_lines, rows, set_rows};
 
 const LABEL_WIDTH: usize = 25;
@@ -55,16 +56,26 @@ struct Form {
     active: bool,
     answers: Vec<String>,
     position: usize,
+    /// Réponse que l'utilisateur est revenu changer.
+    draft: String,
+    start: usize,
 }
 
 static FORM: Mutex<Form> = Mutex::new(Form {
     active: false,
     answers: Vec::new(),
     position: 0,
+    draft: String::new(),
+    start: 0,
 });
 
 fn form() -> MutexGuard<'static, Form> {
     FORM.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Oublie un formulaire interrompu.
+pub fn forget() {
+    *form() = Form::default();
 }
 
 /// Pose une suite de questions où Échap revient à la précédente.
@@ -78,6 +89,7 @@ pub fn steps<T>(mut questions: impl FnMut() -> io::Result<T>) -> io::Result<T> {
     let start = rows();
     *form() = Form {
         active: true,
+        start,
         ..Form::default()
     };
     let result = loop {
@@ -86,15 +98,21 @@ pub fn steps<T>(mut questions: impl FnMut() -> io::Result<T>) -> io::Result<T> {
         if !matches!(&result, Err(error) if leave(error) == Some(Leave::Back)) {
             break result;
         }
-        form().answers.pop();
+        {
+            let mut form = form();
+            form.draft = form.answers.pop().unwrap_or_default();
+        }
         erase(rows() - start);
         set_rows(start);
     };
-    *form() = Form::default();
+    forget();
     result
 }
 
 fn erase(rows: usize) {
+    if stage::windowed() {
+        return;
+    }
     let height = terminal::size().map_or(25, |(_, height)| usize::from(height));
     let up = rows.min(height.saturating_sub(1)) as u16;
     let mut out = io::stdout();
@@ -160,6 +178,7 @@ pub struct Question<'a> {
     hint: &'a str,
     default: &'a str,
     check: Option<Check<'a>>,
+    place: Place,
 }
 
 enum Reply {
@@ -183,6 +202,7 @@ impl<'a> Question<'a> {
             hint: "",
             default: "",
             check: None,
+            place: Place::None,
         }
     }
 
@@ -200,6 +220,12 @@ impl<'a> Question<'a> {
     /// Contrôle appliqué avant de valider ; `Err` explique quoi corriger.
     pub fn check(mut self, check: Check<'a>) -> Self {
         self.check = Some(check);
+        self
+    }
+
+    /// Fichier ou dossier attendu : la fenêtre propose de le choisir.
+    pub fn place(mut self, place: Place) -> Self {
+        self.place = place;
         self
     }
 
@@ -255,7 +281,11 @@ impl<'a> Question<'a> {
         let answer = match known {
             Some(answer) => answer,
             None => {
-                let answer = self.interact(options)?;
+                let answer = if stage::windowed() {
+                    self.ask_window(options)?
+                } else {
+                    self.interact(options)?
+                };
                 let mut form = form();
                 if form.active {
                     form.answers.push(answer.clone());
@@ -263,8 +293,47 @@ impl<'a> Question<'a> {
                 answer
             }
         };
-        print_lines(&[self.summary(&answer, options)]);
+        if stage::windowed() {
+            let form = form();
+            let step = form.active.then(|| form.position - 1);
+            drop(form);
+            stage::answered(step, self.label, self.shown(&answer, options));
+        } else {
+            print_lines(&[self.summary(&answer, options)]);
+        }
         Ok(answer)
+    }
+
+    fn ask_window(&self, options: &[(&str, &str, &str)]) -> io::Result<String> {
+        let choices = options.iter().map(|(key, name, detail)| Choice {
+            key: key.to_string(),
+            name: name.to_string(),
+            detail: detail.replace("Ctrl+C", "l'arrêt"),
+        });
+        let (draft, start) = {
+            let mut form = form();
+            let start = form.active.then_some(form.start);
+            (std::mem::take(&mut form.draft), start)
+        };
+        let ask = Ask {
+            label: self.label.into(),
+            hint: self.hint.into(),
+            default: self.default.into(),
+            choices: choices.collect(),
+            place: self.place,
+            draft,
+            error: None,
+            form: start,
+        };
+        let check = |answer: &str| self.check.map_or(Ok(()), |check| check(answer));
+        match stage::ask(ask, check) {
+            Sent::Answer(answer) => Ok(answer.trim().into()),
+            Sent::BackTo(step) => {
+                form().answers.truncate(step + 1);
+                Err(io::Error::other(Leave::Back))
+            }
+            Sent::Abort => Err(io::ErrorKind::UnexpectedEof.into()),
+        }
     }
 
     fn interact(&self, options: &[(&str, &str, &str)]) -> io::Result<String> {
@@ -444,13 +513,17 @@ impl<'a> Question<'a> {
         lines
     }
 
-    fn summary(&self, answer: &str, options: &[(&str, &str, &str)]) -> Line {
-        let shown = match options.iter().find(|(key, ..)| *key == answer) {
+    fn shown<'s>(&'s self, answer: &'s str, options: &'s [(&str, &str, &str)]) -> &'s str {
+        match options.iter().find(|(key, ..)| *key == answer) {
             Some((_, name, _)) => name,
             None if answer.is_empty() && self.default.is_empty() => "aucun",
             None if answer.is_empty() => self.default,
             None => answer,
-        };
+        }
+    }
+
+    fn summary(&self, answer: &str, options: &[(&str, &str, &str)]) -> Line {
+        let shown = self.shown(answer, options);
         Line::new()
             .bold("✓  ", GOOD)
             .add(format!("{:<LABEL_WIDTH$} ", self.label), MUTED)

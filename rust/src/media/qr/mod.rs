@@ -12,6 +12,7 @@ use crate::core::console::{ask_yes_no, parse_args, print_banner};
 use crate::core::files::{atomic_write, clean_input_path, expand_user, unique_path};
 use crate::core::question::{exists, is_cancel, required, steps, Question};
 use crate::core::screen::interactive;
+use crate::core::stage::Place;
 use crate::media::image::extension;
 use crate::media::image::save::{encode, Format, Mode};
 
@@ -281,7 +282,15 @@ fn ask_option<T: Copy + PartialEq>(
                 let (name, detail) = label.split_once(" - ").unwrap_or((label, ""));
                 (
                     &**number,
-                    if name == "advanced" { "avancé" } else { name },
+                    match name {
+                        "simple" => "Simple",
+                        "standard" => "Standard",
+                        "advanced" => "Avancé",
+                        "png" => "PNG",
+                        "webp" => "WebP",
+                        "jpeg" | "jpg" => "JPEG",
+                        name => name,
+                    },
                     detail,
                 )
             })
@@ -338,6 +347,7 @@ fn ask_advanced(config: &mut Config) -> io::Result<()> {
     config.style.rounded = ask_yes_no("Modules arrondis", "Modules arrondis", false)?;
     config.style.logo = match Question::new("Logo central")
         .hint("Glissez une image, ou laissez vide.")
+        .place(Place::File)
         .check(&|answer| {
             if answer.is_empty() {
                 return Ok(());
@@ -403,9 +413,11 @@ fn ask_config() -> io::Result<Config> {
         ask_advanced(&mut config)?;
     }
     plain!("\n--- Sortie ---");
+    let shown = std::path::absolute("QR_Codes")?.display().to_string();
     let folder = clean_input_path(
         &Question::new("Dossier de sortie")
-            .default("QR_Codes")
+            .default(&shown)
+            .place(Place::Folder)
             .text("Dossier de sortie [QR_Codes] : ")?,
     );
     let folder = path(if folder.is_empty() {

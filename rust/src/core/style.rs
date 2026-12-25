@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
 
 use super::screen::{header, interactive, usable_width, Line, BAD, GOOD, MUTED, RULE, SUN, TEXT};
+use super::stage;
 
 const LABEL_WIDTH: usize = 28;
 
@@ -51,10 +52,16 @@ pub fn print_header() -> bool {
 }
 
 pub fn rows() -> usize {
+    if stage::windowed() {
+        return stage::count();
+    }
     ROWS.load(Ordering::Relaxed)
 }
 
 pub fn set_rows(rows: usize) {
+    if stage::windowed() {
+        return stage::truncate(rows);
+    }
     ROWS.store(rows, Ordering::Relaxed);
 }
 
@@ -79,8 +86,22 @@ pub fn print_lines(lines: &[Line]) {
     let _ = out.flush();
 }
 
+/// Dans la fenêtre, un bouton remplace Ctrl+C.
+fn for_window(message: &str) -> String {
+    message
+        .split('\n')
+        .filter(|line| !line.contains("Appuyez sur Ctrl+C") || line.contains(" (Appuyez"))
+        .collect::<Vec<_>>()
+        .join("\n")
+        .replace(" (Appuyez sur Ctrl+C pour arrêter)", "")
+        .replace(" (Ctrl+C)", "")
+        .replace("Ctrl+C", "l'arrêt")
+}
+
 pub fn say(message: &str) {
-    if interactive() {
+    if stage::windowed() {
+        stage::push(format(&for_window(message)));
+    } else if interactive() {
         let lines = format(message);
         let spaced = SPACED.load(Ordering::Relaxed);
         let skip = usize::from(spaced && lines.first().is_some_and(Line::is_blank));

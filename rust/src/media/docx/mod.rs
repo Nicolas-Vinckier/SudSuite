@@ -16,7 +16,9 @@ use crate::core::files::{
     atomic_write, clean_input_path, collect_files, expand_user, resolve, unique_path,
 };
 use crate::core::format::format_size;
+use crate::core::interrupt;
 use crate::core::question::Question;
+use crate::core::stage::Place;
 use package::Package;
 use pictures::{optimize, Action, Settings};
 
@@ -170,7 +172,11 @@ pub fn run(arguments: &[String]) -> io::Result<u8> {
     let interactive = cli.paths.is_empty();
     let mut paths = cli.paths;
     if interactive {
-        match ask_path("Document ou dossier", "📄 DOCX ou dossier à optimiser")? {
+        match ask_path(
+            "Document ou dossier",
+            "📄 DOCX ou dossier à optimiser",
+            Place::Any,
+        )? {
             Some(path) => paths.push(path),
             None => return Ok(0),
         }
@@ -215,6 +221,7 @@ pub fn run(arguments: &[String]) -> io::Result<u8> {
     let line = "=".repeat(60);
     let (mut done, mut before, mut after) = (0, 0, 0);
     for path in &files {
+        interrupt::checkpoint();
         say!("\n{line}\n📄 {}", path.display());
         let result = resolve(path).and_then(|source| {
             let target = target(&source, cli.output.as_deref(), files.len() > 1)?;

@@ -1,17 +1,18 @@
 //! Commandes git, détection de branche et stash dédié.
 
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::core::files::sha256_hex;
+use crate::core::process::command;
 
 const PREFERRED_BRANCHES: [&str; 5] = ["SudBranch", "main", "master", "dev", "develop"];
 
 /// Sortie de la commande, ou message d'erreur de git.
 pub fn git(repo: &Path, arguments: &[&str]) -> Result<String, String> {
-    let output = Command::new("git")
+    let output = command("git")
         .args(arguments)
         .current_dir(repo)
         .stdin(Stdio::null())

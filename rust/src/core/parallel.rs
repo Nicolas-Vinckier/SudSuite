@@ -3,6 +3,8 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 
+use super::interrupt::checkpoint;
+
 /// Lectures simultanées : profite des SSD sans trop disperser un disque dur.
 pub const FILE_WORKERS: usize = 4;
 
@@ -25,6 +27,10 @@ pub fn map_with<T: Sync, S, R: Send>(
     work: impl Fn(&mut S, &T) -> R + Sync,
 ) -> Vec<R> {
     let workers = workers.min(items.len());
+    let work = |state: &mut S, item: &T| {
+        checkpoint();
+        work(state, item)
+    };
     if workers <= 1 {
         let mut state = state();
         return items.iter().map(|item| work(&mut state, item)).collect();

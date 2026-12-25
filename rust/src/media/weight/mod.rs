@@ -4,7 +4,9 @@ mod cli;
 mod report;
 mod scan;
 
-use std::io::{self, BufWriter, IsTerminal, Write};
+use crate::core::progress::StatusLine;
+use crate::core::screen::live;
+use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc;
@@ -15,6 +17,7 @@ use crate::core::console::{ask_yes_no, print_banner};
 use crate::core::files::{clean_input_path, expand_user, resolve};
 use crate::core::question::{between, is_folder, steps, Question};
 use crate::core::screen::interactive as interactive_terminal;
+use crate::core::stage::{self, Place};
 use cli::Args;
 
 // Même liste que EXCLUDE_PATTERNS dans SudMedia/folder_weight.py.
@@ -61,6 +64,7 @@ fn resolve_folder(args: &Args) -> io::Result<Result<PathBuf, String>> {
         None => clean_input_path(
             &Question::new("Dossier")
                 .hint("Glissez ici le dossier à analyser.")
+                .place(Place::Folder)
                 .check(&is_folder)
                 .text("📂 Dossier à analyser (chemin absolu ou relatif) : ")?,
         ),
@@ -92,19 +96,17 @@ fn scan_with_progress(root: &Path, excluded: &[&str], top: usize) -> scan::Repor
     let (done, finished) = mpsc::channel::<()>();
 
     thread::scope(|scope| {
-        if io::stdout().is_terminal() {
+        if live() {
             let files_seen = &files_seen;
             scope.spawn(move || {
+                let mut line = StatusLine::default();
                 while let Err(mpsc::RecvTimeoutError::Timeout) =
                     finished.recv_timeout(Duration::from_millis(120))
                 {
-                    print!(
-                        "\r⏳ {} fichier(s) analysé(s)",
-                        files_seen.load(Ordering::Relaxed)
-                    );
-                    let _ = io::stdout().flush();
+                    let count = files_seen.load(Ordering::Relaxed);
+                    line.render(&format!("⏳ {count} fichier(s) analysé(s)"));
                 }
-                print!("\r{}\r", " ".repeat(50));
+                line.clear();
             });
         }
         let report = scan::scan(root, excluded, top, threads, &files_seen);
@@ -218,5 +220,11 @@ pub fn run(arguments: &[String]) -> io::Result<u8> {
         .stack_size(scan::STACK_SIZE)
         .spawn(move || analyze(args))?
         .join()
-        .unwrap_or_else(|_| Err(io::Error::other("arrêt inattendu")))
+        .unwrap_or_else(|_| {
+            // L'arrêt demandé depuis la fenêtre n'est pas une panne.
+            if stage::is_stopping() {
+                stage::leave();
+            }
+            Err(io::Error::other("arrêt inattendu"))
+        })
 }

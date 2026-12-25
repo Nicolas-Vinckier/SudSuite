@@ -1,13 +1,14 @@
 //! Affichage de l'avancement sur une seule ligne du terminal.
 
-use std::io::{self, IsTerminal, Read, Write};
+use std::io::{self, Read, Write};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use super::format::{format_duration, format_elapsed, format_size, format_size_short};
 use super::interrupt;
-use super::screen::{bar, interactive, usable_width, Line, MUTED, SUN, TEXT};
+use super::screen::{bar, interactive, live, usable_width, Line, MUTED, SUN, TEXT};
+use super::stage::{self, Gauge};
 
 const BAR_LENGTH: usize = 24;
 const REFRESH: Duration = Duration::from_millis(100);
@@ -20,6 +21,9 @@ pub struct StatusLine {
 
 impl StatusLine {
     pub fn render(&mut self, line: &str) {
+        if stage::windowed() {
+            return stage::status(line);
+        }
         let width = terminal_size::terminal_size().map_or(100, |(width, _)| usize::from(width.0));
         let visible = fit(line, width.max(20) - 1);
         let length = visible.chars().count();
@@ -29,11 +33,37 @@ impl StatusLine {
         self.length = length;
     }
 
-    /// Ligne mise en forme, pour un terminal.
-    fn draw(&mut self, line: Line) {
+    /// Avancement mis en forme, pour un terminal ou la fenêtre.
+    fn draw(&mut self, label: &str, ratio: f64, count: &str, remaining: f64, item: &str) {
+        if stage::windowed() {
+            return stage::gauge(Gauge {
+                label: label.into(),
+                ratio,
+                count: count.into(),
+                left: if ratio > 0.0 && ratio < 1.0 {
+                    format!("encore {}", format_duration(remaining))
+                } else {
+                    String::new()
+                },
+                item: item.into(),
+            });
+        }
+        let line = status(label, ratio, count, remaining, item);
         print!("\r{}", line.cut(usable_width()).ansi());
         let _ = io::stdout().flush();
         self.length = 1;
+    }
+
+    /// Efface la ligne.
+    pub fn clear(&mut self) {
+        if stage::windowed() {
+            return stage::status("");
+        }
+        if self.length > 0 {
+            print!("\r{}\r", " ".repeat(self.length));
+            let _ = io::stdout().flush();
+            self.length = 0;
+        }
     }
 
     /// Passe à la ligne si quelque chose a été affiché.
@@ -84,12 +114,12 @@ impl Progress {
             done: 0,
             started: Instant::now(),
             rendered: None,
-            enabled: io::stdout().is_terminal(),
+            enabled: live(),
             line: StatusLine::default(),
         };
         if interactive() && total > 0 {
             let count = format!("0 / {total}");
-            progress.line.draw(status(label, 0.0, &count, 0.0, ""));
+            progress.line.draw(label, 0.0, &count, 0.0, "");
         }
         progress
     }
@@ -103,8 +133,7 @@ impl Progress {
                 let ratio = self.done as f64 / self.total.max(1) as f64;
                 let remaining = elapsed * (1.0 - ratio).max(0.0) / ratio;
                 let count = format!("{} / {}", self.done, self.total);
-                self.line
-                    .draw(status(self.label, ratio, &count, remaining, item));
+                self.line.draw(self.label, ratio, &count, remaining, item);
             } else {
                 self.line.render(&self.text(item, elapsed));
             }
@@ -130,6 +159,9 @@ impl Progress {
 
 impl Drop for Progress {
     fn drop(&mut self) {
+        if stage::windowed() {
+            stage::clear_gauge(self.label);
+        }
         self.line.close();
     }
 }
@@ -151,7 +183,7 @@ impl ByteProgress {
             total,
             done: AtomicU64::new(0),
             started: Instant::now(),
-            enabled: enabled && io::stdout().is_terminal(),
+            enabled: enabled && live(),
             line: Mutex::default(),
         }
     }
@@ -178,13 +210,8 @@ impl ByteProgress {
                     format_size_short(self.total)
                 );
                 let speed = format_size_short((done as f64 / elapsed.max(0.001)) as u64);
-                line.0.draw(status(
-                    self.label,
-                    ratio,
-                    &count,
-                    remaining,
-                    &format!("{speed}/s"),
-                ));
+                line.0
+                    .draw(self.label, ratio, &count, remaining, &format!("{speed}/s"));
             } else {
                 line.0.render(&self.text(done, elapsed));
             }
@@ -220,6 +247,9 @@ impl ByteProgress {
 
 impl Drop for ByteProgress {
     fn drop(&mut self) {
+        if stage::windowed() {
+            stage::clear_gauge(self.label);
+        }
         if let Ok(line) = self.line.get_mut() {
             line.0.close();
         }

@@ -17,6 +17,7 @@ use crate::core::format::format_size;
 use crate::core::interrupt;
 use crate::core::parallel;
 use crate::core::question::{is_cancel, required, steps, Question};
+use crate::core::stage::Place;
 use crate::core::style::set_rows;
 use crypto::{create_key, decrypt_file, encrypt_file, key_path, load_key};
 use sync::{clear_path, encrypted_path, scan, Event, Kind, State, Sync, EXTENSION};
@@ -59,6 +60,7 @@ fn ask_folder(title: &str, label: &str) -> io::Result<PathBuf> {
     loop {
         let answer = Question::new(title)
             .hint("Glissez ici le dossier, ou tapez son chemin.")
+            .place(Place::Folder)
             .check(&required)
             .text(&format!("Entrez le chemin du dossier {label} : "))?;
         let answer = clean_input_path(&answer);

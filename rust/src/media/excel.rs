@@ -15,6 +15,7 @@ use crate::core::files::{
 };
 use crate::core::interrupt;
 use crate::core::process;
+use crate::core::stage::Place;
 
 const EXTENSIONS: [&str; 4] = ["xls", "xlsx", "xlsm", "ods"];
 const PDF_FILTER: &str =
@@ -111,7 +112,7 @@ impl Converter {
     fn excel(&self, source: &Path, folder: &Path) -> io::Result<PathBuf> {
         let generated = folder.join("excel.pdf");
         let id = folder.join("excel.id");
-        let mut command = Command::new("powershell");
+        let mut command = process::command("powershell");
         command
             .args(["-NoProfile", "-NonInteractive", "-Command", EXCEL_SCRIPT])
             .env("SUD_SOURCE", source)
@@ -139,7 +140,7 @@ impl Converter {
         let export = folder.join("export");
         // Un profil séparé fonctionne même si LibreOffice est déjà ouvert.
         let profile = file_url(&folder.join("profil"));
-        let mut command = Command::new(program);
+        let mut command = process::command(program);
         command
             .args(["--headless", "--nologo", "--nodefault", "--norestore"])
             .arg(format!("-env:UserInstallation={profile}"))
@@ -184,7 +185,7 @@ pub fn run(arguments: &[String]) -> io::Result<u8> {
     };
     let mut paths = cli.paths;
     if paths.is_empty() {
-        match ask_path("Tableur ou dossier", "📊 Tableur ou dossier")? {
+        match ask_path("Tableur ou dossier", "📊 Tableur ou dossier", Place::Any)? {
             Some(path) => paths.push(path),
             None => return Ok(0),
         }

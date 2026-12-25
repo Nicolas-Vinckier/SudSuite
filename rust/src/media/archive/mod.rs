@@ -20,6 +20,7 @@ use crate::core::files::{
 use crate::core::format::format_size;
 use crate::core::interrupt;
 use crate::core::question::{exists, is_folder, steps, Question};
+use crate::core::stage::Place;
 use compress::{Kind, Verify};
 use extract::{base_name, detect, Outcome};
 use scan::{unique_roots, Exclusions, Sources};
@@ -123,6 +124,7 @@ impl Cli {
             Some(output) => output.clone(),
             None if self.interactive() => Question::new("Enregistrer dans")
                 .hint("Glissez un dossier, ou laissez vide.")
+                .place(Place::Folder)
                 .default(default)
                 .text(prompt)?,
             None => String::new(),
@@ -265,6 +267,7 @@ fn compress(args: &Cli) -> io::Result<u8> {
         let folders = args.paths(
             Question::new("Dossiers")
                 .hint("Glissez ici un ou plusieurs dossiers à compresser.")
+                .place(Place::Folders)
                 .check(&|answer| {
                     let paths = split_paths(answer);
                     if paths.is_empty() {
@@ -374,6 +377,7 @@ fn decompress(args: &Cli) -> io::Result<u8> {
     let paths = args.paths(
         Question::new("Archive")
             .hint("Glissez ici une archive, ou un dossier qui en contient.")
+            .place(Place::Any)
             .check(&exists),
         "📦 Archive ou dossier d'archives à décompresser : ",
     )?;

@@ -19,6 +19,7 @@ use clap::Parser;
 use super::image::extension;
 use crate::core::console::{ask_path, parse_args};
 use crate::core::files::{clean_input_path, collect_files, expand_user};
+use crate::core::stage::Place;
 
 #[derive(Parser)]
 #[command(about = "Transforme des images ; les réglages sont demandés ensuite.")]
@@ -48,6 +49,7 @@ fn inputs(
         match ask_path(
             "Source",
             "Glissez un fichier ou un dossier (ou entrez le chemin)",
+            Place::Any,
         )? {
             Some(path) => paths.push(path),
             None => return Ok(Err(0)),

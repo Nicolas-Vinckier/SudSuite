@@ -8,7 +8,6 @@ use std::env;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::Duration;
 
 use chrono::Local;
@@ -242,7 +241,7 @@ fn curl(arguments: &[&str], timeout: u64) -> io::Result<String> {
     let program = system
         .filter(|path| path.is_file())
         .unwrap_or_else(|| "curl".into());
-    let mut command = Command::new(program);
+    let mut command = process::command(program);
     command
         .args(["--silent", "--show-error", "--fail", "--proto", PROTOCOLS])
         .args(arguments);
@@ -322,7 +321,7 @@ pub fn update(program: &str) -> io::Result<Update> {
     let result = download(&releases(), &version, program, &fresh).and_then(|()| {
         // Le nouveau programme doit démarrer ici avant de remplacer l'ancien.
         let answer = process::run(
-            Command::new(&fresh).arg("--version"),
+            process::command(&fresh).arg("--version"),
             Duration::from_secs(60),
         )?;
         let answer = String::from_utf8_lossy(&answer.stdout).into_owned();
@@ -488,7 +487,7 @@ mod tests {
         let target = base.join("outil.exe");
         let ping = Path::new(&env::var_os("SystemRoot").unwrap()).join("System32/ping.exe");
         fs::copy(ping, &target).unwrap();
-        let mut running = Command::new(&target)
+        let mut running = std::process::Command::new(&target)
             .args(["-n", "20", "127.0.0.1"])
             .stdout(std::process::Stdio::null())
             .spawn()
