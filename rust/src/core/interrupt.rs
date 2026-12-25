@@ -33,6 +33,11 @@ impl Drop for Guard {
     }
 }
 
+/// Demande l'arrêt depuis une interface, comme le fait Ctrl+C.
+pub fn request() {
+    REQUESTED.store(true, Ordering::SeqCst);
+}
+
 pub fn requested() -> bool {
     REQUESTED.load(Ordering::SeqCst)
 }

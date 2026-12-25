@@ -79,7 +79,11 @@ fn run_entry(entry: &Entry, arguments: &[String]) -> io::Result<u8> {
 pub fn launch(title: &str, entries: &[Entry], arguments: &[String]) -> io::Result<u8> {
     if let Some((first, rest)) = arguments.split_first() {
         if matches!(first.as_str(), "-l" | "--list" | "-h" | "--help") {
-            println!("Usage : sudsuite [package] [outil [arguments...]]   |   --list");
+            let categories = entries
+                .iter()
+                .any(|entry| matches!(entry.tool, Tool::Menu(_)));
+            let category = if categories { "[catégorie] " } else { "" };
+            println!("Usage : {category}[outil [arguments...]]   |   --list");
             print_catalog(title, entries);
             return Ok(0);
         }

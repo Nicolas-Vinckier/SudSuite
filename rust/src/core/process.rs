@@ -31,6 +31,16 @@ pub fn find_program(names: &[&str], folders: &[&str]) -> Option<PathBuf> {
         .find(|program| program.is_file())
 }
 
+/// Ouvre un dossier dans l'Explorateur.
+pub fn open_folder(path: &Path) -> io::Result<()> {
+    let program = if cfg!(windows) {
+        "explorer"
+    } else {
+        "xdg-open"
+    };
+    Command::new(program).arg(path).spawn().map(drop)
+}
+
 /// Exécute la commande et récupère sa sortie. Au-delà de `timeout`, ou sur
 /// Ctrl+C, le programme et ceux qu'il a lancés sont arrêtés.
 pub fn run(command: &mut Command, timeout: Duration) -> io::Result<Output> {

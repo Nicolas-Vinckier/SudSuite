@@ -168,7 +168,7 @@ pub fn run(arguments: &[String]) -> io::Result<u8> {
         }
         Ok(args) => args,
         Err(message) => {
-            eprintln!("[Erreur] {message}\nAide : sudsuite media weight --help");
+            eprintln!("[Erreur] {message}\nAide : weight --help");
             return Ok(2);
         }
     };

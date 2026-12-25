@@ -4,12 +4,15 @@ version = "1.0.0"
 edition = "2021"
 description = "Portage Rust de SudSuite : médias, synchronisation et sécurité"
 publish = false
+default-run = "sudsuite"
 
 [dependencies]
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 clap = { version = "4", default-features = false, features = ["std", "derive", "help", "usage", "error-context"] }
 crc32fast = "1.5.6"
+crossterm = "0.29"
 ctrlc = "3.5.4"
+eframe = { version = "0.38", default-features = false, features = ["accesskit", "default_fonts", "glow"] }
 fast_image_resize = { version = "6.2.0", features = ["image"] }
 fernet = { version = "0.2.2", default-features = false, features = ["rustcrypto"] }
 figlet-rs = "0.1"
@@ -21,6 +24,7 @@ liblzma = { version = "0.4.9", default-features = false, features = ["static", "
 oxipng = { version = "10.2.1", default-features = false, features = ["parallel"] }
 qrcodegen = "1.8.0"
 resvg = "0.51.0"
+rfd = { version = "0.18", default-features = false }
 roxmltree = "0.21.3"
 serde_json = { version = "1", features = ["float_roundtrip"] }
 sha2 = "0.10"

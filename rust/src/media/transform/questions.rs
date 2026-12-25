@@ -82,13 +82,9 @@ pub fn ask_format(formats: &[Format]) -> io::Result<Format> {
     }
 }
 
-/// Demande une qualité de 1 à 100 et décrit la perte attendue.
-pub fn ask_quality(default: u8) -> io::Result<u8> {
-    let answer = ask(&format!("Qualité souhaitée (1-100) [{default}] : "))?;
-    let quality = answer
-        .parse::<i64>()
-        .map_or(default, |quality| quality.clamp(1, 100) as u8);
-    let (risk, description) = match quality {
+/// Risque de dégradation à cette qualité, et sa description.
+pub fn quality_risk(quality: u8) -> (&'static str, &'static str) {
+    match quality {
         0..50 => (
             "ÉLEVÉ",
             "Artefacts visibles, flou et dégradation possible des couleurs.",
@@ -98,7 +94,16 @@ pub fn ask_quality(default: u8) -> io::Result<u8> {
             "Légère perte de netteté, généralement acceptable pour le web.",
         ),
         _ => ("FAIBLE", "Perte généralement peu perceptible à l'œil nu."),
-    };
+    }
+}
+
+/// Demande une qualité de 1 à 100 et décrit la perte attendue.
+pub fn ask_quality(default: u8) -> io::Result<u8> {
+    let answer = ask(&format!("Qualité souhaitée (1-100) [{default}] : "))?;
+    let quality = answer
+        .parse::<i64>()
+        .map_or(default, |quality| quality.clamp(1, 100) as u8);
+    let (risk, description) = quality_risk(quality);
     println!("[Risque {risk}] Qualité {quality}/100\n   {description}");
     Ok(quality)
 }

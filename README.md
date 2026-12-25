@@ -27,6 +27,21 @@ Vous pouvez aussi lancer un outil directement depuis un terminal, dans le dossie
 .\sudsuite.exe media ocr --help         # toutes les options d'un outil
 ```
 
+### Une seule catégorie
+
+Si vous n'avez besoin que d'une catégorie, téléchargez son programme à la place, sur la même page :
+
+| Programme | Contenu |
+|---|---|
+| `sudsuite.exe` | Tous les outils |
+| `sudmedia.exe` | Images, documents, fichiers et dossiers |
+| `sudgit.exe` | Synchronisation de dossiers et de dépôts Git |
+| `sudsecurity.exe` | Chiffrement et contrôle d'intégrité |
+
+Il s'ouvre directement sur ses outils, et la catégorie disparaît des commandes :
+`sudsuite media resize` devient `sudmedia resize`. Les réglages et la clé sont partagés entre tous
+les programmes.
+
 Trois outils ont besoin d'un autre logiciel :
 
 | Pour | Il faut |
@@ -339,7 +354,7 @@ supprimés. Rangez le fichier `.json` hors du dossier contrôlé, si possible su
 Le programme ne se met pas à jour tout seul :
 
 1.  Fermez SudSuite, y compris une synchronisation en cours.
-2.  Téléchargez le nouveau `sudsuite.exe` sur la page
+2.  Téléchargez le nouveau `sudsuite.exe` (ou le programme de votre catégorie) sur la page
     [Releases](https://github.com/Nicolas-Vinckier/SudSuite/releases/latest).
 3.  Remplacez l'ancien fichier par le nouveau.
 

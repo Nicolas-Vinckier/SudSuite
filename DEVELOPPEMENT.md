@@ -5,7 +5,7 @@ Pour utiliser les outils, voir le [README](README.md). Les règles de conception
 
 SudSuite existe en deux versions, avec les mêmes menus et les mêmes 18 outils :
 
-- **Rust**, dans `rust/` : le programme `sudsuite.exe` publié dans les Releases ;
+- **Rust**, dans `rust/` : `sudsuite.exe` et un programme par catégorie, publiés dans les Releases ;
 - **Python**, à la racine du dépôt.
 
 ## 🦀 Version Rust
@@ -16,15 +16,19 @@ Il faut [Rust](https://rustup.rs) et un compilateur C : Visual Studio Build Tool
 ```bash
 cd rust
 cargo run --release                                   # menu principal
+cargo run --release --bin sudmedia                    # une seule catégorie
+cargo run --release --bin sudsuite-fenetre            # essai de la version fenêtre
 cargo run --release -- media weight "C:\Users\Moi"    # lance un outil
-cargo build --release                                 # crée target/release/sudsuite.exe
+cargo build --release                                 # crée les quatre .exe dans target/release/
 ```
 
 | Dossier de `rust/src/` | Contenu |
 |---|---|
-| `main.rs` | menus et déclaration des outils |
+| `lib.rs` | déclaration des outils et point d'entrée de chaque programme |
+| `main.rs`, `bin/` | les programmes : `sudsuite`, `sudmedia`, `sudgit`, `sudsecurity` |
 | `core/` | code partagé : fichiers, console, lanceur, progression, parallélisme |
 | `media/`, `git/`, `security/` | outils de chaque catégorie |
+| `window/` | version fenêtre (essai : « Alléger des images », non publié) |
 
 Les tests d'ensemble sont dans `rust/tests/`.
 
@@ -97,7 +101,7 @@ GitHub lance ces commandes à chaque envoi sur `main` et sur chaque pull request
 
 ## 📦 Publier une version
 
-Envoyer un tag suffit : GitHub teste, compile et publie `sudsuite.exe` dans les Releases, en une
+Envoyer un tag suffit : GitHub teste, compile et publie les quatre programmes dans les Releases, en une
 quinzaine de minutes ([release.yml](.github/workflows/release.yml)).
 
 ```bash
@@ -105,5 +109,5 @@ git tag v1.2.3
 git push origin v1.2.3
 ```
 
-Pour un essai sans publier : onglet **Actions** > **Programme Windows** > **Run workflow**. Le
-fichier est ensuite en bas de la page de l'exécution, sous « Artifacts ».
+Pour un essai sans publier : onglet **Actions** > **Programme Windows** > **Run workflow**. Les
+fichiers sont ensuite en bas de la page de l'exécution, sous « Artifacts ».

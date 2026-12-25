@@ -4,7 +4,7 @@ use crate::core::files::clean_input_path;
 
 pub const HELP: &str = r#"Analyse le poids d'un dossier et affiche une arborescence par taille.
 
-Usage : sudsuite media weight [dossier] [options]
+Usage : weight [dossier] [options]
 
   -p, --dossier DOSSIER   Dossier à analyser (alternative à l'argument positionnel)
   -d, --depth N           Profondeur affichée (0 = racine seule) ; alias --max-depth
@@ -16,7 +16,7 @@ Usage : sudsuite media weight [dossier] [options]
   -h, --help              Affiche cette aide
 
 Sans option, le programme pose les questions une par une.
-Exemple : sudsuite media weight "C:\Users\Moi\Documents" --depth 2 --top 10 --exclude"#;
+Exemple : weight "C:\Users\Moi\Documents" --depth 2 --top 10 --exclude"#;
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Args {

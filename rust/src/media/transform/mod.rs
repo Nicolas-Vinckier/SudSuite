@@ -8,6 +8,8 @@ pub mod pdf;
 mod questions;
 pub mod resize;
 
+pub use questions::quality_risk;
+
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -48,10 +50,7 @@ fn inputs(
             None => return Ok(Err(0)),
         }
     }
-    let paths = paths
-        .iter()
-        .map(|path| std::path::absolute(expand_user(&clean_input_path(path))))
-        .collect::<io::Result<Vec<PathBuf>>>()?;
+    let paths = absolute(&paths)?;
     for path in paths.iter().filter(|path| !path.exists()) {
         println!("⚠️ Introuvable : {}", path.display());
     }
@@ -66,6 +65,13 @@ fn inputs(
         first: paths[0].clone(),
         files,
     }))
+}
+
+fn absolute(paths: &[String]) -> io::Result<Vec<PathBuf>> {
+    paths
+        .iter()
+        .map(|path| std::path::absolute(expand_user(&clean_input_path(path))))
+        .collect()
 }
 
 impl Inputs {

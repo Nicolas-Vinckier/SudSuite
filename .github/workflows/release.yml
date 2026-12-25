@@ -1,7 +1,7 @@
 name: Programme Windows
 
-# Un tag « v1.2.3 » publie sudsuite.exe dans les Releases ; lancé à la main depuis
-# l'onglet Actions, le workflow le propose seulement en téléchargement.
+# Un tag « v1.2.3 » publie les programmes dans les Releases ; lancé à la main depuis
+# l'onglet Actions, le workflow les propose seulement en téléchargement.
 on:
   push:
     tags: ["v*"]
@@ -12,24 +12,33 @@ permissions:
 
 jobs:
   build:
-    name: Compiler sudsuite.exe
+    name: Compiler les programmes
     runs-on: windows-latest
     timeout-minutes: 45
     defaults:
       run:
         working-directory: rust
     env:
-      # Le programme fonctionne sans installer les bibliothèques Visual C++.
+      # Les programmes fonctionnent sans installer les bibliothèques Visual C++.
       RUSTFLAGS: -C target-feature=+crt-static
     steps:
       - uses: actions/checkout@v7
       - run: cargo test --locked
       - run: cargo build --release --locked
-      - run: ./target/release/sudsuite.exe --list
+      - name: Vérifier que chaque programme démarre
+        shell: bash
+        run: |
+          for program in sudsuite sudmedia sudgit sudsecurity; do
+            ./target/release/$program.exe --list
+          done
       - uses: actions/upload-artifact@v7
         with:
           name: sudsuite-windows
-          path: rust/target/release/sudsuite.exe
+          path: |
+            rust/target/release/sudsuite.exe
+            rust/target/release/sudmedia.exe
+            rust/target/release/sudgit.exe
+            rust/target/release/sudsecurity.exe
           if-no-files-found: error
 
   publish:
@@ -44,8 +53,8 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: sudsuite-windows
-      - run: sha256sum sudsuite.exe > sudsuite.exe.sha256
-      - run: gh release create "$GITHUB_REF_NAME" sudsuite.exe sudsuite.exe.sha256 --verify-tag --generate-notes
+      - run: for file in *.exe; do sha256sum "$file" > "$file.sha256"; done
+      - run: gh release create "$GITHUB_REF_NAME" *.exe *.exe.sha256 --verify-tag --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

@@ -1,64 +1,20 @@
 //! Sud Compressor : allège des images, à côté des originaux.
 
-use std::collections::HashMap;
+pub mod engine;
+mod screen;
+
 use std::io;
 use std::path::{Path, PathBuf};
 
-use super::batch::{process, Outcome};
+use super::batch::process;
 use super::questions::ask_quality;
-use super::{file_name, file_size, inputs, stem};
+use super::{file_name, file_size, inputs};
 use crate::core::console::{ask, ask_choice, ask_yes_no, print_banner};
-use crate::core::files::{atomic_write, Names};
+use crate::core::files::atomic_write;
 use crate::core::format::format_size;
-use crate::media::image::save::{encode, Format, Mode};
-use crate::media::image::{format_of, read, workers};
-
-const EXTENSIONS: [&str; 6] = ["png", "jpeg", "jpg", "webp", "mpo", "gif"];
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Settings {
-    Lossless,
-    Lossy { quality: u8, webp: bool },
-}
-
-impl Settings {
-    fn mode(self) -> Mode {
-        match self {
-            Settings::Lossless => Mode::Best(100),
-            Settings::Lossy { quality, .. } => Mode::Lossy(quality),
-        }
-    }
-
-    /// Format de sortie d'une image, WebP si la conversion est demandée.
-    fn format(self, path: &Path) -> Format {
-        if matches!(self, Settings::Lossy { webp: true, .. }) {
-            return Format::WebP;
-        }
-        match Format::of(format_of(path)) {
-            format @ (Format::Jpeg | Format::WebP) => format,
-            _ => Format::Png,
-        }
-    }
-
-    fn output(self, path: &Path) -> PathBuf {
-        path.with_file_name(format!(
-            "{}_min.{}",
-            stem(path),
-            self.format(path).extension()
-        ))
-    }
-
-    fn encode(self, path: &Path) -> io::Result<(Vec<u8>, bool)> {
-        let picture = read(path, (None, None))?;
-        let data = encode(
-            &picture.image,
-            picture.icc.as_deref(),
-            self.format(path),
-            self.mode(),
-        )?;
-        Ok((data, picture.animated))
-    }
-}
+use crate::core::screen::interactive;
+use crate::media::image::workers;
+use engine::{outputs, Settings, EXTENSIONS};
 
 fn ask_settings() -> io::Result<Settings> {
     println!("\n🎨 MODE DE COMPRESSION");
@@ -112,30 +68,17 @@ fn compress_one(path: &Path) -> io::Result<Option<Settings>> {
 
 /// Applique les réglages de la première image aux suivantes.
 fn compress_all(files: &[PathBuf], settings: Settings) -> u8 {
-    // Deux sources de même nom (a.png, a.jpg) ne doivent pas viser la même sortie.
-    let names = Names::default();
-    let outputs: HashMap<&PathBuf, PathBuf> = files
-        .iter()
-        .map(|path| (path, names.reserve(&settings.output(path))))
-        .collect();
+    let outputs = outputs(files, settings);
     let stats = process("Compression", &files[1..], workers(files), |path| {
-        let original = file_size(path)?;
-        let (data, animated) = settings.encode(path)?;
-        let size = data.len() as u64;
-        if size >= original {
-            return Ok(Outcome::Skipped);
-        }
-        atomic_write(&outputs[&path.to_path_buf()], &data)?;
-        Ok(Outcome::Done {
-            original,
-            size,
-            animated,
-        })
+        engine::compress(path, &outputs[path], settings)
     });
     stats.report("Autres images compressées", None)
 }
 
 pub fn run(arguments: &[String]) -> io::Result<u8> {
+    if interactive() {
+        return screen::run(arguments);
+    }
     print_banner("SudCompressor");
     let files = match inputs("compressor", arguments, &EXTENSIONS)? {
         Ok(inputs) => inputs.files,
