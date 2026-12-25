@@ -83,7 +83,7 @@ Les moteurs de SudMedia sont rangés par thème dans `SudMedia/utils/` :
 |---|---|
 | `filesystem/` | parcours filtré, collecte de fichiers, chemins sûrs, quarantaine |
 | `hashing/` | empreintes de fichiers et empreintes visuelles |
-| `image/` | formats, redimensionnement, sauvegarde, nombre d'images traitées à la fois |
+| `image/` | formats, date de prise de vue, redimensionnement, sauvegarde, nombre d'images traitées à la fois |
 | `progress/` | barre de progression |
 | `metrics/` | tailles, risque de perte de qualité, bilans |
 | `folder_archive/` | compression, extraction et contrôle des archives |

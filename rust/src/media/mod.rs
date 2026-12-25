@@ -10,6 +10,7 @@ mod pdf;
 pub mod qr;
 pub mod rename;
 pub mod sorting;
+mod taken;
 pub mod transform;
 pub mod weight;
 

@@ -1,11 +1,10 @@
 import os
-import datetime
 import sys
 import shutil
 
 from SudCore.console import configure_console_output, run_cli
 from SudCore.files import atomic_write_bytes, clean_input_path
-from SudMedia.utils.image import MEDIA_EXTENSIONS
+from SudMedia.utils.image import MEDIA_EXTENSIONS, media_date
 from SudMedia.utils.progress import Progress
 
 configure_console_output()
@@ -20,13 +19,11 @@ HEADER = r"""
 
 """
 
-def format_timestamp(ts, pattern):
+def format_date(dt, pattern):
     """
-    Formate un timestamp selon un motif personnalisé.
+    Formate une date selon un motif personnalisé.
     Tokens supportés : YYYY, MM, DD, HH, mm, SS
     """
-    dt = datetime.datetime.fromtimestamp(ts)
-
     # Remplacements
     result = pattern.replace("YYYY", dt.strftime("%Y"))
     result = result.replace("MM", dt.strftime("%m"))
@@ -97,36 +94,29 @@ def _ask_rename_format():
         print("❌ Le motif doit former un nom de fichier sans chemin.")
 
 
-def _print_preview(files, folder_path, rename_format, preview_limit=5):
+def _print_preview(files, dates, rename_format, preview_limit=5):
     """Affiche la prévisualisation des premiers renommages."""
     print("\n🧐 Prévisualisation (5 premiers fichiers) :")
     for filename in files[:preview_limit]:
-        filepath = os.path.join(folder_path, filename)
-        mtime = os.path.getmtime(filepath)
-
         _name_only, extension = os.path.splitext(filename)
-        base_renamed = format_timestamp(mtime, rename_format)
+        base_renamed = format_date(dates[filename], rename_format)
 
         # Note: La prévisualisation ne simule pas parfaitement les collisions inter-fichiers
         # car elle est individuelle, mais ça donne une idée.
         print(f"  {filename}  ->  {base_renamed}{extension}")
 
 
-def _copy_renamed(files, folder_path, dest_folder, rename_format):
+def _copy_renamed(files, dates, folder_path, dest_folder, rename_format):
     """Copie les fichiers renommés et retourne (copiés, erreurs)."""
     renamed_count = 0
     error_count = 0
     progress = Progress(len(files), label="Renommage").start()
 
-    # On trie les fichiers par date de modification pour garder une logique d'indexation
-    files.sort(key=lambda x: os.path.getmtime(os.path.join(folder_path, x)))
-
     try:
         for filename in files:
             old_path = os.path.join(folder_path, filename)
-            mtime = os.path.getmtime(old_path)
             _name_only, extension = os.path.splitext(filename)
-            base_new_name = format_timestamp(mtime, rename_format)
+            base_new_name = format_date(dates[filename], rename_format)
             final_name = get_unique_filename(dest_folder, base_new_name, extension)
             new_path = os.path.join(dest_folder, f"{final_name}{extension}")
 
@@ -163,9 +153,20 @@ def run_rename():
         return
 
     print(f"✅ {len(files)} fichiers trouvés.")
+    moments = {name: media_date(os.path.join(folder_path, name)) for name in files}
+    dates = {name: date for name, (date, _origin) in moments.items()}
+    origins = [origin for _date, origin in moments.values()]
+    named, modified = origins.count("nom"), origins.count("modification")
+    if named or modified:
+        print(
+            f"ℹ️ Sans date de prise de vue : {named + modified} "
+            f"(date lue dans leur nom : {named}, date de modification : {modified})"
+        )
+    # Du plus ancien au plus récent, pour que la numérotation suive les dates
+    files.sort(key=lambda name: (dates[name], name))
 
     rename_format = _ask_rename_format()
-    _print_preview(files, folder_path, rename_format)
+    _print_preview(files, dates, rename_format)
 
     dest_folder = folder_path.rstrip("/\\") + "_renamed"
     print(f"\n📂 Dossier de destination : {dest_folder}")
@@ -183,7 +184,7 @@ def run_rename():
 
     print("\n🔄 Traitement en cours...")
     renamed_count, error_count = _copy_renamed(
-        files, folder_path, dest_folder, rename_format
+        files, dates, folder_path, dest_folder, rename_format
     )
 
     print("\n✅ Opération terminée !")

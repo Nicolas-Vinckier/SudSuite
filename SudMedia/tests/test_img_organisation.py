@@ -4,6 +4,7 @@ import contextlib
 import datetime
 import io
 import os
+import struct
 import tempfile
 import unittest
 from pathlib import Path
@@ -12,6 +13,7 @@ from unittest.mock import patch
 from PIL import Image
 
 from SudMedia import image_renamer, image_sorting
+from SudMedia.utils.image import name_date, taken_date
 
 
 class OrganisationTests(unittest.TestCase):
@@ -43,7 +45,7 @@ class OrganisationTests(unittest.TestCase):
 
     def test_tri_initial_puis_configuration_differee(self):
         self.assertIsNone(image_sorting.load_config())
-        self.menu_tri(str(self.source), str(self.destination), "x", "3")
+        self.menu_tri(str(self.source), str(self.destination), "x", "4")
         self.assertTrue(self.source.is_dir())
         self.assertTrue((self.destination / "doublon").is_dir())
         self.assertIsNone(image_sorting.load_config()["format_nom"])
@@ -59,7 +61,7 @@ class OrganisationTests(unittest.TestCase):
         self.config_path.write_text("{", encoding="utf-8")
         self.assertIsNone(image_sorting.load_config())
         self.assertIn("configuration corrompu", self.output.getvalue())
-        with patch("builtins.input", side_effect=["", "", "2"]):
+        with patch("builtins.input", side_effect=["", "", "3"]):
             config = image_sorting.configure()
         self.assertEqual(
             config,
@@ -67,7 +69,7 @@ class OrganisationTests(unittest.TestCase):
              "mode_tri": "creation", "format_nom": None},
         )
         self.photo(self.source / "31122023.png")
-        self.menu_tri("2", str(self.source), str(self.destination), "3", "n", "2")
+        self.menu_tri("2", str(self.source), str(self.destination), "4", "n", "2")
         self.assertTrue((self.destination / "2023/Décembre/31122023.png").is_file())
 
     def test_detection_formats_et_dates_reelles(self):
@@ -111,6 +113,74 @@ class OrganisationTests(unittest.TestCase):
         with patch.object(image_sorting.os.path, "getctime", return_value=timestamp):
             self.assertEqual(image_sorting.get_date_from_file(source, source.name, "creation"),
                              ("2020", "Août"))
+
+    def dated_photo(self, path, date="2019:07:14 15:30:05", tag=0x9003):
+        """Photo prise à `date`, mais modifiée en 2024."""
+        exif = Image.Exif()
+        exif[0x010F] = "SudSuite"
+        exif.get_ifd(0x8769)[tag] = date
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with Image.new("RGB", (8, 4), "red") as image:
+            image.save(path, exif=exif.tobytes())
+        self.modified(path)
+        return path
+
+    def modified(self, path):
+        timestamp = datetime.datetime(2024, 2, 29, 12, 34, 56).timestamp()
+        os.utime(path, (timestamp, timestamp))
+
+    def test_date_de_prise_de_vue_par_format(self):
+        date = datetime.datetime(2019, 7, 14, 15, 30, 5)
+        for name in ("a.jpg", "a.png", "a.webp", "a.tiff"):
+            with self.subTest(name=name):
+                self.assertEqual(taken_date(self.dated_photo(self.source / name)), date)
+        self.assertEqual(taken_date(self.dated_photo(self.source / "b.jpg", tag=0x9004)), date)
+        never = self.dated_photo(self.source / "c.jpg", "0000:00:00 00:00:00")
+        self.assertIsNone(taken_date(never))
+        with Image.open(self.source / "a.jpg") as image:
+            exif = image.info["exif"]
+        heic = self.source / "a.heic"
+        heic.write_bytes(b"\0\0\0\x0cftypheic" + bytes(500) + exif)
+        self.assertEqual(taken_date(heic), date)
+        seconds = int(date.timestamp()) + 2_082_844_800
+        header = struct.pack(">I4sII", 16, b"mvhd", 0, seconds)
+        video = self.source / "a.mp4"
+        video.write_bytes(b"\0\0\0\x0cftypisom" + struct.pack(">I4s", 24, b"moov") + header)
+        self.assertEqual(taken_date(video), date)
+        for index, data in enumerate((b"", b"texte", b"\0\0\0\x0cftypisom", heic.read_bytes()[:530])):
+            broken = self.source / f"{index}.jpg"
+            broken.write_bytes(data)
+            self.assertIsNone(taken_date(broken))
+
+    def test_dates_lues_dans_les_noms(self):
+        day, time = datetime.date(2026, 8, 10), datetime.time(13, 33, 37)
+        for name in ("Capture d'écran 2026-08-10 133337_min", "IMG_20260810_133337",
+                     "PXL_20260810_133337123", "WhatsApp Image 2026-08-10 at 13.33.37",
+                     "Capture 2026-08-10 à 13.33.37", "20260810133337"):
+            self.assertEqual(name_date(name), (day, time), name)
+        for name in ("12_2026.08.10", "IMG-20260810-WA0012", "20260810_1", "20260810_996099",
+                     "99999999_20260810"):
+            self.assertEqual(name_date(name), (day, None), name)
+        for name in ("", "DSC_0042", "20260230", "202608101", "10082026", "2026-0810",
+                     "120260810", "18991231", "20260810996099"):
+            self.assertEqual(name_date(name), (None, None), name)
+
+    def test_tri_et_renommage_par_prise_de_vue(self):
+        self.dated_photo(self.source / "a.jpg")
+        self.modified(self.photo(self.source / "b.png"))
+        self.modified(self.photo(self.source / "Capture 2018-05-06 070809_min.png"))
+        self.modified(self.photo(self.source / "IMG-20180507-WA0012.png"))
+        with patch("builtins.input", side_effect=[str(self.source), "", "o"]):
+            image_renamer.main()
+        self.assertEqual({path.name for path in (self.root / "source_renamed").iterdir()},
+                         {"20190714_153005_1.jpg", "20240229_123456_1.png",
+                          "20180506_070809_1.png", "20180507_000000_1.png"})
+        self.assertIn("Sans date de prise de vue : 3 (date lue dans leur nom : 2", self.output.getvalue())
+        self.menu_tri(str(self.source), str(self.destination), "1")
+        self.assertTrue((self.destination / "2019/Juillet/a.jpg").is_file())
+        self.assertTrue((self.destination / "2024/Février/b.png").is_file())
+        self.assertEqual(len(list((self.destination / "2018/Mai").iterdir())), 2)
+        self.assertIn("[b.png] Sans date de prise de vue", self.output.getvalue())
 
     def test_tri_et_restauration_des_collisions(self):
         filename = "IMG_20240229.png"

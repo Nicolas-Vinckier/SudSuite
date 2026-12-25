@@ -4,12 +4,12 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
 
-use chrono::{DateTime, Local};
+use chrono::{Local, NaiveDateTime};
 use clap::Parser;
 
 use super::is_media;
+use super::taken::{moment, Undated};
 use crate::core::console::{parse_args, print_banner};
 use crate::core::files::{clean_input_path, copy_new, expand_user, reason};
 use crate::core::interrupt;
@@ -23,7 +23,9 @@ const PREVIEW: usize = 5;
 const SHOWN_ERRORS: usize = 10;
 
 #[derive(Parser)]
-#[command(about = "Copie les images et vidéos d'un dossier en les renommant selon leur date.")]
+#[command(
+    about = "Copie les images et vidéos d'un dossier en les renommant selon leur date de prise de vue."
+)]
 struct Cli {}
 
 struct Copy {
@@ -32,7 +34,7 @@ struct Copy {
 }
 
 /// Remplace les symboles YYYY, MM, DD, HH, mm et SS du motif.
-fn format_date(date: &DateTime<Local>, pattern: &str) -> String {
+fn format_date(date: &NaiveDateTime, pattern: &str) -> String {
     [
         ("YYYY", "%Y"),
         ("MM", "%m"),
@@ -53,8 +55,13 @@ pub fn example(folder: Option<&Path>, pattern: &str) -> Result<String, String> {
     if pattern.is_empty() || !is_valid_pattern(pattern) {
         return Err("Un nom de fichier ne peut pas contenir / \\ : * ? \" < > |".into());
     }
-    let first = folder.and_then(|folder| list_media(folder).ok()?.into_iter().next());
-    let (path, date) = first.unwrap_or_else(|| ("photo.jpg".into(), SystemTime::now()));
+    // Appelé à chaque affichage : une seule photo est lue.
+    let first = folder.and_then(|folder| {
+        let path = media_in(folder).ok()?.into_iter().next()?;
+        let date = moment(&path).ok()?.date;
+        Some((path, date))
+    });
+    let (path, date) = first.unwrap_or_else(|| ("photo.jpg".into(), Local::now().naive_local()));
     let copies = plan(&[(path, date)], Path::new(""), pattern);
     let name = |path: &Path| file_name(path);
     Ok(format!(
@@ -69,28 +76,40 @@ fn is_valid_pattern(pattern: &str) -> bool {
         .contains(|character: char| r#"/\:*?"<>|"#.contains(character) || character.is_control())
 }
 
-/// Médias placés directement dans `folder`, du plus ancien au plus récent.
-fn list_media(folder: &Path) -> io::Result<Vec<(PathBuf, SystemTime)>> {
+/// Médias placés directement dans `folder`, par nom.
+fn media_in(folder: &Path) -> io::Result<Vec<PathBuf>> {
     let mut files = Vec::new();
     for entry in fs::read_dir(folder)? {
         let path = entry?.path();
         if is_media(&path) && path.is_file() {
-            let modified = fs::metadata(&path)?.modified()?;
-            files.push((path, modified));
+            files.push(path);
         }
     }
-    files.sort_by_key(|(_, modified)| *modified);
+    files.sort();
     Ok(files)
 }
 
+/// Médias du plus ancien au plus récent, et ceux qui n'indiquent pas leur prise de vue.
+fn list_media(folder: &Path) -> io::Result<(Vec<(PathBuf, NaiveDateTime)>, Undated)> {
+    let mut files = Vec::new();
+    let mut undated = Undated::default();
+    for path in media_in(folder)? {
+        let moment = moment(&path)?;
+        undated.add(moment.origin);
+        files.push((path, moment.date));
+    }
+    files.sort_by_key(|(_, date)| *date);
+    Ok((files, undated))
+}
+
 /// Attribue à chaque fichier un nom libre, sur le disque comme dans le lot.
-fn plan(files: &[(PathBuf, SystemTime)], target_folder: &Path, pattern: &str) -> Vec<Copy> {
+fn plan(files: &[(PathBuf, NaiveDateTime)], target_folder: &Path, pattern: &str) -> Vec<Copy> {
     let mut used = HashSet::new();
     let mut counters: HashMap<String, usize> = HashMap::new();
     files
         .iter()
-        .map(|(source, modified)| {
-            let base = format_date(&DateTime::from(*modified), pattern);
+        .map(|(source, date)| {
+            let base = format_date(date, pattern);
             let extension = source
                 .extension()
                 .map(|extension| format!(".{}", extension.to_string_lossy()))
@@ -219,12 +238,13 @@ pub fn run(arguments: &[String]) -> io::Result<u8> {
     }
     let answers = steps(|| {
         let folder = ask_folder()?;
-        let files = list_media(&folder)?;
+        let (files, undated) = list_media(&folder)?;
         if files.is_empty() {
             say!("⚠️ Aucun fichier média trouvé dans ce dossier.");
             return Ok(None);
         }
         say!("✅ {} fichiers trouvés.", files.len());
+        undated.report();
 
         let pattern = ask_pattern()?;
         let destination = output::folder_for("Photos renommées", &folder)
@@ -278,11 +298,12 @@ pub fn run(arguments: &[String]) -> io::Result<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::TimeZone;
+    use chrono::NaiveDate;
 
     #[test]
     fn symboles_et_motifs_valides() {
-        let date = Local.with_ymd_and_hms(2026, 9, 7, 2, 34, 56).unwrap();
+        let date = NaiveDate::from_ymd_opt(2026, 9, 7).unwrap();
+        let date = date.and_hms_opt(2, 34, 56).unwrap();
         assert_eq!(format_date(&date, "YYYY-MM-DD_HHmmSS"), "2026-09-07_023456");
         assert_eq!(format_date(&date, "été #"), "été #");
         assert!(is_valid_pattern(DEFAULT_PATTERN));
@@ -300,7 +321,7 @@ mod tests {
         let names = |sources: &[&str], pattern: &str| -> Vec<String> {
             let files: Vec<_> = sources
                 .iter()
-                .map(|name| (PathBuf::from(name), SystemTime::now()))
+                .map(|name| (PathBuf::from(name), Local::now().naive_local()))
                 .collect();
             let copies = plan(&files, &folder, pattern);
             copies.iter().map(|copy| file_name(&copy.target)).collect()

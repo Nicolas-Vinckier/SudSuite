@@ -8,7 +8,7 @@ use std::path::Path;
 use std::time::SystemTime;
 
 use chrono::{Local, TimeZone};
-use common::{run, Folder};
+use common::{run, Folder, DATED};
 
 fn names(folder: &Path) -> BTreeSet<String> {
     fs::read_dir(folder)
@@ -86,4 +86,28 @@ fn motif_sans_chemin_et_dossier_sans_media() {
     assert_eq!(code, Some(0));
     assert!(text.contains("Aucun fichier média"));
     assert_eq!(run(&["media", "rename"], "").0, Some(130));
+}
+
+#[test]
+fn prise_de_vue_avant_la_date_de_modification() {
+    let folder = Folder::new("rename_exif");
+    folder.file("source/a.png", b"capture");
+    folder.file("source/Capture 2018-05-06 070809_min.png", b"capture");
+    // La plus ancienne passe en premier, même si elle vient d'être copiée.
+    folder.file("source/z.jpg", DATED);
+    let source = folder.path.join("source");
+    let answers = format!("{}\nYYYY-MM-DD_HHmmSS\no\n", source.display());
+    let (code, text) = run(&["media", "rename"], &answers);
+    assert_eq!(code, Some(0), "{text}");
+    let first = text.lines().find(|line| line.contains("  ->  ")).unwrap();
+    assert!(
+        first.ends_with("_min.png  ->  2018-05-06_070809.png"),
+        "{text}"
+    );
+    assert!(text.contains("z.jpg  ->  2019-07-14_153005.jpg"), "{text}");
+    assert!(text.contains("Sans date de prise de vue : 2"), "{text}");
+    assert!(text.contains("1 : date lue dans leur nom"), "{text}");
+    assert!(text.contains("1 : date de modification"), "{text}");
+    let copy = folder.path.join("source_renamed/2019-07-14_153005.jpg");
+    assert_eq!(fs::read(copy).unwrap(), DATED);
 }

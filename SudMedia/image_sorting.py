@@ -11,7 +11,7 @@ from SudCore.console import configure_console_output, run_cli
 from SudCore.files import atomic_write_json, clean_input_path, paths_overlap
 from SudMedia.utils.cli import ask_menu_choice
 from SudMedia.utils.filesystem import collect_target_files, unique_available_path, walk_filtered
-from SudMedia.utils.image import MEDIA_EXTENSIONS
+from SudMedia.utils.image import MEDIA_EXTENSIONS, media_date
 from SudMedia.utils.progress import Progress
 
 configure_console_output()
@@ -186,17 +186,18 @@ def configure():
         destination = "Destination_photo"
 
     print("\nComment souhaitez-vous extraire la date des fichiers ?")
+    print("1) Par la date de prise de vue (recommandé), sinon celle du nom ou de modification")
+    print("2) Par la date de modification du fichier")
+    print("3) Par la date de création du fichier")
     print(
-        "1) Par la date de modification du fichier (recommandé pour les transferts simples)"
-    )
-    print("2) Par la date de création du fichier")
-    print(
-        "3) Par le nom du fichier (Idéal pour photos de téléphone, ex: IMG_20230101_120000.jpg)"
+        "4) Par le nom du fichier (Idéal pour photos de téléphone, ex: IMG_20230101_120000.jpg)"
     )
 
-    choix_tri = ask_menu_choice("Votre choix (1, 2 ou 3) : ", ("1", "2", "3"))
+    choix_tri = ask_menu_choice("Votre choix (1, 2, 3 ou 4) : ", ("1", "2", "3", "4"))
 
-    mode_tri = {"1": "modification", "2": "creation", "3": "nom"}[choix_tri]
+    mode_tri = {
+        "1": "prise de vue", "2": "modification", "3": "creation", "4": "nom",
+    }[choix_tri]
     format_nom = None
 
     if mode_tri == "nom":
@@ -250,6 +251,13 @@ def get_date_from_file(filepath, filename, mode, format_nom=None):
             f"[{filename}] Impossible d'extraire la date avec le format {format_nom}. Fichier non classé."
         )
         return None, None
+
+    elif mode == "prise de vue":
+        dt, origin = media_date(filepath)
+        if origin != "prise de vue":
+            label = "date du nom" if origin == "nom" else "date de modification"
+            print(f"[{filename}] Sans date de prise de vue : {label} utilisée.")
+        return str(dt.year), mois_fr[dt.month]
 
     elif mode == "modification":
         dt = datetime.datetime.fromtimestamp(os.path.getmtime(filepath))

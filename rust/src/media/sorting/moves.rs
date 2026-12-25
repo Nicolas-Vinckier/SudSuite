@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use chrono::Local;
 
-use super::date::date_of;
+use super::date::{date_of, Place};
 use super::Config;
 use crate::core::files::{
     collect_files, is_ignored_directory, move_file, paths_overlap, reason, unique_path,
@@ -15,6 +15,7 @@ use crate::core::interrupt;
 use crate::core::progress::Progress;
 use crate::core::stage::{self, Way};
 use crate::media::is_media;
+use crate::media::taken::{Origin, Undated};
 
 const SHOWN: usize = 10;
 
@@ -95,9 +96,19 @@ fn finish(cleaned: &Path, errors: &[String], summary: String) -> u8 {
     u8::from(!errors.is_empty())
 }
 
-/// Range un média et renvoie son sous-dossier, ou `None` si sa date est inconnue.
-fn sort_file(config: &Config, path: &Path, name: &str) -> io::Result<Option<String>> {
-    let Some((year, month)) = date_of(path, name, config.mode, config.format)? else {
+/// Range un média ; renvoie son sous-dossier et l'origine de sa date, ou `None`
+/// si elle est inconnue.
+fn sort_file(
+    config: &Config,
+    path: &Path,
+    name: &str,
+) -> io::Result<Option<(String, Option<Origin>)>> {
+    let Some(Place {
+        year,
+        month,
+        origin,
+    }) = date_of(path, name, config.mode, config.format)?
+    else {
         return Ok(None);
     };
     let mut target = config.destination.join(year).join(month).join(name);
@@ -109,7 +120,7 @@ fn sort_file(config: &Config, path: &Path, name: &str) -> io::Result<Option<Stri
     fs::create_dir_all(folder)?;
     move_file(path, &target)?;
     let place = folder.strip_prefix(&config.destination).unwrap_or(folder);
-    Ok(Some(place.display().to_string()))
+    Ok(Some((place.display().to_string(), origin)))
 }
 
 pub fn sort(config: &Config) -> io::Result<u8> {
@@ -123,7 +134,8 @@ pub fn sort(config: &Config) -> io::Result<u8> {
 
     let _guard = interrupt::guard();
     let files = media_files(&config.source);
-    let (mut sorted, mut unknown, mut errors) = (0, Vec::new(), Vec::new());
+    let (mut sorted, mut undated) = (0, Undated::default());
+    let (mut unknown, mut errors) = (Vec::new(), Vec::new());
     let mut progress = Progress::new("Tri des médias", files.len());
     for path in &files {
         if interrupt::requested() {
@@ -131,9 +143,18 @@ pub fn sort(config: &Config) -> io::Result<u8> {
         }
         let name = file_name(path);
         match sort_file(config, path, &name) {
-            Ok(Some(folder)) => {
+            Ok(Some((folder, origin))) => {
                 sorted += 1;
-                stage::deed(Way::Done, &name, &format!("Rangée dans {folder}"), 0);
+                if let Some(origin) = origin {
+                    undated.add(origin);
+                }
+                let reason = match origin {
+                    Some(Origin::Name) => ", selon la date de son nom",
+                    Some(Origin::Modified) => ", selon sa date de modification",
+                    _ => "",
+                };
+                let note = format!("Rangée dans {folder}{reason}");
+                stage::deed(Way::Done, &name, &note, 0);
             }
             Ok(None) => {
                 let note = "Date introuvable, laissée en place";
@@ -152,6 +173,7 @@ pub fn sort(config: &Config) -> io::Result<u8> {
         "❔ Date introuvable dans le nom, fichiers non classés",
         &unknown,
     );
+    undated.report();
     let summary = format!("{sorted} fichier(s) média(s) classé(s).");
     let code = finish(&config.source, &errors, summary);
     say!("📂 Sortie : {}", config.destination.display());

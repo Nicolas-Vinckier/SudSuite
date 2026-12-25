@@ -25,7 +25,7 @@ from SudMedia.utils.folder_archive import ExtractionBackendError
 from SudMedia.utils.folder_archive import compress_zip_python, extract_zip_python, Toolchain
 from SudMedia.utils.folder_archive.extraction import inspect_zip_for_extraction
 from SudMedia.folder_weight import scan_folder_weights
-from SudMedia.image_renamer import format_timestamp, get_unique_filename
+from SudMedia.image_renamer import format_date, get_unique_filename
 from SudMedia import image_sorting
 from SudMedia.image_sorting import get_date_from_file, valider_dossiers
 
@@ -518,9 +518,9 @@ class MediaOrganizationToolTests(unittest.TestCase):
                 )
 
     def test_renamer_tokens_and_collision_index(self):
-        timestamp = datetime.datetime(2026, 9, 17, 12, 34, 56).timestamp()
+        date = datetime.datetime(2026, 9, 17, 12, 34, 56)
         self.assertEqual(
-            format_timestamp(timestamp, "YYYY-MM-DD_HHmmSS"),
+            format_date(date, "YYYY-MM-DD_HHmmSS"),
             "2026-09-17_123456",
         )
         with tempfile.TemporaryDirectory() as temporary_directory:

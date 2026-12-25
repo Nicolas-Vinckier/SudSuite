@@ -46,7 +46,7 @@ const MEDIA: &[Entry] = &[
         (
             "Trier ses photos",
             "trier",
-            "Rangés par année et par mois",
+            "Par année et par mois de prise de vue",
             IMAGES,
         ),
         media::sorting::run,
@@ -58,7 +58,7 @@ const MEDIA: &[Entry] = &[
         (
             "Renommer ses photos",
             "renommer",
-            "Selon leur date, dans une copie",
+            "Selon la prise de vue, dans une copie",
             IMAGES,
         ),
         media::rename::run,

@@ -29,7 +29,8 @@ pub fn about(key: &str) -> (&'static str, &'static str, &'static str) {
         "rename" => (
             shape::PEN,
             "IMG_4821 devient 20260714_153000.",
-            "Copie les photos sous un nom qui commence par leur date. Les originaux restent.",
+            "Copie les photos sous un nom qui commence par leur date de prise de vue. Les \
+             originaux restent.",
         ),
         "convert" => (
             shape::IMAGE,

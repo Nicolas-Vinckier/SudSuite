@@ -207,9 +207,9 @@ sudsuite media sorting
 ```
 
 Déplace photos et vidéos dans des dossiers `Année / Mois`, comme `2023 / Janvier`, selon la
-date de modification, la date de création ou la date écrite dans le nom du fichier. Les
-réglages sont gardés pour la fois suivante, et le **tri inverse** remet les fichiers dans le
-dossier de départ.
+date de prise de vue, la date de modification, la date de création ou la date écrite dans le nom
+du fichier. Les réglages sont gardés pour la fois suivante, et le **tri inverse** remet les
+fichiers dans le dossier de départ.
 
 > [!WARNING]
 > Le **nettoyage complet** supprime les réglages et **toutes les photos** des dossiers de
@@ -222,10 +222,16 @@ sudsuite media rename
 ```
 
 Copie photos et vidéos dans un nouveau dossier `[Nom]_renamed`, avec un nom tiré de leur date de
-modification. Les originaux ne changent pas et un aperçu est affiché avant de confirmer.
+prise de vue. Les originaux ne changent pas et un aperçu est affiché avant de confirmer.
 
 Le format se compose avec `YYYY`, `MM`, `DD`, `HH`, `mm` et `SS`, plus `#` pour numéroter les
 fichiers de même date. Exemple : `YYYYMMDD_HHmmSS_#`.
+
+La **date de prise de vue** est celle que l'appareil a notée dans le fichier (EXIF pour les photos
+JPEG, HEIC, PNG, WebP et TIFF, en-tête des vidéos MP4 et MOV). Une copie ou un téléchargement ne la
+change pas. Si elle manque, comme sur une capture d'écran ou une photo reçue par messagerie, la date
+écrite dans le nom est utilisée si elle commence par l'année (`IMG-20240229-WA0012`,
+`2024-02-29 123456`), sinon la date de modification. Le bilan le signale.
 
 #### Créer un QR code
 

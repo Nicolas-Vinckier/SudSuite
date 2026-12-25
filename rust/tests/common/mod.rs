@@ -31,6 +31,12 @@ impl Drop for Folder {
     }
 }
 
+/// JPEG minimal, pris le 14 juillet 2019 à 15:30:05.
+pub const DATED: &[u8] = b"\xff\xd8\xff\xe1\x00\x42Exif\0\0MM\0\x2a\0\0\0\x08\
+    \0\x01\x87\x69\0\x04\0\0\0\x01\0\0\0\x1a\0\0\0\0\
+    \0\x01\x90\x03\0\x02\0\0\0\x14\0\0\0\x2c\0\0\0\0\
+    2019:07:14 15:30:05\0\xff\xd9";
+
 /// Lance `sudsuite` avec `input` comme saisie ; renvoie le code et la sortie.
 pub fn run(arguments: &[&str], input: &str) -> (Option<i32>, String) {
     run_with(arguments, input, &[])

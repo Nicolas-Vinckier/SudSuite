@@ -151,19 +151,25 @@ fn configure() -> io::Result<Config> {
         let destination = ask_folder("Ranger dans", "de destination", &destination)?;
         plain!("\nComment souhaitez-vous extraire la date des fichiers ?");
         plain!(
-            "1) Par la date de modification du fichier (recommandé pour les transferts simples)"
+            "1) Par la date de prise de vue (recommandé), sinon celle du nom ou de modification"
         );
-        plain!("2) Par la date de création du fichier");
+        plain!("2) Par la date de modification du fichier");
+        plain!("3) Par la date de création du fichier");
         plain!(
-        "3) Par le nom du fichier (idéal pour les photos de téléphone, ex: IMG_20230101_120000.jpg)"
+        "4) Par le nom du fichier (idéal pour les photos de téléphone, ex: IMG_20230101_120000.jpg)"
     );
         let mode = Question::new("Date utilisée").pick(
-            "Votre choix (1, 2 ou 3) : ",
+            "Votre choix (1, 2, 3 ou 4) : ",
             &[
+                (
+                    Mode::Taken,
+                    "Prise de vue",
+                    "Recommandé. À défaut, date du nom puis de modification.",
+                ),
                 (
                     Mode::Modified,
                     "Modification",
-                    "Recommandé pour un simple transfert.",
+                    "Change parfois après une copie ou un téléchargement.",
                 ),
                 (Mode::Created, "Création", "Date de création du fichier."),
                 (

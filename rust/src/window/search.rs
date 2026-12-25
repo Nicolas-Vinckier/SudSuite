@@ -22,8 +22,8 @@ const COMMON: &[&str] = &[
 fn synonyms(key: &str) -> &'static str {
     match key {
         "compressor" => "compresser compression réduire optimiser poids taille léger jpg photo",
-        "sorting" => "ranger classer organiser date vidéo",
-        "rename" => "nommer nom date fichier",
+        "sorting" => "ranger classer organiser date vidéo exif prise",
+        "rename" => "nommer nom date fichier exif prise",
         "convert" => "conversion changer transformer format jpg",
         "resize" => "taille dimension réduire agrandir pixel largeur hauteur photo",
         "master" => "compresser réduire optimiser lot jpg photo",

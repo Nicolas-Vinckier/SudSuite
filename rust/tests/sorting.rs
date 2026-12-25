@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 
-use common::{run_with, Folder};
+use common::{run_with, Folder, DATED};
 
 const CONFIG: &str = "données/SudMedia/configs/image_sorting_config.json";
 
@@ -69,7 +69,7 @@ impl Case {
 fn premiere_configuration_puis_format_demande_plus_tard() {
     let case = Case::new("sorting_config");
     let (source, destination) = (case.path("source"), case.path("destination"));
-    let (code, text) = case.run(&format!("{source}\n\"{destination}\"\nx\n3\n"));
+    let (code, text) = case.run(&format!("{source}\n\"{destination}\"\nx\n4\n"));
     assert_eq!(code, Some(0), "{text}");
     assert!(text.contains("Choix invalide") && text.contains("lors du premier tri"));
     assert!(case.exists("source") && case.exists("destination/doublon"));
@@ -89,7 +89,7 @@ fn premiere_configuration_puis_format_demande_plus_tard() {
 
     // Nouvelle configuration, avec un format choisi à la main.
     case.folder.file("source/31122023.png", b"x");
-    let (_, text) = case.run(&format!("2\n{source}\n{destination}\n3\nn\n2\n"));
+    let (_, text) = case.run(&format!("2\n{source}\n{destination}\n4\nn\n2\n"));
     assert!(
         case.exists("destination/2023/Décembre/31122023.png"),
         "{text}"
@@ -97,7 +97,7 @@ fn premiere_configuration_puis_format_demande_plus_tard() {
 }
 
 #[test]
-fn configuration_corrompue_et_date_de_modification() {
+fn configuration_corrompue_et_date_de_prise_de_vue() {
     let case = Case::new("sorting_corrompue");
     case.folder.file(CONFIG, b"{");
     let photo = case.folder.file("source/sous/photo.MOV", b"x");
@@ -105,6 +105,8 @@ fn configuration_corrompue_et_date_de_modification() {
     let file = fs::OpenOptions::new().write(true).open(photo).unwrap();
     file.set_modified(date).unwrap();
     drop(file);
+    case.folder.file("source/prise.jpg", DATED);
+    case.folder.file("source/2018-05-06 070809.png", b"nom");
     let (code, text) = case.run(&format!(
         "{}\n{}\n1\n",
         case.path("source"),
@@ -112,7 +114,11 @@ fn configuration_corrompue_et_date_de_modification() {
     ));
     assert_eq!(code, Some(0), "{text}");
     assert!(text.contains("configuration invalide"));
+    // Sans prise de vue, la date de modification prend le relais.
     assert!(case.exists("tri/2020/Août/photo.MOV"));
+    assert!(case.exists("tri/2019/Juillet/prise.jpg"), "{text}");
+    assert!(text.contains("Sans date de prise de vue : 2"), "{text}");
+    assert!(case.exists("tri/2018/Mai/2018-05-06 070809.png"), "{text}");
     assert!(!case.exists("source/sous") && case.exists("source"));
 }
 

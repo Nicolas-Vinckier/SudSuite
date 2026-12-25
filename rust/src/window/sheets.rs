@@ -577,8 +577,8 @@ static SHEETS: &[Sheet] = &[
             Field::new(
                 "modèle",
                 "Nom des photos",
-                "La date est celle de la dernière modification du fichier, en général la prise de \
-                 vue.",
+                "La date est celle de la prise de vue, notée par l'appareil. Si le fichier ne \
+                 l'indique pas, c'est la date écrite dans son nom, puis celle de sa modification.",
                 Input::Choice(&[
                     (rename::DEFAULT_PATTERN, "Date et heure", None),
                     ("YYYY-MM-DD_#", "Date", None),
@@ -655,12 +655,15 @@ static SHEETS: &[Sheet] = &[
             Field::new(
                 "date",
                 "Date utilisée",
-                "Modification convient aux photos copiées depuis un appareil. Dans le nom convient \
-                 aux photos de téléphone, comme IMG_20260714.",
+                "Prise de vue est la date notée par l'appareil ; à défaut, celle du nom, \
+                 puis de la modification. \
+                 Modification et Création changent souvent après une copie ou un téléchargement. \
+                 Dans le nom ne lit que des noms comme IMG_20260714.",
                 Input::Choice(&[
-                    ("0", "Modification", None),
-                    ("1", "Création", None),
-                    ("2", "Dans le nom", None),
+                    ("0", "Prise de vue", None),
+                    ("1", "Modification", None),
+                    ("2", "Création", None),
+                    ("3", "Dans le nom", None),
                 ]),
                 "0",
             )
@@ -678,7 +681,7 @@ static SHEETS: &[Sheet] = &[
                 ]),
                 "",
             )
-            .when(|choice| choice.values.is("action", "trier") && choice.values.is("date", "2")),
+            .when(|choice| choice.values.is("action", "trier") && choice.values.is("date", "3")),
         ],
         want: |values| {
             let sorting = values.is("action", "trier");
@@ -1467,7 +1470,7 @@ mod tests {
 
         // Le tri déplace les photos : il vient en dernier.
         let sorted = results.join("Photos triées");
-        assert_eq!(run("sorting", &photos, &[("date", "2")]), (0, 0));
+        assert_eq!(run("sorting", &photos, &[("date", "3")]), (0, 0));
         assert!(!photos.join("IMG_20260714_1.png").exists());
         let files = crate::core::files::collect_files(&[sorted]);
         assert!(files

@@ -6,6 +6,8 @@ use std::path::Path;
 
 use chrono::{DateTime, Datelike, Local, NaiveDate};
 
+use crate::media::taken::{moment, Origin};
+
 const MONTHS: [&str; 12] = [
     "Janvier",
     "Février",
@@ -60,16 +62,19 @@ impl NameFormat {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
+    /// Prise de vue ; à défaut, date du nom, puis modification.
+    Taken,
     Modified,
     Created,
     Name,
 }
 
 impl Mode {
-    pub const ALL: [Mode; 3] = [Mode::Modified, Mode::Created, Mode::Name];
+    pub const ALL: [Mode; 4] = [Mode::Taken, Mode::Modified, Mode::Created, Mode::Name];
 
     pub fn name(self) -> &'static str {
         match self {
+            Mode::Taken => "prise de vue",
             Mode::Modified => "modification",
             Mode::Created => "creation",
             Mode::Name => "nom",
@@ -124,15 +129,29 @@ pub fn detect_format<'a>(names: impl Iterator<Item = &'a str>) -> Option<NameFor
     (best > 0).then_some(NameFormat::ALL[index])
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub struct Place {
+    pub year: String,
+    pub month: &'static str,
+    /// D'où vient la date, si la prise de vue était demandée.
+    pub origin: Option<Origin>,
+}
+
 /// Année et mois de classement ; `None` si le nom ne contient pas de date.
 pub fn date_of(
     path: &Path,
     name: &str,
     mode: Mode,
     format: Option<NameFormat>,
-) -> io::Result<Option<(String, &'static str)>> {
+) -> io::Result<Option<Place>> {
+    let mut origin = None;
     let date = match mode {
         Mode::Name => date_from_name(name, format.unwrap_or(NameFormat::YearMonthDay)),
+        Mode::Taken => {
+            let moment = moment(path)?;
+            origin = Some(moment.origin);
+            Some(moment.date.date())
+        }
         Mode::Modified | Mode::Created => {
             let metadata = fs::metadata(path)?;
             let time = match mode {
@@ -142,7 +161,11 @@ pub fn date_of(
             Some(DateTime::<Local>::from(time).date_naive())
         }
     };
-    Ok(date.map(|date| (date.year().to_string(), MONTHS[date.month0() as usize])))
+    Ok(date.map(|date| Place {
+        year: date.year().to_string(),
+        month: MONTHS[date.month0() as usize],
+        origin,
+    }))
 }
 
 #[cfg(test)]
@@ -151,7 +174,8 @@ mod tests {
     use NameFormat::*;
 
     fn sorted(name: &str, format: NameFormat) -> Option<(String, &'static str)> {
-        date_of(Path::new(""), name, Mode::Name, Some(format)).unwrap()
+        let place = date_of(Path::new(""), name, Mode::Name, Some(format)).unwrap()?;
+        Some((place.year, place.month))
     }
 
     #[test]
