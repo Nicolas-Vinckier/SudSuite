@@ -8,6 +8,7 @@ mod parts;
 mod removal;
 mod report;
 mod repos;
+mod search;
 mod sheets;
 mod theme;
 mod tool;
@@ -23,8 +24,8 @@ use std::thread;
 use std::time::Duration;
 
 use eframe::egui::{
-    self, vec2, Align2, Color32, Context, CornerRadius, Frame, Margin, Panel, RichText, Role,
-    ScrollArea, Sense, Ui, ViewportCommand, WidgetInfo,
+    self, pos2, vec2, Align2, Color32, Context, CornerRadius, Frame, Margin, Panel, Rect, RichText,
+    Role, ScrollArea, Sense, Ui, ViewportCommand, WidgetInfo,
 };
 
 use crate::core::browser::sections;
@@ -46,6 +47,9 @@ pub use removal::run as uninstall;
 
 const SETUP: &str = "Réglages";
 const UPDATE: &str = "Mises à jour";
+
+/// Largeur du champ de recherche.
+const SEARCH_WIDTH: f32 = 260.0;
 
 /// Délai entre deux recherches automatiques, tant que la fenêtre reste ouverte.
 const SEARCH_EVERY: Duration = Duration::from_secs(4 * 3600);
@@ -81,6 +85,8 @@ struct App {
     view: View,
     /// Rubrique de l'outil ouvert.
     icon: Icon,
+    /// Outil cherché, vide hors d'une recherche.
+    query: String,
     /// Fichiers déposés avant d'avoir choisi un outil.
     waiting: Vec<PathBuf>,
     searches: Receiver<Search>,
@@ -223,6 +229,7 @@ impl App {
             shortcut: true,
             message: None,
             icon: Icon::Images,
+            query: String::new(),
             waiting,
             searches,
             ask,
@@ -247,6 +254,7 @@ impl App {
 
     fn open(&mut self, view: View) {
         self.message = None;
+        self.query.clear();
         // Un choix non validé sur l'écran d'installation est oublié.
         self.results = output::chosen();
         self.view = view;
@@ -254,6 +262,9 @@ impl App {
 
     fn open_entry(&mut self, ctx: &Context, entry: &'static Entry) {
         let waiting = std::mem::take(&mut self.waiting);
+        if let Some((icon, _)) = Icon::of(entry.group) {
+            self.icon = icon;
+        }
         if entry.key == "compressor" {
             self.open(View::Compress(Box::new(Compress::new(ctx, waiting))));
             return;
@@ -341,7 +352,9 @@ impl App {
         ui.add_space(12.0);
         ui.spacing_mut().item_spacing.y = 4.0;
         let enabled = !self.is_running();
-        let current = (!matches!(self.view, View::Setup | View::Install)).then_some(self.icon);
+        // Une recherche porte sur toutes les rubriques.
+        let outside = matches!(self.view, View::Setup | View::Install) || self.is_searching();
+        let current = (!outside).then_some(self.icon);
         for (icon, name, color) in Icon::ALL {
             if section(ui, icon, name, color, current == Some(icon), enabled) {
                 self.icon = icon;
@@ -374,11 +387,34 @@ impl App {
         });
     }
 
+    fn is_searching(&self) -> bool {
+        !self.query.trim().is_empty()
+    }
+
     fn tools(&mut self, ui: &mut Ui, icon: Icon) {
         let (_, name, color) = Icon::ALL[icon as usize];
+        // À droite du titre, le champ garde sa place quand les résultats changent.
+        let row = ui.available_rect_before_wrap();
+        let corner = pos2(row.right() - SEARCH_WIDTH, row.top());
+        let place = Rect::from_min_size(corner, vec2(SEARCH_WIDTH, 38.0));
+        let entered = search::field(ui, &mut self.query, place);
+        let searching = self.is_searching();
+        let tools = if searching {
+            search::find(self.entries, &self.query)
+        } else {
+            let sections = sections(self.entries);
+            let group = sections.into_iter().find(|(group, _)| *group == name);
+            let tools = group.map(|(_, tools)| tools).unwrap_or_default();
+            tools.into_iter().map(|entry| (entry, color)).collect()
+        };
         let hovered = theme::is_dropping(ui);
         let detail = match &self.waiting[..] {
             _ if hovered => "Relâchez, puis choisissez l'outil à utiliser.".to_string(),
+            _ if searching => match tools.len() {
+                0 => "Aucun outil trouvé. Essayez un autre mot, comme « photo » ou « PDF ».".into(),
+                1 => "1 outil trouvé. Entrée l'ouvre.".into(),
+                count => format!("{count} outils trouvés. Entrée ouvre le premier."),
+            },
             [] => {
                 "Choisissez un outil, ou déposez d'abord vos fichiers ici. Tout se passe sur votre PC."
                     .to_string()
@@ -392,20 +428,17 @@ impl App {
                 paths.len()
             ),
         };
-        title(ui, name, &detail);
+        title(ui, if searching { "Recherche" } else { name }, &detail);
         if !self.waiting.is_empty() && link(ui, "Ne pas les utiliser", "Oublier").clicked() {
             self.waiting.clear();
         }
         ui.add_space(14.0);
-        let mut chosen = None;
-        ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-            for (_, tools) in sections(self.entries)
-                .iter()
-                .filter(|(group, _)| *group == name)
-            {
-                chosen = catalog::grid(ui, tools, color);
-            }
-        });
+        let area = ScrollArea::vertical().id_salt(&self.query);
+        let grid = area
+            .auto_shrink(false)
+            .show(ui, |ui| catalog::grid(ui, &tools));
+        let first = tools.first().filter(|_| entered && searching);
+        let chosen = grid.inner.or(first.map(|(entry, _)| *entry));
         if let Some(entry) = chosen {
             let ctx = ui.ctx().clone();
             self.open_entry(&ctx, entry);

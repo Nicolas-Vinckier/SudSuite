@@ -13,7 +13,7 @@ const HEIGHT: f32 = 178.0;
 const GAP: f32 = 14.0;
 
 /// Tracé, exemple et aide d'un outil.
-fn about(key: &str) -> (&'static str, &'static str, &'static str) {
+pub fn about(key: &str) -> (&'static str, &'static str, &'static str) {
     match key {
         "compressor" => (
             shape::SHRINK,
@@ -114,8 +114,8 @@ fn about(key: &str) -> (&'static str, &'static str, &'static str) {
     }
 }
 
-/// Grille des outils d'une rubrique ; renvoie celui qui est choisi.
-pub fn grid(ui: &mut Ui, tools: &[&'static Entry], color: Color32) -> Option<&'static Entry> {
+/// Grille d'outils, chacun avec sa couleur ; renvoie celui qui est choisi.
+pub fn grid(ui: &mut Ui, tools: &[(&'static Entry, Color32)]) -> Option<&'static Entry> {
     let mut chosen = None;
     ui.spacing_mut().item_spacing = vec2(GAP, GAP);
     // La place de la barre de défilement est gardée.
@@ -124,7 +124,7 @@ pub fn grid(ui: &mut Ui, tools: &[&'static Entry], color: Color32) -> Option<&'s
     let width = ((space + GAP) / columns - GAP).min(300.0);
     for line in tools.chunks(columns as usize) {
         ui.horizontal(|ui| {
-            for entry in line {
+            for (entry, color) in line {
                 let (rect, response) = ui.allocate_exact_size(vec2(width, HEIGHT), Sense::click());
                 response.widget_info(|| WidgetInfo::labeled(Role::Button, true, entry.label));
                 let hovered = response.hovered();
@@ -136,7 +136,7 @@ pub fn grid(ui: &mut Ui, tools: &[&'static Entry], color: Color32) -> Option<&'s
                 if clicked {
                     chosen = Some(*entry);
                 }
-                tile(ui, entry, color, rect);
+                tile(ui, entry, *color, rect);
             }
         });
     }

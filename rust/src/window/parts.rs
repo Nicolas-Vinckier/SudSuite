@@ -49,6 +49,8 @@ pub mod shape {
     pub const PLUS: &str = "M12 5v14M5 12h14";
     pub const SHIELD: &str = "M12 3l8 3v6l-3 6-5 3-5-3-3-6V6z";
     pub const WARNING: &str = "M12 4l9 16H3zM12 10v4M12 17v.5";
+    pub const SEARCH: &str = "M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM15.5 15.5L20 20";
+    pub const CROSS: &str = "M6 6l12 12M18 6L6 18";
     pub const BIN: &str = "M5 7h14M10 4h4M7 7l1 13h8l1-13M10 11v5M14 11v5";
 }
 

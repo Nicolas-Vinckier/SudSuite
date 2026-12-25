@@ -28,6 +28,8 @@ Les deux ont les mêmes outils.
 - **Dans la fenêtre**, chaque outil tient sur une page : déposez vos fichiers, ajustez les réglages
   si besoin, puis lancez. Chaque **?** explique un réglage, et le bas de la page annonce ce qui va
   se passer. Quelques options avancées n'existent que dans le terminal.
+  Pour trouver un outil, tapez simplement un mot sur l'accueil, comme « pdf » ou « alléger » :
+  toutes les rubriques sont parcourues. `Entrée` ouvre le premier résultat, `Échap` efface.
 - **Dans le terminal**, répondez aux questions avec les flèches et `Entrée`, ou les numéros ;
   `Échap` revient en arrière.
 

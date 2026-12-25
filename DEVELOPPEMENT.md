@@ -52,7 +52,8 @@ ligne par ligne.
 
 La fenêtre fait tourner les mêmes outils, sans code propre à chacun : l'outil s'exécute dans un
 thread et `core/stage.rs` transmet ses messages, sa progression et ses questions. Un nouvel outil y
-apparaît donc tout seul. Pour que **Arrêter** agisse pendant une longue boucle, appelez
+apparaît donc tout seul ; ajoutez-lui des synonymes dans `window/search.rs` pour la recherche de
+l'accueil. Pour que **Arrêter** agisse pendant une longue boucle, appelez
 `interrupt::checkpoint()` là où rien n'est à moitié fait. Seul « Alléger des images » a son propre
 écran.
 

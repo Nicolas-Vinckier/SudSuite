@@ -286,6 +286,12 @@ impl Icon {
         (Icon::Security, "Sécurité", ALERT),
     ];
 
+    /// Icône et couleur d'une rubrique, d'après son nom.
+    pub fn of(group: &str) -> Option<(Icon, Color32)> {
+        let found = Self::ALL.iter().find(|(_, name, _)| *name == group);
+        found.map(|(icon, _, color)| (*icon, *color))
+    }
+
     /// Tracés dans un carré de 24 unités.
     fn lines(self) -> &'static [&'static [(f32, f32)]] {
         match self {
