@@ -1,4 +1,4 @@
-//! Traitement parallèle d'un lot d'images, avec avancement et bilan.
+//! Traitement d'un lot de fichiers, avec avancement et bilan.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -20,7 +20,12 @@ pub enum Outcome {
         /// Seule la première image d'une animation a été gardée.
         animated: bool,
     },
-    Skipped,
+    /// Rien n'a été fait, pour cette raison.
+    Skipped(&'static str),
+}
+
+impl Outcome {
+    pub const PRESENT: Outcome = Outcome::Skipped("Résultat déjà présent");
 }
 
 #[derive(Default)]
@@ -51,7 +56,7 @@ fn tell(path: &Path, result: &io::Result<Outcome>) {
             };
             (Way::Done, format!("{} → {}{animated}", sizes[0], sizes[1]))
         }
-        Ok(Outcome::Skipped) => (Way::Skipped, "Résultat déjà présent".into()),
+        Ok(Outcome::Skipped(why)) => (Way::Skipped, (*why).into()),
         // L'arrêt demandé n'est pas un échec.
         Err(error) if error.kind() == io::ErrorKind::Interrupted => return,
         Err(error) => (Way::Failed, reason(error)),
@@ -66,6 +71,17 @@ pub fn process(
     workers: usize,
     work: impl Fn(&Path) -> io::Result<Outcome> + Sync,
 ) -> Stats {
+    process_long(label, files, workers, |path, _| work(path))
+}
+
+/// Comme `process`, pour des fichiers longs à traiter : `work` indique aussi
+/// la part déjà faite du sien, de 0 à 1.
+pub fn process_long(
+    label: &'static str,
+    files: &[PathBuf],
+    workers: usize,
+    work: impl Fn(&Path, &(dyn Fn(f64) + Sync)) -> io::Result<Outcome> + Sync,
+) -> Stats {
     let started = Instant::now();
     let _guard = interrupt::guard();
     let progress = Mutex::new(Progress::new(label, files.len()));
@@ -73,7 +89,11 @@ pub fn process(
         if interrupt::requested() {
             return None;
         }
-        let result = work(path);
+        let result = work(path, &|part| {
+            if let Ok(mut progress) = progress.lock() {
+                progress.partial(part, &file_name(path));
+            }
+        });
         tell(path, &result);
         if let Ok(mut progress) = progress.lock() {
             progress.advance(&file_name(path));
@@ -88,7 +108,13 @@ pub fn process(
     for (path, result) in files.iter().zip(results) {
         match result {
             None => {}
-            Some(Ok(Outcome::Skipped)) => stats.skipped += 1,
+            Some(Ok(Outcome::Skipped(why))) => {
+                stats.skipped += 1;
+                // Une relance peut ignorer tout un dossier : le bilan suffit.
+                if !matches!(Outcome::PRESENT, Outcome::Skipped(present) if present == why) {
+                    say!("⏩ {} : {why}", file_name(path));
+                }
+            }
             Some(Ok(Outcome::Done {
                 original,
                 size,
@@ -99,6 +125,7 @@ pub fn process(
                 stats.size += size;
                 stats.animated += usize::from(animated);
             }
+            Some(Err(error)) if error.kind() == io::ErrorKind::Interrupted => {}
             Some(Err(error)) => {
                 stats.errors += 1;
                 say!("❌ {} : {error}", path.display());
@@ -106,7 +133,7 @@ pub fn process(
         }
     }
     if interrupt::requested() {
-        say!("\n⚠️ Interruption : les images restantes n'ont pas été traitées.");
+        say!("\n⚠️ Interruption : les fichiers restants n'ont pas été traités.");
     }
     stats.seconds = started.elapsed().as_secs_f64();
     stats

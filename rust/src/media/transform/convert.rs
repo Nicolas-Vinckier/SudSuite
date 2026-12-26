@@ -1,14 +1,13 @@
 //! Sud Convert : convertit des images d'un format à l'autre.
 
-use std::collections::HashMap;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use super::batch::{process, Outcome};
 use super::questions::{ask_format, confirm};
-use super::{file_size, inputs, stem};
+use super::{file_size, inputs};
 use crate::core::console::print_banner;
-use crate::core::files::{atomic_write, Names};
+use crate::core::files::atomic_write;
 use crate::core::output;
 use crate::core::question::steps;
 use crate::media::image::save::{encode, Format, Mode};
@@ -21,7 +20,7 @@ const JPEG_QUALITY: u8 = 100;
 fn convert(source: &Path, target: &Path, format: Format) -> io::Result<Outcome> {
     // Une relance reprend là où la précédente s'est arrêtée.
     if target.exists() {
-        return Ok(Outcome::Skipped);
+        return Ok(Outcome::PRESENT);
     }
     let picture = read(source, (None, None))?;
     let data = encode(
@@ -45,7 +44,7 @@ pub fn run(arguments: &[String]) -> io::Result<u8> {
             Ok(inputs) => inputs,
             Err(code) => return Ok(Err(code)),
         };
-        let format = ask_format(&Format::ALL)?;
+        let format = ask_format(&Format::ALL, Format::name)?;
         let folder = inputs.output_folder(TASK, "_convert", "converted");
         say!("\n📂 Dossier de sortie : {}", folder.display());
         let prompt = format!(
@@ -61,29 +60,14 @@ pub fn run(arguments: &[String]) -> io::Result<u8> {
         Ok(answers) => answers,
         Err(code) => return Ok(code),
     };
-    // Noms attribués dans l'ordre du lot : une relance retrouve les mêmes.
     // Un dossier de résultats commun peut contenir l'image d'un autre lot.
-    let names = Names::default();
-    let shared = output::folder(TASK).is_some();
-    let targets: HashMap<&PathBuf, PathBuf> = inputs
-        .files
-        .iter()
-        .map(|path| {
-            let name = format!("{}.{}", stem(path), format.extension());
-            let target = folder.join(name);
-            let target = if shared {
-                names.reserve_free(&target)
-            } else {
-                names.reserve(&target)
-            };
-            (path, target)
-        })
-        .collect();
+    let resumes = output::folder(TASK).is_none();
+    let targets = inputs.targets(&folder, resumes, |_| format.extension().into());
     let stats = process(
         "Conversion",
         &inputs.files,
         workers(&inputs.files),
-        |path| convert(path, &targets[&path.to_path_buf()], format),
+        |path| convert(path, &targets[path], format),
     );
     Ok(stats.report("Images converties", Some(&folder)))
 }

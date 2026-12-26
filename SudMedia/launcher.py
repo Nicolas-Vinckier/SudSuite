@@ -1,4 +1,4 @@
-"""Point d'entrée de SudMedia : menu des outils images, documents et archives."""
+"""Point d'entrée de SudMedia : menu des outils images, vidéos, documents et archives."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from SudCore.console import run_cli
 from SudCore.launcher import Entry, launch
 
 TITLE = "SudMedia"
-DESCRIPTION = "Images, documents, archives et OCR"
+DESCRIPTION = "Images, vidéos, documents et archives"
 
 TOOLS: tuple[Entry, ...] = (
     Entry("compressor", "Sud Compressor", "compresse les images", "SudMedia.image_compressor"),
@@ -26,6 +26,9 @@ TOOLS: tuple[Entry, ...] = (
     Entry("ocr", "Sud OCR", "extrait le texte des documents", "SudMedia.sud_ocr"),
     Entry("docx", "Sud DOCX Optimizer", "allège les documents Word", "SudMedia.docx_optimizer"),
     Entry("qr", "Sud QR Code", "génère des QR codes", "SudMedia.qr_code_generator"),
+    Entry("video", "Sud Video", "allège les vidéos et les sons", "SudMedia.video_compressor"),
+    Entry("transcode", "Sud Transcode", "convertit les vidéos et les sons", "SudMedia.video_converter"),
+    Entry("sound", "Sud Sound", "extrait le son des vidéos", "SudMedia.sound_extractor"),
 )
 
 

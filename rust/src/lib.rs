@@ -23,6 +23,7 @@ type Labels = (&'static str, &'static str, &'static str, &'static str);
 const IMAGES: &str = "Images";
 const DOCUMENTS: &str = "Documents";
 const FILES: &str = "Fichiers et dossiers";
+const FILMS: &str = "Vidéo et audio";
 const SYNC: &str = "Synchronisation";
 const SAFETY: &str = "Sécurité";
 
@@ -195,6 +196,42 @@ const MEDIA: &[Entry] = &[
         ),
         media::qr::run,
     ),
+    tool(
+        "video",
+        "Sud Video",
+        "allège les vidéos et les sons",
+        (
+            "Alléger des vidéos",
+            "alléger des vidéos",
+            "Vidéos et sons ; FFmpeg nécessaire",
+            FILMS,
+        ),
+        media::transform::video::compress,
+    ),
+    tool(
+        "transcode",
+        "Sud Transcode",
+        "convertit les vidéos et les sons",
+        (
+            "Convertir vidéos et sons",
+            "convertir vidéos et sons",
+            "MP4, MKV, WebM, MP3, M4A, WAV ou FLAC",
+            FILMS,
+        ),
+        media::transform::video::convert,
+    ),
+    tool(
+        "sound",
+        "Sud Sound",
+        "extrait le son des vidéos",
+        (
+            "Extraire le son",
+            "extraire le son",
+            "La bande sonore d'une vidéo, en MP3 ou autre",
+            FILMS,
+        ),
+        media::transform::video::extract,
+    ),
 ];
 
 const GIT: &[Entry] = &[
@@ -255,7 +292,7 @@ const PACKAGES: &[Entry] = &[
     menu(
         "media",
         "SudMedia",
-        "Images, documents, archives et OCR",
+        "Images, vidéos, documents et archives",
         MEDIA,
     ),
     menu(

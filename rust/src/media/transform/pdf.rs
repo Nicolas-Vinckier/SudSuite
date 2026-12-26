@@ -121,7 +121,7 @@ fn ask_settings() -> io::Result<Settings> {
         "Recadrer le blanc autour du contenu ?",
         false,
     )?;
-    let format = ask_format(&[Format::Png, Format::Jpeg])?;
+    let format = ask_format(&[Format::Png, Format::Jpeg], Format::name)?;
     Ok(Settings { dpi, crop, format })
 }
 

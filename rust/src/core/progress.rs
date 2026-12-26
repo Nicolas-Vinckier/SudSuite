@@ -126,32 +126,50 @@ impl Progress {
 
     pub fn advance(&mut self, item: &str) {
         self.done += 1;
+        self.show(0.0, item);
+    }
+
+    /// Part déjà faite du fichier en cours, de 0 à 1.
+    pub fn partial(&mut self, part: f64, item: &str) {
+        self.show(part.clamp(0.0, 1.0), item);
+    }
+
+    fn show(&mut self, part: f64, item: &str) {
         let due = self.rendered.is_none_or(|last| last.elapsed() >= REFRESH);
         if self.enabled && (due || self.done >= self.total) {
             let elapsed = self.started.elapsed().as_secs_f64();
             if interactive() {
-                let ratio = self.done as f64 / self.total.max(1) as f64;
-                let remaining = elapsed * (1.0 - ratio).max(0.0) / ratio;
-                let count = format!("{} / {}", self.done, self.total);
+                let ratio = self.ratio(part);
+                let remaining = elapsed * (1.0 - ratio) / ratio;
+                let count = if self.total == 1 {
+                    format!("{:.0} %", 100.0 * ratio)
+                } else {
+                    format!("{} / {}", self.done, self.total)
+                };
                 self.line.draw(self.label, ratio, &count, remaining, item);
             } else {
-                self.line.render(&self.text(item, elapsed));
+                self.line.render(&self.text(item, elapsed, part));
             }
             self.rendered = Some(Instant::now());
         }
     }
 
-    fn text(&self, item: &str, elapsed: f64) -> String {
+    fn ratio(&self, part: f64) -> f64 {
+        ((self.done as f64 + part) / self.total.max(1) as f64).min(1.0)
+    }
+
+    fn text(&self, item: &str, elapsed: f64, part: f64) -> String {
         let total = self.total.max(1);
         let done = self.done.min(total);
-        let filled = BAR_LENGTH * done / total;
-        let remaining = elapsed / done.max(1) as f64 * (total - done) as f64;
+        let ratio = self.ratio(part);
+        let filled = (BAR_LENGTH as f64 * ratio) as usize;
+        let remaining = elapsed * (1.0 - ratio) / ratio.max(1e-9);
         format!(
-            "{} [{}{}] {:3}% {done}/{total} | reste {} | {item}",
+            "{} [{}{}] {:3.0}% {done}/{total} | reste {} | {item}",
             self.label,
             "█".repeat(filled),
             "░".repeat(BAR_LENGTH - filled),
-            100 * done / total,
+            (100.0 * ratio).floor(),
             format_elapsed(remaining),
         )
     }
@@ -282,13 +300,17 @@ mod tests {
         let mut progress = Progress::new("Tri", 4);
         progress.enabled = false;
         progress.advance("a.png");
-        let text = progress.text("a.png", 2.0);
+        let text = progress.text("a.png", 2.0, 0.0);
         assert!(text.starts_with("Tri [██████░"), "{text}");
         assert!(text.contains(" 25% 1/4 | reste 6.0s | a.png"), "{text}");
         // Un lot vide ou dépassé ne provoque pas d'erreur.
-        assert!(Progress::new("Tri", 0).text("", 0.0).contains("0%"));
+        assert!(Progress::new("Tri", 0).text("", 0.0, 0.0).contains("0%"));
+        // La moitié du deuxième fichier sur quatre.
+        assert!(progress
+            .text("a.png", 3.0, 0.5)
+            .contains(" 37% 1/4 | reste 5.0s"));
         (0..5).for_each(|_| progress.advance("b"));
-        assert!(progress.text("b", 1.0).contains("100% 4/4"));
+        assert!(progress.text("b", 1.0, 0.0).contains("100% 4/4"));
         let text = ByteProgress::new("ZIP", 4096, false).text(1024, 2.0);
         assert!(
             text.contains(" 25% 1.00 Ko / 4.00 Ko | 512.00 O/s | reste 6.0s"),

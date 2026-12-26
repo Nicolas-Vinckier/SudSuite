@@ -3,7 +3,7 @@
 Pour utiliser les outils, voir le [README](README.md). Les règles de conception sont dans
 [RULES.md](RULES.md).
 
-SudSuite existe en deux versions, avec les mêmes menus et les mêmes 18 outils :
+SudSuite existe en deux versions, avec les mêmes menus et les mêmes 21 outils :
 
 - **Rust**, dans `rust/` : `sudsuite.exe`, sa version fenêtre et un programme par catégorie, publiés dans les Releases ;
 - **Python**, à la racine du dépôt.
@@ -45,7 +45,7 @@ Un outil n'écrit jamais directement avec `println!` :
 | Plusieurs questions à la suite | `steps`, pour qu'Échap revienne à la précédente. Il relance les questions : ne rien modifier sur le disque à l'intérieur |
 | Demander un fichier ou un dossier | `Question::place`, pour que la fenêtre propose le bon sélecteur |
 | Proposer un dossier de sortie | `output::folder("Nom du sous-dossier")`, vide hors de la fenêtre ou si l'utilisateur préfère à côté des originaux |
-| Lancer un autre programme | `process::command`, qui évite une console noire derrière la fenêtre |
+| Lancer un autre programme | `process::command`, qui évite une console noire derrière la fenêtre ; `process::follow` suit sa sortie |
 
 Dès que l'entrée ou la sortie est redirigée (script, tests), l'affichage repasse en texte simple,
 ligne par ligne.
@@ -68,7 +68,7 @@ On peut aussi n'installer que `.[media]`, `.[security]` ou `.[banner]` (bandeaux
 
 | Package | Outils |
 |---|---|
-| `SudMedia` | `compressor`, `sorting`, `rename`, `convert`, `resize`, `master`, `pdf2img`, `excel2pdf`, `archive`, `weight`, `duplicate`, `ocr`, `docx`, `qr` |
+| `SudMedia` | `compressor`, `sorting`, `rename`, `convert`, `resize`, `master`, `pdf2img`, `excel2pdf`, `archive`, `weight`, `duplicate`, `ocr`, `docx`, `qr`, `video`, `transcode`, `sound` |
 | `SudGit` | `git`, `folder` |
 | `SudSecurity` | `vault`, `integrity` |
 | `SudCore` | code partagé : fichiers, console, lanceur, écritures atomiques |
@@ -90,6 +90,7 @@ Les moteurs de SudMedia sont rangés par thème dans `SudMedia/utils/` :
 | `duplicate/` | recherche de doublons |
 | `ocr/` | extraction de texte |
 | `office/` | Excel vers PDF, optimisation DOCX |
+| `video/` | vidéos et sons, par FFmpeg |
 
 Les images sont traitées par lots de 8 au plus. Ce nombre baisse selon le processeur et la taille
 de la plus grande image, pour limiter la mémoire utilisée.
@@ -110,6 +111,8 @@ tronqués, réordonnés ou altérés. Les anciens fichiers, chiffrés en un seul
 lus : déchiffrez-les avec une version antérieure.
 
 ## ✅ Tests
+
+Les essais réels des outils vidéo sont ignorés si FFmpeg n'est pas dans le `PATH`, comme sur GitHub.
 
 ```bash
 python -m ruff check .

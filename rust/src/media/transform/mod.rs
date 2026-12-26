@@ -1,4 +1,4 @@
-//! Outils qui transforment des images : conversion, taille et compression.
+//! Outils qui transforment des images, des vidéos et des sons.
 
 mod batch;
 pub mod compress;
@@ -7,9 +7,11 @@ pub mod master;
 pub mod pdf;
 mod questions;
 pub mod resize;
+pub mod video;
 
 pub use questions::quality_risk;
 
+use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -18,12 +20,12 @@ use clap::Parser;
 
 use super::image::extension;
 use crate::core::console::{ask_path, parse_args};
-use crate::core::files::{clean_input_path, collect_files, expand_user};
+use crate::core::files::{clean_input_path, collect_files, expand_user, Names};
 use crate::core::output;
 use crate::core::stage::Place;
 
 #[derive(Parser)]
-#[command(about = "Transforme des images ; les réglages sont demandés ensuite.")]
+#[command(about = "Transforme des fichiers ; les réglages sont demandés ensuite.")]
 struct Cli {
     /// Fichiers ou dossiers
     paths: Vec<String>,
@@ -99,6 +101,27 @@ impl Inputs {
         } else {
             parent(&self.first).join(neighbour)
         }
+    }
+
+    /// Fichier à créer dans `folder` pour chaque original. Si l'outil `resumes`,
+    /// une relance retrouve les mêmes noms ; sinon ils sont toujours nouveaux.
+    fn targets(
+        &self,
+        folder: &Path,
+        resumes: bool,
+        extension: impl Fn(&Path) -> String,
+    ) -> HashMap<PathBuf, PathBuf> {
+        let names = Names::default();
+        let target = |path: &PathBuf| {
+            let target = folder.join(format!("{}.{}", stem(path), extension(path)));
+            let target = if resumes {
+                names.reserve(&target)
+            } else {
+                names.reserve_free(&target)
+            };
+            (path.clone(), target)
+        };
+        self.files.iter().map(target).collect()
     }
 }
 

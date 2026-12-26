@@ -51,6 +51,10 @@ pub mod shape {
     pub const WARNING: &str = "M12 4l9 16H3zM12 10v4M12 17v.5";
     pub const SEARCH: &str = "M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM15.5 15.5L20 20";
     pub const CROSS: &str = "M6 6l12 12M18 6L6 18";
+    pub const FILM: &str = "M4 5h16v14H4zM8 5v14M16 5v14M4 9.7h4M4 14.3h4M16 9.7h4M16 14.3h4";
+    pub const PLAYER: &str = "M4 5h16v14H4zM10 9l5 3-5 3z";
+    pub const NOTE: &str =
+        "M9 18V6l10-2v12M6.5 15.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM16.5 13.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z";
     pub const BIN: &str = "M5 7h14M10 4h4M7 7l1 13h8l1-13M10 11v5M14 11v5";
 }
 

@@ -111,6 +111,22 @@ pub fn about(key: &str) -> (&'static str, &'static str, &'static str) {
             "Note l'état d'un dossier, puis montre plus tard les fichiers changés, disparus ou \
              ajoutés.",
         ),
+        "video" => (
+            shape::FILM,
+            "une vidéo de téléphone trop lourde à envoyer.",
+            "Enregistre une copie plus légère, qui s'ouvre partout. FFmpeg doit être installé.",
+        ),
+        "transcode" => (
+            shape::PLAYER,
+            "un film MKV que la télévision refuse.",
+            "Change le format d'une vidéo ou d'un son, dans une copie. FFmpeg doit être installé.",
+        ),
+        "sound" => (
+            shape::NOTE,
+            "écouter un concert filmé, sans l'image.",
+            "Enregistre la bande sonore d'une vidéo dans un fichier à part. FFmpeg doit être \
+             installé.",
+        ),
         _ => (shape::FILE, "", ""),
     }
 }

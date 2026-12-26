@@ -1,4 +1,4 @@
-//! Questions partagées par les outils d'images.
+//! Questions partagées par les outils de transformation.
 
 use std::io;
 use std::path::PathBuf;
@@ -7,7 +7,6 @@ use super::file_name;
 use crate::core::question::{between, Question};
 use crate::media::image::dimensions;
 use crate::media::image::resize::Method;
-use crate::media::image::save::Format;
 
 /// Largeur et hauteur demandées ; une seule suffit.
 pub type Dimensions = (Option<u32>, Option<u32>);
@@ -90,18 +89,18 @@ pub fn ask_resize(files: &[PathBuf]) -> io::Result<(Dimensions, Method)> {
     Ok((target, method))
 }
 
-pub fn ask_format(formats: &[Format]) -> io::Result<Format> {
+pub fn ask_format<T: Copy>(formats: &[T], name: fn(T) -> &'static str) -> io::Result<T> {
     plain!("\n--- 🎯 FORMAT CIBLE ---");
     let numbers: Vec<String> = (1..=formats.len()).map(|n| n.to_string()).collect();
     let mut plain = String::new();
     for (number, format) in numbers.iter().zip(formats) {
-        plain += &format!("{number}. {}\n", format.name());
+        plain += &format!("{number}. {}\n", name(*format));
     }
     plain += "\nChoisissez le format cible (numéro) : ";
     let options: Vec<_> = numbers
         .iter()
         .zip(formats)
-        .map(|(number, format)| (&**number, format.name(), ""))
+        .map(|(number, format)| (&**number, name(*format), ""))
         .collect();
     let choice = Question::new("Format")
         .choose(&plain, &options)?

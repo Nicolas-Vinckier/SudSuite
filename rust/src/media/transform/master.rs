@@ -41,7 +41,9 @@ fn ask_workflow(files: &[PathBuf]) -> io::Result<Option<Workflow>> {
         return Ok(None);
     }
     let resize = do_resize.then(|| ask_resize(files)).transpose()?;
-    let convert = do_convert.then(|| ask_format(&OUTPUTS)).transpose()?;
+    let convert = do_convert
+        .then(|| ask_format(&OUTPUTS, Format::name))
+        .transpose()?;
     let compress = if do_compress {
         plain!("\n--- 🗜️ COMPRESSION ---");
         plain!("1. SANS PERTE (Optimisation)");

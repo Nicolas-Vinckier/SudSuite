@@ -2,9 +2,9 @@
 
 use std::env;
 use std::ffi::OsStr;
-use std::io::{self, Read};
+use std::io::{self, BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Output, Stdio};
+use std::process::{Child, ChildStdout, Command, Output, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -69,50 +69,68 @@ pub fn show_file(path: &Path) -> io::Result<()> {
 /// Exécute la commande et récupère sa sortie. Au-delà de `timeout`, ou sur
 /// Ctrl+C, le programme et ceux qu'il a lancés sont arrêtés.
 pub fn run(command: &mut Command, timeout: Duration) -> io::Result<Output> {
+    supervise(command, timeout, |stdout| read_all(Some(stdout)))
+}
+
+/// Comme `run`, sans délai : `told` reçoit chaque ligne de la sortie dès
+/// qu'elle est écrite.
+pub fn follow(command: &mut Command, mut told: impl FnMut(&str) + Send) -> io::Result<Output> {
+    supervise(command, Duration::MAX, |stdout| {
+        let lines = BufReader::new(stdout).lines();
+        lines.map_while(Result::ok).for_each(|line| told(&line));
+        Vec::new()
+    })
+}
+
+fn supervise(
+    command: &mut Command,
+    timeout: Duration,
+    read: impl FnOnce(ChildStdout) -> Vec<u8> + Send,
+) -> io::Result<Output> {
     let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()?;
-    let stdout = read_all(child.stdout.take());
-    let stderr = read_all(child.stderr.take());
-    let started = Instant::now();
-    let status = loop {
-        if let Some(status) = child.try_wait()? {
-            break Ok(status);
+    let (stdout, stderr) = (child.stdout.take(), child.stderr.take());
+    thread::scope(|scope| {
+        let stdout = scope.spawn(|| stdout.map(read).unwrap_or_default());
+        let stderr = scope.spawn(|| read_all(stderr));
+        let started = Instant::now();
+        let status = loop {
+            if let Some(status) = child.try_wait()? {
+                break Ok(status);
+            }
+            if interrupt::requested() {
+                break Err(io::Error::new(
+                    io::ErrorKind::Interrupted,
+                    "Opération interrompue.",
+                ));
+            }
+            if started.elapsed() >= timeout {
+                let message = format!("délai de {} secondes dépassé", timeout.as_secs());
+                break Err(io::Error::new(io::ErrorKind::TimedOut, message));
+            }
+            thread::sleep(Duration::from_millis(20));
+        };
+        if status.is_err() {
+            stop(&mut child);
         }
-        if interrupt::requested() {
-            break Err(io::Error::new(
-                io::ErrorKind::Interrupted,
-                "Opération interrompue.",
-            ));
-        }
-        if started.elapsed() >= timeout {
-            let message = format!("délai de {} secondes dépassé", timeout.as_secs());
-            break Err(io::Error::new(io::ErrorKind::TimedOut, message));
-        }
-        thread::sleep(Duration::from_millis(20));
-    };
-    if status.is_err() {
-        stop(&mut child);
-    }
-    let text = |thread: thread::JoinHandle<Vec<u8>>| thread.join().unwrap_or_default();
-    let (stdout, stderr) = (text(stdout), text(stderr));
-    Ok(Output {
-        status: status?,
-        stdout,
-        stderr,
+        let (stdout, stderr) = (stdout.join(), stderr.join());
+        Ok(Output {
+            status: status?,
+            stdout: stdout.unwrap_or_default(),
+            stderr: stderr.unwrap_or_default(),
+        })
     })
 }
 
-fn read_all(stream: Option<impl Read + Send + 'static>) -> thread::JoinHandle<Vec<u8>> {
-    thread::spawn(move || {
-        let mut data = Vec::new();
-        if let Some(mut stream) = stream {
-            let _ = stream.read_to_end(&mut data);
-        }
-        data
-    })
+fn read_all(stream: Option<impl Read>) -> Vec<u8> {
+    let mut data = Vec::new();
+    if let Some(mut stream) = stream {
+        let _ = stream.read_to_end(&mut data);
+    }
+    data
 }
 
 fn stop(child: &mut Child) {
@@ -168,6 +186,12 @@ mod tests {
             (output.status.code(), failure(&output).as_str()),
             (Some(3), "oui")
         );
+        let mut lines = Vec::new();
+        let mut command = Command::new("cmd");
+        command.args(["/c", "echo un& echo deux"]);
+        let output = follow(&mut command, |line| lines.push(line.trim().to_string()));
+        assert!(output.unwrap().status.success());
+        assert_eq!(lines, ["un", "deux"]);
         assert!(find_program(&["absent"], &[]).is_none());
         assert!(find_program(&["absent", "cmd"], &[]).is_some());
     }

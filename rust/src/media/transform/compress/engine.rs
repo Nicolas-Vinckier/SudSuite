@@ -115,7 +115,7 @@ pub fn compress(path: &Path, output: &Path, settings: Settings) -> io::Result<Ou
     let (data, animated) = settings.encode(path)?;
     let size = data.len() as u64;
     if size >= original {
-        return Ok(Outcome::Skipped);
+        return Ok(Outcome::Skipped("Déjà légère"));
     }
     atomic_write(output, &data)?;
     Ok(Outcome::Done {
@@ -156,7 +156,7 @@ impl Summary {
                 self.size += size;
                 self.animated += usize::from(animated);
             }
-            Ok(Outcome::Skipped) => {
+            Ok(Outcome::Skipped(_)) => {
                 let size = file_size(path).unwrap_or(0);
                 self.skipped += 1;
                 self.original += size;

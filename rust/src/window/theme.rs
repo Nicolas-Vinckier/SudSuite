@@ -265,18 +265,24 @@ pub enum Icon {
     Images,
     Documents,
     Folders,
+    Films,
     Sync,
     Security,
 }
 
 impl Icon {
-    pub const ALL: [(Icon, &'static str, Color32); 5] = [
+    pub const ALL: [(Icon, &'static str, Color32); 6] = [
         (Icon::Images, "Images", AMBER),
         (Icon::Documents, "Documents", Color32::from_rgb(36, 87, 168)),
         (
             Icon::Folders,
             "Fichiers et dossiers",
             Color32::from_rgb(122, 62, 157),
+        ),
+        (
+            Icon::Films,
+            "Vidéo et audio",
+            Color32::from_rgb(168, 41, 103),
         ),
         (
             Icon::Sync,
@@ -320,6 +326,10 @@ impl Icon {
                 (3., 19.),
                 (3., 6.),
             ]],
+            Icon::Films => &[
+                &[(4., 5.), (20., 5.), (20., 19.), (4., 19.), (4., 5.)],
+                &[(10., 9.), (15., 12.), (10., 15.), (10., 9.)],
+            ],
             Icon::Sync => &[
                 &[(4., 9.), (20., 9.), (16., 5.)],
                 &[(20., 15.), (4., 15.), (8., 19.)],

@@ -9,6 +9,7 @@ use crate::core::files::unique_path;
 use crate::core::output;
 use crate::core::stage::Answers;
 use crate::media::sorting::{Order, Setup};
+use crate::media::transform::video;
 use crate::media::{
     archive, docx, duplicate, excel, ocr, qr, rename, transform, weight, MEDIA_EXTENSIONS,
 };
@@ -179,7 +180,164 @@ const fn folder(title: &'static str, detail: &'static str) -> Want {
 
 const CONVERTED: Words = Words::new("Convertie", "converties");
 
+const fn films(title: &'static str, kinds: &'static [&'static str]) -> Want {
+    documents(title, "MP4, MOV, MKV, AVI, WebM, MP3, WAV...", kinds)
+}
+
+fn without_ffmpeg() -> Option<&'static str> {
+    (!video::is_available()).then_some(
+        "FFmpeg n'est pas installé. Il est gratuit : dans un terminal, tapez « winget install \
+         Gyan.FFmpeg.Essentials », puis rouvrez SudSuite.",
+    )
+}
+
+/// Format choisi pour une vidéo ou un son.
+const fn media_format(help: &'static str, input: Input, default: &'static str) -> Field {
+    Field::new("format", "Nouveau format", help, input, default)
+}
+
 static SHEETS: &[Sheet] = &[
+    Sheet {
+        key: "video",
+        detail: "Une copie plus légère, en MP4 pour les vidéos et en M4A pour les sons.",
+        words: Words {
+            skipped: ("Déjà léger", "déjà légers"),
+            ..Words::new("Allégé", "allégés")
+        },
+        fields: &[
+            Field::new(
+                "qualité",
+                "Qualité",
+                "Équilibrée convient à la plupart des vidéos. Fidèle garde plus de détails. \
+                 Légère donne le plus petit fichier, avec une perte visible.",
+                Input::Choice(&[
+                    ("1", "Fidèle", None),
+                    ("2", "Équilibrée", None),
+                    ("3", "Légère", None),
+                ]),
+                "2",
+            ),
+            Field::new(
+                "définition",
+                "Taille maximale de l'image",
+                "Réduire l'image allège beaucoup. 1080p convient à une télévision, 720p à un \
+                 téléphone. Une vidéo plus petite n'est jamais agrandie.",
+                Input::Choice(&[
+                    ("1", "Inchangée", None),
+                    ("2", "1080p", None),
+                    ("3", "720p", None),
+                    ("4", "480p", None),
+                ]),
+                "1",
+            ),
+        ],
+        want: |_| {
+            Some(films(
+                "Déposez des vidéos, des sons ou un dossier",
+                &video::EXTENSIONS,
+            ))
+        },
+        action: |_| "Alléger",
+        plan: |choice| {
+            Ok(format!(
+                "Une copie allégée de {}, {}. {ORIGINALS}",
+                files(choice.count),
+                destination(choice, "Vidéos et sons allégés")
+            ))
+        },
+        launch: |choice| {
+            let known = [
+                ("Qualité", choice.values.get("qualité")),
+                ("Définition", choice.values.get("définition")),
+                ("Continuer", "o"),
+            ];
+            (answers(&known), command(video::compress, paths(choice)))
+        },
+        warning: without_ffmpeg,
+        prepare: always,
+    },
+    Sheet {
+        key: "transcode",
+        detail: "Pour lire vos vidéos et vos sons partout.",
+        words: Words {
+            skipped: ("Déjà converti", "déjà convertis"),
+            ..Words::new("Converti", "convertis")
+        },
+        fields: &[media_format(
+            "MP4 s'ouvre partout. MKV garde l'image d'origine le plus souvent. WebM est fait pour \
+             le web, mais long à créer. MP3, M4A, WAV et FLAC ne gardent que le son.",
+            Input::Choice(&[
+                ("1", "MP4", None),
+                ("2", "MKV", None),
+                ("3", "WebM", None),
+                ("4", "MP3", None),
+                ("5", "M4A", None),
+                ("6", "WAV", None),
+                ("7", "FLAC", None),
+            ]),
+            "1",
+        )],
+        want: |_| {
+            Some(films(
+                "Déposez des vidéos, des sons ou un dossier",
+                &video::EXTENSIONS,
+            ))
+        },
+        action: |_| "Convertir",
+        plan: |choice| {
+            let format = ["MP4", "MKV", "WebM", "MP3", "M4A", "WAV", "FLAC"];
+            let index: usize = choice.values.get("format").parse().unwrap_or(1);
+            Ok(format!(
+                "{} en {}, {}. {ORIGINALS}",
+                files(choice.count),
+                format[index - 1],
+                destination(choice, "Vidéos et sons convertis")
+            ))
+        },
+        launch: |choice| {
+            let known = [("Format", choice.values.get("format")), ("Continuer", "o")];
+            (answers(&known), command(video::convert, paths(choice)))
+        },
+        warning: without_ffmpeg,
+        prepare: always,
+    },
+    Sheet {
+        key: "sound",
+        detail: "La bande sonore de vos vidéos, dans un fichier à part.",
+        words: Words::new("Extrait", "extraits"),
+        fields: &[media_format(
+            "MP3 se lit partout. M4A garde le plus souvent le son d'origine, sans perte. WAV et \
+             FLAC sont bien plus lourds, pour un logiciel de montage.",
+            Input::Choice(&[
+                ("1", "MP3", None),
+                ("2", "M4A", None),
+                ("3", "WAV", None),
+                ("4", "FLAC", None),
+            ]),
+            "1",
+        )],
+        want: |_| {
+            Some(documents(
+                "Déposez des vidéos ou un dossier",
+                "MP4, MOV, MKV, AVI, WebM...",
+                &video::VIDEOS,
+            ))
+        },
+        action: |_| "Extraire",
+        plan: |choice| {
+            Ok(format!(
+                "Le son de {}, {}. {ORIGINALS}",
+                files(choice.count),
+                destination(choice, "Sons extraits")
+            ))
+        },
+        launch: |choice| {
+            let known = [("Format", choice.values.get("format")), ("Continuer", "o")];
+            (answers(&known), command(video::extract, paths(choice)))
+        },
+        warning: without_ffmpeg,
+        prepare: always,
+    },
     Sheet {
         key: "convert",
         detail: "Pour ouvrir ou envoyer vos images partout.",
@@ -1467,6 +1625,42 @@ mod tests {
         let code = [("contenu", "https://exemple.fr"), ("arrondi", "o")];
         assert_eq!(run("qr", &photos, &code), (0, 0));
         assert!(results.join("QR codes/qr_code.png").is_file());
+
+        if video::is_available() {
+            let films = root.join("films");
+            fs::create_dir_all(&films).unwrap();
+            let film = films.join("a.mkv");
+            let made = std::process::Command::new("ffmpeg")
+                .args(["-v", "error", "-f", "lavfi", "-i"])
+                .arg("testsrc2=size=1280x720:rate=30:duration=60")
+                .args(["-c:v", "libx264", "-preset", "ultrafast"])
+                .arg(&film)
+                .status();
+            assert!(made.unwrap().success());
+            assert_eq!(run("transcode", &film, &[]), (0, 0));
+            let folder = results.join("Vidéos et sons convertis");
+            assert!(folder.join("a.mp4").is_file());
+
+            // Arrêté en route, un allègement ne laisse rien derrière lui.
+            let sheet = find("video").unwrap();
+            let values = defaults(sheet);
+            let sources = [film];
+            let (known, launch) = (sheet.launch)(&Choice {
+                values: &values,
+                sources: &sources,
+                count: 1,
+            });
+            let tool = stage::start(known, launch);
+            while !stage::state().gauges.iter().any(|gauge| gauge.ratio > 0.0) {
+                assert_eq!(stage::state().finished, None);
+                thread::sleep(Duration::from_millis(5));
+            }
+            stage::stop();
+            tool.join().unwrap();
+            assert_eq!(stage::state().finished, Some(130));
+            let folder = results.join("Vidéos et sons allégés");
+            assert_eq!(fs::read_dir(folder).unwrap().count(), 0);
+        }
 
         // Le tri déplace les photos : il vient en dernier.
         let sorted = results.join("Photos triées");

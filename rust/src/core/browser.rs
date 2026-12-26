@@ -352,6 +352,7 @@ mod tests {
                 ("Images", 7),
                 ("Documents", 4),
                 ("Fichiers et dossiers", 3),
+                ("Vidéo et audio", 3),
                 ("Synchronisation", 2),
                 ("Sécurité", 2)
             ]

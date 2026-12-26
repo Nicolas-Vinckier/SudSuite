@@ -15,7 +15,7 @@ const NAME: &str = "Rechercher un outil";
 /// Mots trop courants pour départager les outils.
 const COMMON: &[&str] = &[
     "a", "au", "aux", "d", "de", "des", "du", "en", "et", "l", "la", "le", "les", "mes", "mon",
-    "ma", "pour", "sa", "ses", "son", "un", "une",
+    "ma", "pour", "sa", "ses", "un", "une",
 ];
 
 /// Autres mots pour demander un outil, absents de sa présentation.
@@ -39,6 +39,9 @@ fn synonyms(key: &str) -> &'static str {
         "folder" => "copier sauvegarde backup miroir synchronisation",
         "vault" => "chiffrement crypter protéger secret confidentiel coffre onedrive",
         "integrity" => "intégrité vérification empreinte hash sha256 altéré corrompu",
+        "video" => "compresser compression réduire optimiser poids taille léger film clip mp4 mov",
+        "transcode" => "conversion changer transformer format film musique audio avi mov",
+        "sound" => "audio musique bande sonore vidéo film mp3",
         _ => "",
     }
 }
@@ -107,7 +110,17 @@ fn distance(entry: &Entry, wanted: &[String]) -> Option<usize> {
 
 /// Outils qui répondent à tous les mots, les plus proches d'abord.
 pub fn find(entries: &'static [Entry], query: &str) -> Vec<(&'static Entry, Color32)> {
-    let wanted = wanted(query);
+    let mut wanted = wanted(query);
+    let found = matching(entries, &wanted);
+    if found.is_empty() && wanted.iter().any(|word| word == "son") {
+        // « son dossier », et non « le son » : le mot ne compte pas.
+        wanted.retain(|word| word != "son");
+        return matching(entries, &wanted);
+    }
+    found
+}
+
+fn matching(entries: &'static [Entry], wanted: &[String]) -> Vec<(&'static Entry, Color32)> {
     if wanted.is_empty() {
         return Vec::new();
     }
@@ -115,7 +128,7 @@ pub fn find(entries: &'static [Entry], query: &str) -> Vec<(&'static Entry, Colo
     for (group, tools) in sections(entries) {
         let color = Icon::of(group).map_or(SEA, |(_, color)| color);
         for entry in tools {
-            if let Some(distance) = distance(entry, &wanted) {
+            if let Some(distance) = distance(entry, wanted) {
                 found.push((distance, (entry, color)));
             }
         }
@@ -195,8 +208,11 @@ mod tests {
     #[test]
     fn les_noms_passent_avant_le_reste() {
         assert_eq!(keys("pdf"), ["pdf2img", "excel2pdf", "ocr"]);
-        assert_eq!(keys("alléger"), ["compressor", "docx", "master"]);
+        assert_eq!(keys("alléger"), ["compressor", "docx", "video", "master"]);
+        assert_eq!(keys("mp3"), ["transcode", "sound"]);
         assert_eq!(keys("alléger word"), ["docx"]);
+        assert_eq!(keys("extraire le son"), ["sound"]);
+        assert_eq!(keys("alléger son word"), ["docx"]);
     }
 
     #[test]

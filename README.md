@@ -2,7 +2,7 @@
 
 # SudSuite
 
-18 outils pour Windows, réunis dans un seul programme : images, documents, archives,
+21 outils pour Windows, réunis dans un seul programme : images, vidéos, documents, archives,
 synchronisation et chiffrement. Tout se fait en français et sur votre PC, dans une fenêtre ou dans
 un terminal.
 
@@ -97,7 +97,7 @@ Si vous n'avez besoin que d'une catégorie, téléchargez son programme à la pl
 
 | Programme | Contenu |
 |---|---|
-| `sudmedia.exe` | Images, documents, fichiers et dossiers |
+| `sudmedia.exe` | Images, vidéos, documents, fichiers et dossiers |
 | `sudgit.exe` | Synchronisation de dossiers et de dépôts Git |
 | `sudsecurity.exe` | Chiffrement et contrôle d'intégrité |
 
@@ -105,12 +105,13 @@ Il s'ouvre directement sur ses outils, et la catégorie disparaît des commandes
 `sudsuite media resize` devient `sudmedia resize`. Les réglages et la clé sont partagés entre tous
 les programmes.
 
-Trois outils ont besoin d'un autre logiciel :
+Certains outils ont besoin d'un autre logiciel :
 
 | Pour | Il faut |
 |---|---|
 | Lire le texte d'une image ou d'un scan (`ocr`) | [Tesseract](https://github.com/UB-Mannheim/tesseract/wiki), avec la langue française |
 | Convertir un tableur en PDF (`excel2pdf`) | Microsoft Excel ou LibreOffice |
+| Alléger, convertir une vidéo ou en extraire le son (`video`, `transcode`, `sound`) | [FFmpeg](https://ffmpeg.org/) : `winget install Gyan.FFmpeg.Essentials`, puis rouvrez SudSuite |
 | Mettre à jour des dépôts (`git`) | [Git](https://git-scm.com/) |
 
 ## 🧰 Les outils
@@ -134,6 +135,10 @@ Trois outils ont besoin d'un autre logiciel :
 | [`media archive`](#compresser-ou-décompresser-un-dossier) | Compresser un dossier, ouvrir une archive |
 | [`media weight`](#voir-ce-qui-prend-de-la-place) | Voir ce qui prend de la place |
 | [`media duplicate`](#trouver-les-doublons) | Trouver les fichiers en double |
+| **Vidéo et audio** | |
+| [`media video`](#alléger-des-vidéos) | Alléger des vidéos et des sons |
+| [`media transcode`](#convertir-vidéos-et-sons) | Changer le format de vidéos et de sons |
+| [`media sound`](#extraire-le-son) | Extraire le son de vidéos |
 | **Synchronisation** | |
 | [`git folder`](#synchroniser-deux-dossiers) | Synchroniser deux dossiers |
 | [`git git`](#mettre-à-jour-ses-dépôts-git) | Mettre à jour plusieurs dépôts Git |
@@ -331,6 +336,46 @@ Trouve les fichiers strictement identiques. Rien n'est supprimé : après votre 
 sont déplacées dans un dossier de quarantaine, avec la liste de leurs emplacements d'origine.
 
 `--similar` signale aussi les images qui se ressemblent, sans jamais les déplacer.
+
+### 🎬 Vidéo et audio
+
+Ces trois outils acceptent des fichiers ou des dossiers entiers et utilisent
+[FFmpeg](https://ffmpeg.org/), gratuit, à installer une fois :
+
+```powershell
+winget install Gyan.FFmpeg.Essentials
+```
+
+Les originaux ne changent pas et la date de prise de vue est gardée. Les sous-titres ne sont pas
+repris. Une vidéo HDR peut paraître plus terne une fois réencodée.
+
+#### Alléger des vidéos
+
+```powershell
+sudsuite media video film.mov
+```
+
+Crée un MP4 (H.264) qui s'ouvre partout, ou un M4A pour un son. Trois qualités au choix :
+**fidèle**, **équilibrée** ou **légère**. Limiter l'image à 1080p, 720p ou 480p allège encore plus ;
+une vidéo n'est jamais agrandie. Si le résultat n'est pas plus léger, il n'est pas gardé.
+
+#### Convertir vidéos et sons
+
+```powershell
+sudsuite media transcode .\films
+```
+
+Vers MP4, MKV, WebM, MP3, M4A, WAV ou FLAC. Quand le contenu convient déjà au nouveau format, il est
+recopié tel quel : c'est immédiat et sans perte. Une conversion relancée ignore les fichiers déjà
+faits.
+
+#### Extraire le son
+
+```powershell
+sudsuite media sound concert.mp4
+```
+
+Vers MP3, M4A, WAV ou FLAC. Le M4A garde le plus souvent le son d'origine, sans perte.
 
 ### 🔄 Synchronisation
 

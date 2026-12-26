@@ -10,6 +10,7 @@ Chaque sous-package s'importe directement (``SudMedia.utils.<sous-package>``) :
 - duplicate : détection de doublons exacts et similaires
 - ocr : extraction de texte, intégration Tesseract OCR et PDF
 - office : conversion et optimisation de documents bureautiques (Excel/PDF, DOCX)
+- video : conversion de vidéos et de sons par FFmpeg
 
 Le code générique (fichiers, console, formats) vit dans ``SudCore``.
 """
