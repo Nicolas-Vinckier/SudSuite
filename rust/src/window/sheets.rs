@@ -389,6 +389,53 @@ static SHEETS: &[Sheet] = &[
         prepare: always,
     },
     Sheet {
+        key: "cutout",
+        detail: "Le sujet reste, le décor disparaît. Tout se fait sur ce PC.",
+        words: Words {
+            skipped: ("Ignorée", "ignorées"),
+            ..Words::new("Détourée", "détourées")
+        },
+        fields: &[Field::new(
+            "fond",
+            "Nouveau fond",
+            "Transparent : pour poser le sujet sur une autre image, en PNG. Blanc : pour une \
+             annonce ou un document, en JPEG, plus léger.",
+            Input::Choice(&[("1", "Transparent", None), ("2", "Blanc", None)]),
+            "1",
+        )],
+        want: |_| Some(images(&transform::cutout::EXTENSIONS)),
+        action: |_| "Détourer",
+        plan: |choice| {
+            let kind = ["un fond transparent", "un fond blanc"];
+            let white = choice.values.is("fond", "2");
+            Ok(format!(
+                "{} sur {}, {}. {ORIGINALS}",
+                files(choice.count),
+                kind[usize::from(white)],
+                destination(choice, "Images détourées")
+            ))
+        },
+        launch: |choice| {
+            let known = [
+                ("Fond", choice.values.get("fond")),
+                // Annoncé sur la page : lancer vaut accord.
+                ("Télécharger", "o"),
+                ("Détourer", "o"),
+            ];
+            (
+                answers(&known),
+                command(transform::cutout::run, paths(choice)),
+            )
+        },
+        warning: || {
+            (!transform::cutout::is_ready()).then_some(
+                "La première fois, SudSuite télécharge le modèle de détourage : 170 Mo, depuis \
+                 GitHub. Vos images, elles, restent sur ce PC.",
+            )
+        },
+        prepare: always,
+    },
+    Sheet {
         key: "resize",
         detail: "Une copie à la bonne taille, enregistrée en PNG.",
         words: Words::new("Redimensionnée", "redimensionnées"),
@@ -1673,6 +1720,38 @@ mod tests {
             let folder = results.join("Vidéos et sons allégés");
             assert_eq!(fs::read_dir(folder).unwrap().count(), 0);
         }
+
+        // Un serveur qui s'arrête de répondre : le téléchargement du modèle peut
+        // quand même être arrêté, sans rien laisser.
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}/modele", server.local_addr().unwrap());
+        std::env::set_var("SUDSUITE_TEST_MODEL", address);
+        let silent = thread::spawn(move || {
+            use std::io::Write;
+            let (mut client, _) = server.accept().unwrap();
+            let head = "HTTP/1.1 200 OK\r\nContent-Length: 178648008\r\n\r\n";
+            client.write_all(head.as_bytes()).unwrap();
+            client.write_all(&[0; 1 << 20]).unwrap();
+            client
+        });
+        let sheet = find("cutout").unwrap();
+        assert!((sheet.warning)().is_some());
+        let (known, launch) = (sheet.launch)(&Choice {
+            values: &defaults(sheet),
+            sources: std::slice::from_ref(&photos),
+            count: 2,
+        });
+        let tool = stage::start(known, launch);
+        while !stage::state().gauges.iter().any(|gauge| gauge.ratio > 0.0) {
+            assert_eq!(stage::state().finished, None);
+            thread::sleep(Duration::from_millis(5));
+        }
+        let _client = silent.join().unwrap();
+        stage::stop();
+        tool.join().unwrap();
+        assert_eq!(stage::state().finished, Some(130));
+        let models = root.join("donnees/models");
+        assert_eq!(fs::read_dir(models).unwrap().count(), 0);
 
         // Le tri déplace les photos : il vient en dernier.
         let sorted = results.join("Photos triées");

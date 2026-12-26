@@ -18,6 +18,7 @@ TOOLS: tuple[Entry, ...] = (
     Entry("convert", "Sud Convert", "convertit les formats d'images", "SudMedia.image_converter"),
     Entry("resize", "Sud Resize", "redimensionne les images", "SudMedia.image_resizer"),
     Entry("master", "Sud Master", "resize + convert + compress", "SudMedia.image_master"),
+    Entry("cutout", "Sud Cutout", "supprime l'arrière-plan des images", "SudMedia.background_remover"),
     Entry("pdf2img", "Sud PDF to Image", "PDF vers images", "SudMedia.pdf_to_image"),
     Entry("excel2pdf", "Sud Excel to PDF", "tableurs vers PDF", "SudMedia.excel_to_pdf"),
     Entry("archive", "Sud Archive", "compresse/décompresse des dossiers", "SudMedia.folder_compressor"),

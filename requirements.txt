@@ -3,6 +3,7 @@ Pillow
 resvg-py
 PyMuPDF
 qrcode[pil]
+onnxruntime
 cryptography
 pyfiglet
 pytest

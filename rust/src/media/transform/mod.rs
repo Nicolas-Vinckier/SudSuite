@@ -3,6 +3,7 @@
 mod batch;
 pub mod compress;
 pub mod convert;
+pub mod cutout;
 pub mod master;
 pub mod pdf;
 mod questions;

@@ -349,7 +349,7 @@ mod tests {
         assert_eq!(
             sizes,
             [
-                ("Images", 7),
+                ("Images", 8),
                 ("Documents", 4),
                 ("Fichiers et dossiers", 3),
                 ("Vidéo et audio", 3),

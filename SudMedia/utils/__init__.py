@@ -4,6 +4,7 @@ Chaque sous-package s'importe directement (``SudMedia.utils.<sous-package>``) :
 - filesystem : chemins d'archives, scans récursifs et quarantaine
 - hashing : empreintes binaires (SHA256), perceptuelles (dHash) et index de similarité (BK-tree)
 - image : configuration Pillow, formats, métadonnées, SVG et redimensionnement
+- cutout : détourage des images par un modèle local
 - progress : barre de progression universelle
 - metrics : analyse de qualité, de taille et bilans d'opération
 - folder_archive : compression, décompression et vérification d'archives ZIP / TAR.XZ

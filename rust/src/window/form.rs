@@ -638,6 +638,8 @@ impl Screen for Form {
             Some(job) => {
                 if job.show(ui) {
                     self.job = None;
+                    // Ce qui manquait a pu être installé entre-temps.
+                    self.warning = (self.sheet.warning)();
                     // Les fichiers ont pu bouger pendant le travail.
                     self.sources.retain(|path| path.exists());
                     let ctx = ui.ctx().clone();

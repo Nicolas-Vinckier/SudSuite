@@ -3,7 +3,7 @@
 Pour utiliser les outils, voir le [README](README.md). Les règles de conception sont dans
 [RULES.md](RULES.md).
 
-SudSuite existe en deux versions, avec les mêmes menus et les mêmes 21 outils :
+SudSuite existe en deux versions, avec les mêmes menus et les mêmes 22 outils :
 
 - **Rust**, dans `rust/` : `sudsuite.exe`, sa version fenêtre et un programme par catégorie, publiés dans les Releases ;
 - **Python**, à la racine du dépôt.
@@ -70,7 +70,7 @@ On peut aussi n'installer que `.[media]`, `.[security]` ou `.[banner]` (bandeaux
 
 | Package | Outils |
 |---|---|
-| `SudMedia` | `compressor`, `sorting`, `rename`, `convert`, `resize`, `master`, `pdf2img`, `excel2pdf`, `archive`, `weight`, `duplicate`, `ocr`, `docx`, `qr`, `video`, `transcode`, `sound` |
+| `SudMedia` | `compressor`, `sorting`, `rename`, `convert`, `resize`, `master`, `cutout`, `pdf2img`, `excel2pdf`, `archive`, `weight`, `duplicate`, `ocr`, `docx`, `qr`, `video`, `transcode`, `sound` |
 | `SudGit` | `git`, `folder` |
 | `SudSecurity` | `vault`, `integrity` |
 | `SudCore` | code partagé : fichiers, console, lanceur, écritures atomiques |
@@ -86,6 +86,7 @@ Les moteurs de SudMedia sont rangés par thème dans `SudMedia/utils/` :
 | `filesystem/` | parcours filtré, collecte de fichiers, chemins sûrs, quarantaine |
 | `hashing/` | empreintes de fichiers et empreintes visuelles |
 | `image/` | formats, date de prise de vue, redimensionnement, sauvegarde, nombre d'images traitées à la fois |
+| `cutout/` | détourage, par le modèle ISNet et ONNX Runtime |
 | `progress/` | barre de progression |
 | `metrics/` | tailles, risque de perte de qualité, bilans |
 | `folder_archive/` | compression, extraction et contrôle des archives |
@@ -102,6 +103,7 @@ de la plus grande image, pour limiter la mémoire utilisée.
 | Outil | Programme Rust | Version Python |
 |---|---|---|
 | `media archive` | moteur intégré | peut utiliser 7-Zip et XZ (`--engine`, `--sevenzip`, `--xz`, `--diagnostic`) |
+| `media cutout` | calcul par RTen, intégré au programme | calcul par ONNX Runtime |
 | `media weight` | ignore aussi les jonctions Windows, pour ne rien compter deux fois | ignore les liens symboliques |
 | `media sorting` | le nettoyage complet refuse la racine d'un disque, un lien, ou un dossier contenant le dossier personnel ou SudSuite | sans ces refus |
 | `media docx` | refuse un document signé | |
@@ -114,7 +116,9 @@ lus : déchiffrez-les avec une version antérieure.
 
 ## ✅ Tests
 
-Les essais réels des outils vidéo sont ignorés si FFmpeg n'est pas dans le `PATH`, comme sur GitHub.
+Les essais réels des outils vidéo sont ignorés si FFmpeg n'est pas dans le `PATH`, comme sur GitHub. De même,
+les essais réels du détourage sont ignorés tant que le modèle n'a pas été téléchargé dans
+`~/.sudsuite/models` : lancez l'outil une fois pour l'obtenir.
 
 ```bash
 python -m ruff check .

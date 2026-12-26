@@ -27,6 +27,8 @@ pub mod shape {
     pub const SHRINK: &str = "M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5";
     pub const RESIZE: &str = "M4 9V4h5M20 15v5h-5M4 4l7 7M20 20l-7-7";
     pub const WAND: &str = "M4 20L15 9M17 3v4M15 5h4M20 11v3M18.5 12.5h3M9 4v3M7.5 5.5h3";
+    pub const CUTOUT: &str =
+        "M3 7V3h4M17 3h4v4M12 6a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM5 21c0-4 3-6 7-6s7 2 7 6z";
     pub const QR: &str = "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2M20 14v6h-4M14 20v-1";
     pub const PAGES: &str = "M8 3h8l4 4v10H8zM4 7v14h12";
     pub const GRID: &str = "M4 5h16v14H4zM4 10h16M4 14.5h16M10 5v14";

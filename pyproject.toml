@@ -7,10 +7,10 @@ dependencies = []
 
 [project.optional-dependencies]
 banner = ["pyfiglet"]
-media = ["Pillow", "resvg-py", "PyMuPDF", "qrcode[pil]"]
+media = ["Pillow", "resvg-py", "PyMuPDF", "qrcode[pil]", "onnxruntime"]
 security = ["cryptography"]
 dev = ["pytest", "ruff"]
-all = ["Pillow", "resvg-py", "PyMuPDF", "qrcode[pil]", "cryptography", "pyfiglet"]
+all = ["Pillow", "resvg-py", "PyMuPDF", "qrcode[pil]", "onnxruntime", "cryptography", "pyfiglet"]
 
 [project.scripts]
 sudsuite = "sudsuite:main"

@@ -101,6 +101,18 @@ const MEDIA: &[Entry] = &[
         media::transform::master::run,
     ),
     tool(
+        "cutout",
+        "Sud Cutout",
+        "supprime l'arrière-plan des images",
+        (
+            "Supprimer l'arrière-plan",
+            "détourer",
+            "Détourage en local, avec un modèle à télécharger",
+            IMAGES,
+        ),
+        media::transform::cutout::run,
+    ),
+    tool(
         "pdf2img",
         "Sud PDF to Image",
         "PDF vers images",

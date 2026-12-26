@@ -2,7 +2,7 @@
 
 # SudSuite
 
-21 outils pour Windows, réunis dans un seul programme : images, vidéos, documents, archives,
+22 outils pour Windows, réunis dans un seul programme : images, vidéos, documents, archives,
 synchronisation et chiffrement. Tout se fait en français et sur votre PC, dans une fenêtre ou dans
 un terminal.
 
@@ -139,6 +139,7 @@ Certains outils ont besoin d'un autre logiciel :
 | [`media convert`](#convertir-des-images) | Changer le format d'images |
 | [`media resize`](#redimensionner-des-images) | Changer les dimensions d'images |
 | [`media master`](#tout-faire-en-une-fois) | Redimensionner, convertir et compresser en une fois |
+| [`media cutout`](#supprimer-larrière-plan) | Détourer le sujet d'une image |
 | [`media sorting`](#trier-ses-photos) | Ranger photos et vidéos par année et par mois |
 | [`media rename`](#renommer-ses-photos) | Renommer photos et vidéos selon leur date |
 | [`media qr`](#créer-un-qr-code) | Créer un QR code |
@@ -220,6 +221,21 @@ sudsuite media master .\mon_dossier
 
 Choisissez les étapes voulues parmi redimensionner, convertir et compresser. Pour un dossier, les
 résultats vont dans un dossier `_MASTER` ; pour une seule image, à côté de l'original.
+
+#### Supprimer l'arrière-plan
+
+```powershell
+sudsuite media cutout photo.jpg
+```
+
+Garde le sujet (personne, animal, objet) et retire le décor. Le fond devient **transparent**, en
+PNG, ou **blanc**, en JPEG. Une image sans sujet net, comme un paysage, est ignorée.
+
+Le détourage se fait sur votre PC : aucune image n'est envoyée. Il utilise un modèle de 170 Mo,
+[ISNet](https://github.com/xuebinqin/DIS), qui n'est pas dans le programme. SudSuite le télécharge
+depuis GitHub la première fois, avec votre accord, et contrôle son empreinte ; ensuite, l'outil
+fonctionne sans connexion. Pour récupérer la place, supprimez le dossier `models` des
+[réglages](#-réglages-et-clé).
 
 #### Trier ses photos
 
@@ -519,6 +535,7 @@ Ils sont dans le dossier `.sudsuite` de votre dossier personnel, par exemple
 | Clé de chiffrement | `sudsuite.key` |
 | Synchronisation (dossiers et dépôts Git) | `SudGit\` |
 | Tri des photos | `SudMedia\` |
+| Modèle de détourage | `models\` |
 | Recherche des mises à jour | `updates.json` |
 | Réglages de la fenêtre | `window.json` |
 

@@ -14,7 +14,7 @@ fn catalogue_et_outil_inconnu() {
         assert!(text.contains(package));
     }
     let (_, media) = run(&["media", "--list"], "");
-    assert_eq!(media.matches(" - ").count(), 17);
+    assert_eq!(media.matches(" - ").count(), 18);
     let (code, text) = run(&["security", "inconnu"], "");
     assert_eq!(code, Some(2));
     assert!(text.contains("Outil inconnu : inconnu"));
@@ -34,7 +34,7 @@ fn navigation_dans_les_menus() {
 #[test]
 fn un_programme_par_categorie() {
     for (program, title, tools) in [
-        (env!("CARGO_BIN_EXE_sudmedia"), "SudMedia", 17),
+        (env!("CARGO_BIN_EXE_sudmedia"), "SudMedia", 18),
         (env!("CARGO_BIN_EXE_sudgit"), "SudGit", 2),
         (env!("CARGO_BIN_EXE_sudsecurity"), "SudSecurity", 2),
     ] {

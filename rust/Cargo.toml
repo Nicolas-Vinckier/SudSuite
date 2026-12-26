@@ -26,6 +26,8 @@ qrcodegen = "1.8.0"
 resvg = "0.51.0"
 rfd = { version = "0.18", default-features = false }
 roxmltree = "0.21.3"
+rten = { version = "0.28.0", default-features = false, features = ["onnx_format"] }
+rten-tensor = "0.28.0"
 serde_json = { version = "1", features = ["float_roundtrip"] }
 sha2 = "0.10"
 svgtypes = "0.16"
@@ -37,6 +39,15 @@ zip = { version = "9.10.1", default-features = false, features = ["deflate-flate
 [profile.release]
 lto = true
 codegen-units = 1
+
+# Sans optimisation, détourer une image prendrait des minutes pendant les tests.
+[profile.dev.package]
+rten = { opt-level = 3 }
+rten-base = { opt-level = 3 }
+rten-gemm = { opt-level = 3 }
+rten-simd = { opt-level = 3 }
+rten-tensor = { opt-level = 3 }
+rten-vecmath = { opt-level = 3 }
 
 [dev-dependencies]
 rqrr = "0.11.0"

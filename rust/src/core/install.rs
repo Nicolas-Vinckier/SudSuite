@@ -8,6 +8,7 @@ use std::env;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::process::{ChildStdout, Command};
 use std::time::Duration;
 
 use chrono::Local;
@@ -18,6 +19,8 @@ use super::launcher::{find_root, STATE_FOLDER};
 use super::process;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// Dossier des modèles téléchargés, parmi les réglages.
+pub const MODELS: &str = "models";
 /// Commandes que l'on peut installer pour le terminal.
 const COMMANDS: [&str; 4] = ["sudsuite", "sudmedia", "sudgit", "sudsecurity"];
 const RELEASES: &str = "https://github.com/Nicolas-Vinckier/SudSuite/releases";
@@ -306,6 +309,7 @@ pub fn erase() -> io::Result<()> {
         "sudsuite.key",
         "SudMedia",
         "SudGit",
+        MODELS,
     ] {
         erase_path(&folder.join(name), kept.as_deref())?;
     }
@@ -369,7 +373,7 @@ fn is_newer(version: &str) -> bool {
 }
 
 /// Windows fournit curl : inutile d'embarquer un client HTTPS.
-fn curl(arguments: &[&str], timeout: u64) -> io::Result<String> {
+fn curl_command(arguments: &[&str]) -> Command {
     let system = env::var_os("SystemRoot").map(|root| Path::new(&root).join("System32/curl.exe"));
     let program = system
         .filter(|path| path.is_file())
@@ -378,11 +382,27 @@ fn curl(arguments: &[&str], timeout: u64) -> io::Result<String> {
     command
         .args(["--silent", "--show-error", "--fail", "--proto", PROTOCOLS])
         .args(arguments);
-    let output = process::run(&mut command, Duration::from_secs(timeout))?;
+    command
+}
+
+fn curl(arguments: &[&str], timeout: u64) -> io::Result<String> {
+    let output = process::run(&mut curl_command(arguments), Duration::from_secs(timeout))?;
     if !output.status.success() {
         return Err(io::Error::other(process::failure(&output)));
     }
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+/// Télécharge un gros fichier, remis à `read` au fur et à mesure. Il n'y a pas
+/// de durée maximale : seule une connexion muette pendant une minute l'arrête.
+pub fn fetch(address: &str, read: impl FnOnce(ChildStdout) + Send) -> io::Result<()> {
+    let limits = ["--connect-timeout", "20", "--speed-time", "60"];
+    let mut command = curl_command(&limits);
+    let output = process::stream(command.args(["--location", address]), read)?;
+    if !output.status.success() {
+        return Err(io::Error::other(process::failure(&output)));
+    }
+    Ok(())
 }
 
 /// Dernière version publiée : GitHub y redirige l'adresse `latest`.

@@ -82,6 +82,14 @@ pub fn follow(command: &mut Command, mut told: impl FnMut(&str) + Send) -> io::R
     })
 }
 
+/// Comme `run`, sans délai : `read` reçoit la sortie au fur et à mesure.
+pub fn stream(command: &mut Command, read: impl FnOnce(ChildStdout) + Send) -> io::Result<Output> {
+    supervise(command, Duration::MAX, |stdout| {
+        read(stdout);
+        Vec::new()
+    })
+}
+
 fn supervise(
     command: &mut Command,
     timeout: Duration,

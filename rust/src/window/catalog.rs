@@ -47,6 +47,12 @@ pub fn about(key: &str) -> (&'static str, &'static str, &'static str) {
             "préparer un lot d'images pour le web.",
             "Réunit les outils Redimensionner, Convertir et Alléger dans un seul passage.",
         ),
+        "cutout" => (
+            shape::CUTOUT,
+            "un objet à vendre, sur un fond blanc.",
+            "Garde le sujet d'une photo et retire tout le reste. Le modèle se télécharge une \
+             fois ; vos images ne quittent pas ce PC.",
+        ),
         "qr" => (
             shape::QR,
             "partager le Wi-Fi avec ses invités.",

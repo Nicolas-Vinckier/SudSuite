@@ -27,6 +27,7 @@ fn synonyms(key: &str) -> &'static str {
         "convert" => "conversion changer transformer format jpg",
         "resize" => "taille dimension réduire agrandir pixel largeur hauteur photo",
         "master" => "compresser réduire optimiser lot jpg photo",
+        "cutout" => "détourage fond transparent blanc enlever effacer découper photo",
         "pdf2img" => "convertir conversion transformer extraire jpg png",
         "excel2pdf" => "convertir conversion transformer xlsx xls ods csv calc feuille",
         "archive" => "zip dézipper extraire décompression compression rar 7z tar",
