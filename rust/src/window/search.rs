@@ -171,7 +171,7 @@ pub fn field(ui: &mut Ui, query: &mut String, rect: Rect) -> bool {
             top: 8,
             bottom: 8,
         })
-        .desired_width(rect.width() - 70.0);
+        .desired_width(rect.width());
     let response = ui.add(edit);
     response.widget_info(|| WidgetInfo::labeled(Role::TextInput, true, NAME));
     let shown = response.rect;

@@ -393,9 +393,9 @@ impl App {
 
     fn tools(&mut self, ui: &mut Ui, icon: Icon) {
         let (_, name, color) = Icon::ALL[icon as usize];
-        // À droite du titre, le champ garde sa place quand les résultats changent.
+        // À droite du titre, au bord des cartes, le champ garde sa place quand les résultats changent.
         let row = ui.available_rect_before_wrap();
-        let corner = pos2(row.right() - SEARCH_WIDTH, row.top());
+        let corner = pos2(row.right() - 12.0 - SEARCH_WIDTH, row.top());
         let place = Rect::from_min_size(corner, vec2(SEARCH_WIDTH, 38.0));
         let entered = search::field(ui, &mut self.query, place);
         let searching = self.is_searching();
