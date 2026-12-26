@@ -133,6 +133,7 @@ fn fenetre_installee_comme_une_application() {
         own.join("sudsuite.key"),
         own.join("updates.json"),
         own.join("window.json"),
+        own.join("presets.json"),
         own.join("SudMedia/configs/image_sorting_config.json"),
         own.join("SudGit/sud_git_config.json"),
         state.join("deletion_plans/paire/lot.txt"),

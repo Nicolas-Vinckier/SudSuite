@@ -13,6 +13,7 @@ use eframe::egui::{
 };
 
 use super::parts::{files, foot, grouped, help, icon, quoted, segments, shape, switch};
+use super::presets::{self, Preset, Presets, Settings};
 use super::theme::{
     self, button, link, name, strong, ALERT, AMBER, EDGE, FAINT, GREY, PANEL, SEA, WHITE,
 };
@@ -93,6 +94,8 @@ pub struct Field {
     pub input: Input,
     pub default: &'static str,
     pub shown: fn(&Choice) -> bool,
+    /// Propre à chaque usage, ou secret : jamais mis dans un préréglage.
+    pub personal: bool,
 }
 
 impl Field {
@@ -110,12 +113,36 @@ impl Field {
             input,
             default,
             shown: |_| true,
+            personal: false,
         }
     }
 
     pub const fn when(mut self, shown: fn(&Choice) -> bool) -> Self {
         self.shown = shown;
         self
+    }
+
+    pub const fn personal(mut self) -> Self {
+        self.personal = true;
+        self
+    }
+
+    fn accepts(&self, value: &str) -> bool {
+        match self.input {
+            Input::Choice(options) => options.iter().any(|(key, ..)| *key == value),
+            Input::Switch => ["o", "n"].contains(&value),
+            Input::Quality => value.parse().is_ok_and(|one| (1..=100).contains(&one)),
+            Input::Color => value.strip_prefix('#').is_some_and(|digits| {
+                digits.len() == 6 && digits.chars().all(|one| one.is_ascii_hexdigit())
+            }),
+            _ => true,
+        }
+    }
+
+    /// Valeur d'un préréglage ; celle de départ si elle manque ou n'existe plus.
+    fn recall<'a>(&self, preset: &'a Preset) -> &'a str {
+        let value = preset.get(self.key).filter(|value| self.accepts(value));
+        value.unwrap_or(self.default)
     }
 }
 
@@ -151,6 +178,37 @@ pub struct Sheet {
     pub prepare: fn(&mut Values, &mut Vec<PathBuf>),
 }
 
+impl Sheet {
+    /// Réglages qu'un préréglage retient.
+    fn kept(&self) -> impl Iterator<Item = &'static Field> {
+        self.fields.iter().filter(|field| !field.personal)
+    }
+
+    /// Un seul réglage se choisit déjà d'un clic.
+    pub fn has_presets(&self) -> bool {
+        self.kept().count() > 1
+    }
+
+    pub fn settings(&self, values: &Values) -> Settings {
+        let pair = |field: &Field| (field.key.into(), values.get(field.key).into());
+        self.kept().map(pair).collect()
+    }
+
+    /// Vrai si le préréglage donne la page actuelle. Un réglage masqué ne compte
+    /// pas : il ne change rien.
+    pub fn matches(&self, choice: &Choice, preset: &Preset) -> bool {
+        self.kept()
+            .filter(|field| (field.shown)(choice))
+            .all(|field| choice.values.is(field.key, field.recall(preset)))
+    }
+
+    pub fn apply(&self, preset: &Preset, values: &mut Values) {
+        for field in self.kept() {
+            values.set(field.key, field.recall(preset));
+        }
+    }
+}
+
 struct Found {
     count: usize,
     size: u64,
@@ -170,6 +228,7 @@ pub struct Form {
     summary: Result<String, String>,
     /// Aperçu du QR code, ou ce qui l'empêche.
     preview: Option<Result<TextureHandle, String>>,
+    presets: Option<Presets>,
     job: Option<Job>,
 }
 
@@ -199,6 +258,7 @@ impl Form {
             warning: (sheet.warning)(),
             summary: Err(String::new()),
             preview: None,
+            presets: sheet.has_presets().then(|| Presets::new(sheet.key)),
             job: None,
         };
         let given = !waiting.is_empty();
@@ -358,12 +418,7 @@ impl Form {
                 ui.add_space(8.0);
             }
             if refill {
-                // Ce qui ne convient plus à la nouvelle action est retiré.
-                if let Some(want) = self.want() {
-                    self.sources.retain(|path| fits(&want, path));
-                }
-                self.notice = None;
-                self.recount(&ctx);
+                self.refit(&ctx);
             }
             if let Some(want) = self.want() {
                 self.show_sources(ui, &want);
@@ -379,6 +434,7 @@ impl Form {
                 });
             }
             ui.add_space(12.0);
+            self.show_presets(ui);
             for field in self.sheet.fields.iter().filter(|one| !one.label.is_empty()) {
                 if !(field.shown)(&self.choice()) {
                     continue;
@@ -389,6 +445,56 @@ impl Form {
                 self.changed(&ctx);
             }
         });
+    }
+
+    /// Retire ce qui ne convient plus à la nouvelle action.
+    fn refit(&mut self, ctx: &Context) {
+        if let Some(want) = self.want() {
+            self.sources.retain(|path| fits(&want, path));
+        }
+        self.notice = None;
+        self.recount(ctx);
+    }
+
+    fn show_presets(&mut self, ui: &mut Ui) {
+        let Some(mut presets) = self.presets.take() else {
+            return;
+        };
+        let gap = 10.0;
+        let chosen = ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = gap;
+            let layout = Layout::left_to_right(Align::Center);
+            ui.allocate_ui_with_layout(vec2(LABELS - gap, 40.0), layout, |ui| {
+                ui.set_min_size(vec2(LABELS - gap, 40.0));
+                ui.label(strong(presets::LABEL, 15.0));
+                help(ui, presets::HELP);
+            });
+            ui.vertical(|ui| {
+                let choice = self.choice();
+                presets.show(
+                    ui,
+                    |preset| self.sheet.matches(&choice, preset),
+                    || self.sheet.settings(&self.values),
+                )
+            })
+            .inner
+        });
+        self.presets = Some(presets);
+        ui.add_space(8.0);
+        let Some(preset) = chosen.inner else {
+            return;
+        };
+        let action = |form: &Self| {
+            let field = form.sheet.fields.iter().find(|one| one.label.is_empty());
+            field.map(|field| form.values.get(field.key).to_string())
+        };
+        let before = action(self);
+        self.sheet.apply(&preset, &mut self.values);
+        if action(self) == before {
+            self.changed(ui.ctx());
+        } else {
+            self.refit(ui.ctx());
+        }
     }
 
     fn show_preview(&self, ui: &mut Ui) {

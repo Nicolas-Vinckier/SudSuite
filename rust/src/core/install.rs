@@ -302,6 +302,7 @@ pub fn erase() -> io::Result<()> {
     for name in [
         "updates.json",
         "window.json",
+        "presets.json",
         "sudsuite.key",
         "SudMedia",
         "SudGit",

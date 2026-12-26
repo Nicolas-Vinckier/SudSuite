@@ -47,6 +47,22 @@ dans son dossier :
 .\sudsuite.exe media ocr --help         # toutes les options d'un outil
 ```
 
+### Réutiliser ses réglages
+
+Un **préréglage** garde les réglages d'un outil sous un nom, par exemple « Web 1920 px WebP » :
+
+1.  Dans la fenêtre, ouvrez un outil comme **Tout faire en une fois** et choisissez vos réglages :
+    largeur de 1920 pixels, format WebP, qualité de 75.
+2.  Sur la ligne **Préréglages**, cliquez sur **+ Enregistrer ces réglages** et donnez un nom.
+3.  La fois suivante, un clic sur ce nom remet tous les réglages.
+
+Pour modifier un préréglage, choisissez-le, changez les réglages, puis enregistrez sous le même nom.
+Pour le supprimer, choisissez-le, puis cliquez sur **Supprimer**.
+
+Chaque outil a ses propres préréglages. Vos fichiers n'en font pas partie, ni le contenu d'un QR code
+ou le mot de passe d'un Wi-Fi. Les outils qui n'ont qu'un réglage, comme **Convertir des images**,
+n'en proposent pas, ni la synchronisation et le chiffrement d'un dossier.
+
 ### Installer la fenêtre
 
 Au premier lancement, `sudsuite-fenetre.exe` propose de s'installer : SudSuite apparaît dans le menu
