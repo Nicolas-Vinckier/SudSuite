@@ -14,9 +14,7 @@ use eframe::egui::{
 
 use super::parts::{files, foot, grouped, help, icon, quoted, segments, shape, switch};
 use super::presets::{self, Preset, Presets, Settings};
-use super::theme::{
-    self, button, link, name, strong, ALERT, AMBER, EDGE, FAINT, GREY, PANEL, SEA, WHITE,
-};
+use super::theme::{self, button, colors, link, name, strong};
 use super::tool::{Job, Words};
 use super::transfer::{heading, pick};
 use super::Screen;
@@ -424,13 +422,13 @@ impl Form {
                 self.show_sources(ui, &want);
             }
             if let Some(notice) = &self.notice {
-                ui.colored_label(ALERT, notice);
+                ui.colored_label(colors().alert, notice);
             }
             if let Some(warning) = self.warning {
                 ui.add_space(6.0);
                 ui.horizontal_top(|ui| {
-                    icon(ui, shape::WARNING, 22.0, AMBER);
-                    ui.add(Label::new(RichText::new(warning).color(AMBER)).wrap());
+                    icon(ui, shape::WARNING, 22.0, colors().amber);
+                    ui.add(Label::new(RichText::new(warning).color(colors().amber)).wrap());
                 });
             }
             ui.add_space(12.0);
@@ -499,7 +497,7 @@ impl Form {
 
     fn show_preview(&self, ui: &mut Ui) {
         Frame::new()
-            .fill(PANEL)
+            .fill(colors().panel)
             .corner_radius(14)
             .inner_margin(16)
             .show(ui, |ui| {
@@ -512,12 +510,12 @@ impl Form {
                         image.paint_at(ui, rect);
                     }
                     _ => {
-                        ui.painter().rect_filled(rect, 8, WHITE);
-                        super::parts::paint(ui, shape::QR, rect.center(), 72.0, EDGE);
+                        ui.painter().rect_filled(rect, 8, colors().surface);
+                        super::parts::paint(ui, shape::QR, rect.center(), 72.0, colors().edge);
                     }
                 }
                 let hint = "Testez-le avec votre téléphone avant de l'imprimer.";
-                ui.label(RichText::new(hint).size(13.0).color(GREY));
+                ui.label(RichText::new(hint).size(13.0).color(colors().grey));
             });
     }
 
@@ -528,7 +526,11 @@ impl Form {
         if self.sources.is_empty() {
             picked = drop_zone(ui, want, hovered);
         } else {
-            let edge = if hovered { SEA } else { FAINT };
+            let edge = if hovered {
+                colors().sea
+            } else {
+                colors().faint
+            };
             Frame::new()
                 .stroke(Stroke::new(if hovered { 2.0 } else { 1.0 }, edge))
                 .corner_radius(12)
@@ -553,12 +555,12 @@ impl Form {
                         ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                             let folder = self.sources[0].is_dir();
                             let mark = if folder { shape::FOLDER } else { shape::FILE };
-                            icon(ui, mark, 34.0, SEA);
+                            icon(ui, mark, 34.0, colors().sea);
                             ui.vertical(|ui| {
                                 ui.spacing_mut().item_spacing.y = 1.0;
                                 let (title, detail) = self.describe();
                                 ui.add(Label::new(strong(title, 16.0)).truncate());
-                                let detail = RichText::new(detail).size(13.0).color(GREY);
+                                let detail = RichText::new(detail).size(13.0).color(colors().grey);
                                 ui.add(Label::new(detail).truncate());
                             });
                         });
@@ -711,12 +713,12 @@ fn pick_files(want: &Want) -> Vec<PathBuf> {
 fn drop_zone(ui: &mut Ui, want: &Want, hovered: bool) -> Vec<PathBuf> {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 158.0), Sense::hover());
     let fill = if hovered {
-        PANEL
+        colors().panel
     } else {
-        Color32::from_rgb(245, 249, 249)
+        colors().drop
     };
     ui.painter().rect_filled(rect, 12, fill);
-    dashed(ui, rect, if hovered { SEA } else { EDGE });
+    dashed(ui, rect, if hovered { colors().sea } else { colors().edge });
     let layout = Layout::top_down(Align::Center);
     let builder = UiBuilder::new().max_rect(rect.shrink(18.0)).layout(layout);
     let ui = &mut ui.new_child(builder);
@@ -727,7 +729,7 @@ fn drop_zone(ui: &mut Ui, want: &Want, hovered: bool) -> Vec<PathBuf> {
         want.title
     };
     ui.label(strong(title, 19.0));
-    ui.label(RichText::new(want.detail).color(GREY));
+    ui.label(RichText::new(want.detail).color(colors().grey));
     ui.add_space(12.0);
     let (width, gap) = (184.0, 12.0);
     let count = f32::from(u8::from(want.file) + u8::from(want.folder));
@@ -801,7 +803,7 @@ fn control(ui: &mut Ui, field: &Field, values: &mut Values) -> bool {
     };
     let edit = |text| {
         TextEdit::singleline(text)
-            .background_color(WHITE)
+            .background_color(colors().surface)
             .margin(Margin::symmetric(12, 9))
     };
     match field.input {
@@ -820,7 +822,7 @@ fn control(ui: &mut Ui, field: &Field, values: &mut Values) -> bool {
         }
         Input::Number(unit) => {
             named(ui.add(edit(value).desired_width(90.0)));
-            ui.label(RichText::new(unit).color(GREY));
+            ui.label(RichText::new(unit).color(colors().grey));
         }
         Input::Quality => {
             let mut number: u8 = value.parse().unwrap_or(80);
@@ -830,22 +832,22 @@ fn control(ui: &mut Ui, field: &Field, values: &mut Values) -> bool {
             ui.label(strong(format!("{number} sur 100"), 15.0));
             let (risk, detail) = crate::media::transform::quality_risk(number);
             let text = format!("Risque {}", risk.to_lowercase());
-            ui.label(RichText::new(text).color(GREY))
+            ui.label(RichText::new(text).color(colors().grey))
                 .on_hover_text(detail);
             *value = number.to_string();
         }
         Input::Text(hint) => {
-            let hint = RichText::new(hint).color(GREY);
+            let hint = RichText::new(hint).color(colors().grey);
             let width = ui.available_width().min(360.0) - 24.0;
             named(ui.add(edit(value).hint_text(hint).desired_width(width)));
         }
         Input::Long(hint) => {
-            let hint = RichText::new(hint).color(GREY);
+            let hint = RichText::new(hint).color(colors().grey);
             let width = ui.available_width() - 28.0;
             named(
                 ui.add(
                     TextEdit::multiline(value)
-                        .background_color(WHITE)
+                        .background_color(colors().surface)
                         .margin(Margin::symmetric(12, 9))
                         .hint_text(hint)
                         .desired_rows(3)
@@ -866,7 +868,7 @@ fn control(ui: &mut Ui, field: &Field, values: &mut Values) -> bool {
             response.widget_info(|| WidgetInfo::labeled(Role::Button, true, field.label));
             let [red, green, blue] = color;
             *value = format!("#{red:02x}{green:02x}{blue:02x}");
-            ui.label(RichText::new(value.as_str()).color(GREY));
+            ui.label(RichText::new(value.as_str()).color(colors().grey));
         }
         Input::Folder(empty) | Input::Picture(empty) => {
             let folder = matches!(field.input, Input::Folder(_));
@@ -893,7 +895,7 @@ fn control(ui: &mut Ui, field: &Field, values: &mut Values) -> bool {
                     value.clear();
                 }
                 let shown = if value.is_empty() {
-                    RichText::new(place(empty)).color(GREY)
+                    RichText::new(place(empty)).color(colors().grey)
                 } else {
                     strong(value.as_str(), 14.0)
                 };

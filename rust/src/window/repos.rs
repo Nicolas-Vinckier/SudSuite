@@ -8,7 +8,7 @@ use eframe::egui::{
 };
 
 use super::parts::{foot, help, icon, segments, shape};
-use super::theme::{self, button, link, name, strong, ALERT, EDGE, FAINT, GREY, SEA, WHITE};
+use super::theme::{self, button, colors, link, name, strong};
 use super::tool::{Job, Words};
 use super::transfer::{heading, pick};
 use super::Screen;
@@ -107,8 +107,8 @@ impl Repos {
                 theme::typing(ui);
                 let branch = ui.add(
                     TextEdit::singleline(&mut repo.branch)
-                        .hint_text(RichText::new("automatique").color(GREY))
-                        .background_color(WHITE)
+                        .hint_text(RichText::new("automatique").color(colors().grey))
+                        .background_color(colors().surface)
                         .margin(Margin::symmetric(10, 8))
                         .desired_width(130.0),
                 );
@@ -116,26 +116,31 @@ impl Repos {
                     WidgetInfo::labeled(Role::TextInput, true, format!("Branche de {title}"))
                 });
                 changed |= branch.lost_focus();
-                ui.label(RichText::new("Branche").size(14.0).color(GREY));
+                ui.label(RichText::new("Branche").size(14.0).color(colors().grey));
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                     let present = is_git_repo(Path::new(&repo.path));
-                    let color = if present { SEA } else { ALERT };
+                    let color = if present {
+                        colors().sea
+                    } else {
+                        colors().alert
+                    };
                     icon(ui, shape::BRANCH, 26.0, color);
                     ui.vertical(|ui| {
                         ui.add_space(9.0);
                         ui.spacing_mut().interact_size.y = 0.0;
                         ui.add(Label::new(strong(title, 15.0)).truncate());
                         let detail = if present {
-                            RichText::new(&repo.path).color(GREY)
+                            RichText::new(&repo.path).color(colors().grey)
                         } else {
-                            RichText::new(format!("Introuvable : {}", repo.path)).color(ALERT)
+                            RichText::new(format!("Introuvable : {}", repo.path))
+                                .color(colors().alert)
                         };
                         ui.add(Label::new(detail.size(13.0)).truncate());
                     });
                 });
             });
             let rect = response.response.rect;
-            let line = Stroke::new(1.0, FAINT);
+            let line = Stroke::new(1.0, colors().faint);
             ui.painter().hline(rect.x_range(), rect.bottom(), line);
         }
         if let Some(index) = removed {
@@ -164,14 +169,14 @@ impl Repos {
             if self.live {
                 let known = INTERVALS.iter().find(|(time, _)| *time == config.interval);
                 let other = format!("toutes les {} secondes", config.interval);
-                ui.visuals_mut().widgets.inactive.weak_bg_fill = WHITE;
+                ui.visuals_mut().widgets.inactive.weak_bg_fill = colors().surface;
                 let before = config.interval;
                 ComboBox::from_id_salt("intervalle")
                     .selected_text(known.map_or(&*other, |(_, text)| text))
                     .width(200.0)
                     .show_ui(ui, |ui| {
                         for (time, text) in INTERVALS {
-                            ui.selectable_value(&mut config.interval, time, text);
+                            theme::option(ui, &mut config.interval, time, text);
                         }
                     });
                 if config.interval != before {
@@ -185,7 +190,7 @@ impl Repos {
         let config = match &mut self.config {
             Ok(config) => config,
             Err(error) => {
-                ui.colored_label(ALERT, &*error);
+                ui.colored_label(colors().alert, &*error);
                 return;
             }
         };
@@ -226,7 +231,7 @@ impl Repos {
                  Vous pouvez aussi les déposer ici.",
             );
             ui.add_space(12.0);
-            ui.label(RichText::new("Branche").color(GREY));
+            ui.label(RichText::new("Branche").color(colors().grey));
             help(
                 ui,
                 "La version du projet à tenir à jour, souvent main. Laissez vide pour que \
@@ -237,7 +242,14 @@ impl Repos {
             self.add(&path);
         }
         if let Some((text, serious)) = &self.notice {
-            ui.colored_label(if *serious { ALERT } else { SEA }, text);
+            ui.colored_label(
+                if *serious {
+                    colors().alert
+                } else {
+                    colors().sea
+                },
+                text,
+            );
         }
         ui.add_space(8.0);
         self.options(ui);
@@ -250,13 +262,13 @@ impl Repos {
                 let size = vec2(ui.available_width(), 160.0);
                 let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
                 let hovered = theme::is_dropping(ui);
-                super::form::dashed(ui, rect, if hovered { SEA } else { EDGE });
+                super::form::dashed(ui, rect, if hovered { colors().sea } else { colors().edge });
                 ui.painter().text(
                     rect.center(),
                     eframe::egui::Align2::CENTER_CENTER,
                     "Déposez vos dépôts, ou le dossier qui les contient",
                     theme::strong_font(17.0),
-                    GREY,
+                    colors().grey,
                 );
             } else {
                 Self::list(ui, config);

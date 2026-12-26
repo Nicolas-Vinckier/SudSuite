@@ -6,7 +6,7 @@ use std::sync::Arc;
 use eframe::egui::{vec2, Align, Context, Layout, RichText, ScrollArea, Sense, Ui, UiBuilder};
 
 use super::parts::{self, facts, foot, help, paint, quoted, scheme, segments, shape, Fact, Spot};
-use super::theme::{self, link, strong, ALERT, GREY, INK, SEA, WHITE};
+use super::theme::{self, colors, link, strong};
 use super::transfer::{heading, pick, Plan, Transfer, Wish};
 use super::Screen;
 use crate::core::process::show_file;
@@ -119,16 +119,22 @@ impl Vault {
         let width = ui.available_width();
         let (rect, _) = ui.allocate_exact_size(vec2(width, 72.0), Sense::hover());
         let center = rect.center();
-        let color = if ready { SEA } else { ALERT };
+        let color = if ready { colors().sea } else { colors().alert };
         ui.painter().circle_filled(center, 36.0, color);
-        paint(ui, shape::KEY, center, 38.0, WHITE);
+        paint(ui, shape::KEY, center, 38.0, colors().on);
         let arrow = match self.action {
             Action::Encrypt => shape::RIGHT,
             Action::Decrypt => shape::LEFT,
             Action::Follow => shape::BOTH,
         };
         for side in [-1.0, 1.0] {
-            paint(ui, arrow, center + vec2(side * 58.0, 0.0), 24.0, SEA);
+            paint(
+                ui,
+                arrow,
+                center + vec2(side * 58.0, 0.0),
+                24.0,
+                colors().sea,
+            );
         }
         let row = ui.available_rect_before_wrap();
         let row = row.with_max_y(row.top() + 28.0);
@@ -287,7 +293,7 @@ impl Vault {
             ui.add_space(12.0);
             let spot = |shape, title, detail| Spot {
                 shape,
-                color: INK,
+                color: colors().ink,
                 title,
                 detail,
             };
@@ -310,7 +316,7 @@ impl Vault {
             }
             if let Some((good, text)) = &self.notice {
                 ui.add_space(4.0);
-                let color = if *good { SEA } else { ALERT };
+                let color = if *good { colors().sea } else { colors().alert };
                 ui.label(strong(text, 15.0).color(color));
             }
             ui.add_space(16.0);
@@ -318,7 +324,7 @@ impl Vault {
             if self.action != Action::Decrypt && self.key == Ok(true) {
                 ui.add_space(10.0);
                 let text = "Pour relire ces fichiers sur un autre PC, il faut y importer la clé.";
-                ui.label(RichText::new(text).size(14.0).color(GREY));
+                ui.label(RichText::new(text).size(14.0).color(colors().grey));
             }
         });
     }

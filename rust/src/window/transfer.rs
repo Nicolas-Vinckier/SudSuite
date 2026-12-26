@@ -10,12 +10,10 @@ use eframe::egui::{vec2, Align, Color32, Layout, RichText, Spinner, Ui};
 
 use super::parts::{figure, files, shape};
 use super::report::{bottom, framed, sorted_table, stop_bar, table, verdict, watching, Name};
-use super::theme::{self, bar, button, strong, ALERT, AMBER, GREY, SEA};
+use super::theme::{self, bar, button, colors, strong};
 use crate::core::format::{format_duration, format_size_short};
 use crate::core::process::open_folder;
 use crate::core::stage::{self, Way, Work};
-
-const BLUE: Color32 = Color32::from_rgb(36, 87, 168);
 
 /// Ce qui est lancé, et les mots pour en parler.
 pub struct Plan {
@@ -112,7 +110,7 @@ impl Transfer {
         framed(ui, |ui| {
             if work.started.is_none() {
                 ui.horizontal(|ui| {
-                    ui.add(Spinner::new().size(22.0).color(SEA));
+                    ui.add(Spinner::new().size(22.0).color(colors().sea));
                     ui.label(strong("Comparaison des deux dossiers...", 17.0));
                 });
             } else if resting {
@@ -215,13 +213,13 @@ impl Transfer {
     ) -> (String, String, &'static str, Color32) {
         let time = format_duration(self.seconds.unwrap_or_default());
         let (changes, failed) = (work.changes(), work.count(Way::Failed));
-        let good = |heading: &str, detail| (heading.into(), detail, shape::CHECK, SEA);
+        let good = |heading: &str, detail| (heading.into(), detail, shape::CHECK, colors().sea);
         if let Some(failure) = failure {
             return (
                 "Impossible de terminer".into(),
                 failure,
                 shape::WARNING,
-                ALERT,
+                colors().alert,
             );
         }
         let treated = if changes > 1 { "traités" } else { "traité" };
@@ -235,11 +233,16 @@ impl Transfer {
                 work.done,
                 files(work.total)
             );
-            return ("Arrêté avant la fin".into(), detail, shape::WARNING, AMBER);
+            return (
+                "Arrêté avant la fin".into(),
+                detail,
+                shape::WARNING,
+                colors().amber,
+            );
         }
         if failed > 0 {
             let heading = format!("Terminé, sauf pour {}", files(failed));
-            return (heading, treated, shape::WARNING, AMBER);
+            return (heading, treated, shape::WARNING, colors().amber);
         }
         if changes == 0 {
             let detail = match work.same {
@@ -260,13 +263,13 @@ impl Transfer {
 
     fn name(&self, way: Way) -> Name<'_> {
         match way {
-            Way::Right => (shape::RIGHT, &self.plan.to_right, SEA),
-            Way::Left => (shape::LEFT, &self.plan.to_left, BLUE),
-            Way::RemovedLeft | Way::RemovedRight => (shape::BIN, "Supprimé", AMBER),
-            Way::Kept => (shape::BOTH, "Les deux gardés", AMBER),
+            Way::Right => (shape::RIGHT, &self.plan.to_right, colors().sea),
+            Way::Left => (shape::LEFT, &self.plan.to_left, colors().blue),
+            Way::RemovedLeft | Way::RemovedRight => (shape::BIN, "Supprimé", colors().amber),
+            Way::Kept => (shape::BOTH, "Les deux gardés", colors().amber),
             // Une copie entre deux dossiers n'annonce que les autres.
-            Way::Done | Way::Skipped => (shape::CHECK, "Traité", SEA),
-            Way::Failed => (shape::WARNING, "À revoir", ALERT),
+            Way::Done | Way::Skipped => (shape::CHECK, "Traité", colors().sea),
+            Way::Failed => (shape::WARNING, "À revoir", colors().alert),
         }
     }
 }
@@ -290,7 +293,7 @@ fn advance(ui: &mut Ui, work: &Work, trial: bool) {
         if by_size && !trial {
             text += &format!(", soit {}", format_size_short(work.bytes));
         }
-        ui.label(RichText::new(text).color(GREY));
+        ui.label(RichText::new(text).color(colors().grey));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             // Trop tôt, l'estimation serait fausse.
             if ratio > 0.02 && elapsed > 2.0 {
@@ -302,11 +305,16 @@ fn advance(ui: &mut Ui, work: &Work, trial: bool) {
             }
         });
     });
-    bar(ui, ratio as f32, vec2(ui.available_width(), 14.0), SEA);
-    let current = RichText::new(work.current.replace('/', "\\")).color(GREY);
+    bar(
+        ui,
+        ratio as f32,
+        vec2(ui.available_width(), 14.0),
+        colors().sea,
+    );
+    let current = RichText::new(work.current.replace('/', "\\")).color(colors().grey);
     ui.horizontal(|ui| {
         // Un gros fichier fige le pourcentage : l'activité reste visible.
-        ui.add(Spinner::new().size(16.0).color(SEA));
+        ui.add(Spinner::new().size(16.0).color(colors().sea));
         ui.add(eframe::egui::Label::new(current).truncate());
     });
 }

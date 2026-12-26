@@ -63,6 +63,12 @@ Chaque outil a ses propres préréglages. Vos fichiers n'en font pas partie, ni 
 ou le mot de passe d'un Wi-Fi. Les outils qui n'ont qu'un réglage, comme **Convertir des images**,
 n'en proposent pas, ni la synchronisation et le chiffrement d'un dossier.
 
+### Choisir le thème
+
+Dans **Réglages**, en bas à gauche de la fenêtre, choisissez **Système**, **Clair** ou **Sombre**.
+Le changement est immédiat et gardé pour la prochaine ouverture. **Système**, le choix de départ,
+suit le thème de Windows.
+
 ### Installer la fenêtre
 
 Au premier lancement, `sudsuite-fenetre.exe` propose de s'installer : SudSuite apparaît dans le menu

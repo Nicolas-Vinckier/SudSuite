@@ -5,7 +5,7 @@ use std::process::ExitCode;
 
 use eframe::egui::{self, vec2, Frame, Margin, RichText, Ui, ViewportCommand};
 
-use super::theme::{self, button, choices, strong, title, GREY};
+use super::theme::{self, button, choices, colors, strong, title};
 use crate::core::{desktop, install};
 
 struct Removal {
@@ -50,7 +50,7 @@ impl Removal {
             ));
         }
         let detail = format!("Efface aussi : {}.", erased.join(", "));
-        ui.label(RichText::new(detail).color(GREY));
+        ui.label(RichText::new(detail).color(colors().grey));
         if self.everything && self.has_key {
             ui.add_space(8.0);
             ui.label(
@@ -59,7 +59,7 @@ impl Removal {
                      définitivement.",
                     15.0,
                 )
-                .color(theme::ALERT),
+                .color(colors().alert),
             );
         }
         if let Some(folder) = self.set_aside.as_ref().filter(|_| self.everything) {
@@ -72,7 +72,7 @@ impl Removal {
         if let Some(Err(error)) = &self.result {
             ui.add_space(8.0);
             let text = format!("La désinstallation a échoué : {error}");
-            ui.label(RichText::new(text).color(theme::ALERT));
+            ui.label(RichText::new(text).color(colors().alert));
         }
         ui.add_space(20.0);
         ui.horizontal(|ui| {
@@ -90,10 +90,11 @@ impl Removal {
 
 impl eframe::App for Removal {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        theme::follow(ui.ctx());
         egui::CentralPanel::default()
             .frame(
                 Frame::new()
-                    .fill(theme::WHITE)
+                    .fill(colors().surface)
                     .inner_margin(Margin::symmetric(32, 26)),
             )
             .show(ui, |ui| {
@@ -117,6 +118,6 @@ impl eframe::App for Removal {
     }
 
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
-        theme::WHITE.to_normalized_gamma_f32()
+        colors().surface.to_normalized_gamma_f32()
     }
 }

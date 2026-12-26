@@ -13,10 +13,7 @@ use image::RgbaImage;
 
 use super::parts::help;
 use super::presets::{self, Preset, Presets, Settings as Values};
-use super::theme::{
-    self, back, bar, button, choices, name, strong, title, ALERT, EDGE, FAINT, GREY, INK, PANEL,
-    SEA, WHITE,
-};
+use super::theme::{self, back, bar, button, choices, colors, name, strong, title};
 use crate::core::format::{format_duration, format_size_short};
 use crate::core::interrupt;
 use crate::core::output;
@@ -269,12 +266,12 @@ impl Compress {
         let size = vec2(ui.available_width(), 300.0);
         let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
         let fill = if hovered {
-            PANEL
+            colors().panel
         } else {
-            Color32::from_rgb(245, 249, 249)
+            colors().drop
         };
         ui.painter().rect_filled(rect, 12, fill);
-        let color = if hovered { SEA } else { EDGE };
+        let color = if hovered { colors().sea } else { colors().edge };
         let mut outline: Vec<Pos2> = vec![
             rect.left_top(),
             rect.right_top(),
@@ -298,7 +295,7 @@ impl Compress {
                     "Déposez des images ou un dossier"
                 };
                 ui.label(strong(text, 21.0));
-                ui.label(RichText::new("PNG, JPEG, WebP ou GIF").color(GREY));
+                ui.label(RichText::new("PNG, JPEG, WebP ou GIF").color(colors().grey));
                 ui.add_space(14.0);
                 // Deux boutons centrés côte à côte.
                 let (width, gap) = (190.0, 12.0);
@@ -320,7 +317,7 @@ impl Compress {
         });
         if let Some(message) = &self.message {
             ui.add_space(8.0);
-            ui.label(RichText::new(message).color(ALERT));
+            ui.label(RichText::new(message).color(colors().alert));
         }
         if let Some(paths) = picked {
             let ctx = ui.ctx().clone();
@@ -386,7 +383,8 @@ impl Compress {
                 }
                 ui.add_space(4.0);
                 ui.add(
-                    egui::Label::new(RichText::new(place).small().color(GREY)).halign(Align::Min),
+                    egui::Label::new(RichText::new(place).small().color(colors().grey))
+                        .halign(Align::Min),
                 );
             });
         });
@@ -414,7 +412,7 @@ impl Compress {
             ui.radio_value(&mut self.lossy, true, "Avec perte, bien plus léger");
         });
         if !self.lossy {
-            ui.label(RichText::new("L'image reste identique.").color(GREY));
+            ui.label(RichText::new("L'image reste identique.").color(colors().grey));
             return;
         }
         choices(ui, |ui| ui.checkbox(&mut self.webp, "Convertir en WebP"));
@@ -425,7 +423,7 @@ impl Compress {
             .labelled_by(label.id);
         let (risk, description) = quality_risk(self.quality);
         ui.label(strong(format!("Risque {}", risk.to_lowercase()), 15.0));
-        ui.label(RichText::new(description).color(GREY));
+        ui.label(RichText::new(description).color(colors().grey));
     }
 
     fn preview(&mut self, ui: &mut Ui) {
@@ -435,7 +433,7 @@ impl Compress {
         let total = self.selection.as_ref().map_or(0, |all| all.files.len());
         let size = vec2(ui.available_width(), ui.available_height() - 50.0);
         let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
-        ui.painter().rect_filled(rect, 12, theme::GROUND);
+        ui.painter().rect_filled(rect, 12, colors().ground);
         if response.dragged() || response.clicked() {
             if let Some(pointer) = response.interact_pointer_pos() {
                 self.split = ((pointer.x - rect.left()) / rect.width()).clamp(0.0, 1.0);
@@ -448,7 +446,12 @@ impl Compress {
             .filter(|pictures| pictures.path == path);
         match (trial, pictures) {
             (Some((Err(error), _)), _) => {
-                message(ui, rect, &format!("Image illisible : {error}"), ALERT);
+                message(
+                    ui,
+                    rect,
+                    &format!("Image illisible : {error}"),
+                    colors().alert,
+                );
             }
             (Some((Ok(trial), current)), Some(pictures)) => {
                 response.on_hover_cursor(CursorIcon::ResizeHorizontal);
@@ -473,7 +476,7 @@ impl Compress {
                 };
                 tag(ui, rect.right_bottom() + vec2(-12.0, -12.0), true, &after);
             }
-            _ => message(ui, rect, "Préparation de l'aperçu...", GREY),
+            _ => message(ui, rect, "Préparation de l'aperçu...", colors().grey),
         }
         ui.add_space(4.0);
         ui.horizontal(|ui| {
@@ -489,7 +492,7 @@ impl Compress {
                         self.index = (self.index + total - 1) % total;
                     }
                     let place = format!("{} sur {total}", self.index + 1);
-                    ui.label(RichText::new(place).color(GREY));
+                    ui.label(RichText::new(place).color(colors().grey));
                 }
                 ui.add(egui::Label::new(strong(name(&path), 15.0)).truncate());
             });
@@ -534,28 +537,30 @@ fn compare(ui: &Ui, rect: Rect, textures: &[TextureHandle; 2], split: f32, detai
     for (clip, texture) in [before, after].into_iter().zip(textures) {
         ui.painter()
             .with_clip_rect(clip.intersect(ui.clip_rect()))
-            .image(texture.id(), image, uv, WHITE);
+            .image(texture.id(), image, uv, Color32::WHITE);
     }
     let painter = ui.painter();
-    painter.vline(line, rect.y_range(), Stroke::new(4.0, INK));
-    painter.vline(line, rect.y_range(), Stroke::new(2.0, WHITE));
+    painter.vline(line, rect.y_range(), Stroke::new(4.0, colors().ink));
+    painter.vline(line, rect.y_range(), Stroke::new(2.0, colors().surface));
     painter.circle(
         pos2(line, rect.center().y),
         9.0,
-        WHITE,
-        Stroke::new(1.5, INK),
+        colors().surface,
+        Stroke::new(1.5, colors().ink),
     );
 }
 
 fn tag(ui: &Ui, corner: Pos2, right: bool, text: &str) {
     let font = theme::strong_font(14.0);
-    let galley = ui.painter().layout_no_wrap(text.to_string(), font, WHITE);
+    let galley = ui
+        .painter()
+        .layout_no_wrap(text.to_string(), font, colors().surface);
     let size = galley.size() + vec2(20.0, 10.0);
     let left = if right { corner.x - size.x } else { corner.x };
     let rect = Rect::from_min_size(pos2(left, corner.y - size.y), size);
-    ui.painter().rect_filled(rect, 6, INK);
+    ui.painter().rect_filled(rect, 6, colors().ink);
     ui.painter()
-        .galley(rect.min + vec2(10.0, 5.0), galley, WHITE);
+        .galley(rect.min + vec2(10.0, 5.0), galley, colors().surface);
 }
 
 fn message(ui: &Ui, rect: Rect, text: &str, color: Color32) {
@@ -583,12 +588,12 @@ fn running(ui: &mut Ui, batch: &Batch) {
             21.0,
         ));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.label(RichText::new(state).color(GREY));
+            ui.label(RichText::new(state).color(colors().grey));
         });
     });
     let ratio = batch.done as f32 / batch.total.max(1) as f32;
-    bar(ui, ratio, vec2(ui.available_width(), 16.0), SEA);
-    ui.label(RichText::new(&batch.last).color(GREY));
+    bar(ui, ratio, vec2(ui.available_width(), 16.0), colors().sea);
+    ui.label(RichText::new(&batch.last).color(colors().grey));
     ui.add_space(16.0);
     ui.add_enabled_ui(!stopping, |ui| {
         if button(ui, "Arrêter", false, vec2(120.0, 46.0)).clicked() {
@@ -614,7 +619,7 @@ fn report(ui: &mut Ui, summary: &Summary, output: Option<&Path>, source: &Path) 
     title(ui, heading, &detail);
     ui.add_space(12.0);
     Frame::new()
-        .fill(PANEL)
+        .fill(colors().panel)
         .corner_radius(12)
         .inner_margin(Margin::symmetric(28, 22))
         .show(ui, |ui| {
@@ -622,17 +627,17 @@ fn report(ui: &mut Ui, summary: &Summary, output: Option<&Path>, source: &Path) 
             let percent = gain(summary.original, summary.size);
             if summary.saved() > 0 {
                 let saved = format!("{} gagnés", format_size_short(summary.saved()));
-                ui.label(strong(saved, 48.0).color(SEA));
+                ui.label(strong(saved, 48.0).color(colors().sea));
                 ui.label(format!("Vos images pèsent {percent} % de moins."));
             } else {
-                ui.label(strong("Rien à gagner", 48.0).color(SEA));
+                ui.label(strong("Rien à gagner", 48.0).color(colors().sea));
                 ui.label("Aucune image ne pouvait être allégée avec ces réglages.");
             }
             ui.add_space(10.0);
             let after = summary.size as f32 / summary.original.max(1) as f32;
             for (label, size, ratio, color) in [
-                ("Avant", summary.original, 1.0, EDGE),
-                ("Après", summary.size, after, SEA),
+                ("Avant", summary.original, 1.0, colors().edge),
+                ("Après", summary.size, after, colors().sea),
             ] {
                 ui.horizontal(|ui| {
                     ui.set_min_height(24.0);
@@ -656,10 +661,10 @@ fn report(ui: &mut Ui, summary: &Summary, output: Option<&Path>, source: &Path) 
             ui.spacing_mut().item_spacing.y = 2.0;
             let line = ui.max_rect();
             ui.painter()
-                .hline(line.x_range(), line.top(), Stroke::new(1.0, FAINT));
+                .hline(line.x_range(), line.top(), Stroke::new(1.0, colors().faint));
             ui.add_space(8.0);
             ui.label(strong(value.to_string(), 24.0));
-            ui.label(RichText::new(label).color(GREY));
+            ui.label(RichText::new(label).color(colors().grey));
         }
     });
     ui.add_space(10.0);
@@ -674,7 +679,7 @@ fn report(ui: &mut Ui, summary: &Summary, output: Option<&Path>, source: &Path) 
             Some(_) => "Enregistrées dans votre dossier de résultats",
             None => "Enregistrées à côté des originaux, avec le suffixe _min",
         };
-        ui.label(RichText::new(text).color(GREY));
+        ui.label(RichText::new(text).color(colors().grey));
         ui.add(egui::Label::new(strong(folder.display().to_string(), 15.0)).truncate());
     }
     let room = (ui.available_height() - 64.0).max(40.0);
@@ -682,7 +687,7 @@ fn report(ui: &mut Ui, summary: &Summary, output: Option<&Path>, source: &Path) 
         .max_height(room)
         .show(ui, |ui| {
             for (path, error) in &summary.errors {
-                ui.label(RichText::new(format!("{} : {error}", name(path))).color(ALERT));
+                ui.label(RichText::new(format!("{} : {error}", name(path))).color(colors().alert));
             }
         });
     let mut again = false;

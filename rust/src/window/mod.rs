@@ -26,7 +26,7 @@ use std::time::Duration;
 
 use eframe::egui::{
     self, pos2, vec2, Align2, Color32, Context, CornerRadius, Frame, Margin, Panel, Rect, RichText,
-    Role, ScrollArea, Sense, Ui, ViewportCommand, WidgetInfo,
+    Role, ScrollArea, Sense, ThemePreference, Ui, ViewportCommand, WidgetInfo,
 };
 
 use crate::core::browser::sections;
@@ -39,8 +39,9 @@ use crate::core::stage;
 use compress::Compress;
 use folders::Folders;
 use form::Form;
+use parts::segments;
 use repos::Repos;
-use theme::{button, choices, link, strong, title, Icon, GREY};
+use theme::{button, choices, colors, link, strong, title, Icon};
 use tool::{Job, Words};
 use vault::Vault;
 
@@ -147,6 +148,7 @@ fn show<A: eframe::App + 'static>(
         options,
         Box::new(move |context| {
             theme::install(&context.egui_ctx);
+            context.egui_ctx.set_theme(theme::chosen());
             Ok(Box::new(app(&context.egui_ctx)))
         }),
     );
@@ -263,7 +265,7 @@ impl App {
 
     fn open_entry(&mut self, ctx: &Context, entry: &'static Entry) {
         let waiting = std::mem::take(&mut self.waiting);
-        if let Some((icon, _)) = Icon::of(entry.group) {
+        if let Some(icon) = Icon::of(entry.group) {
             self.icon = icon;
         }
         if entry.key == "compressor" {
@@ -347,8 +349,8 @@ impl App {
             ui.add_space(6.0);
             theme::logo(ui, 40.0);
             ui.spacing_mut().item_spacing.x = 0.0;
-            ui.label(strong("Sud", 22.0).color(theme::LOGO_SUD));
-            ui.label(strong("Suite", 22.0).color(theme::LOGO_SUITE));
+            ui.label(strong("Sud", 22.0).color(colors().logo_sud));
+            ui.label(strong("Suite", 22.0).color(colors().logo_suite));
         });
         ui.add_space(12.0);
         ui.spacing_mut().item_spacing.y = 4.0;
@@ -356,8 +358,8 @@ impl App {
         // Une recherche porte sur toutes les rubriques.
         let outside = matches!(self.view, View::Setup | View::Install) || self.is_searching();
         let current = (!outside).then_some(self.icon);
-        for (icon, name, color) in Icon::ALL {
-            if section(ui, icon, name, color, current == Some(icon), enabled) {
+        for (icon, name) in Icon::ALL {
+            if section(ui, icon, name, current == Some(icon), enabled) {
                 self.icon = icon;
                 self.open(View::Tools(icon));
             }
@@ -393,7 +395,7 @@ impl App {
     }
 
     fn tools(&mut self, ui: &mut Ui, icon: Icon) {
-        let (_, name, color) = Icon::ALL[icon as usize];
+        let (_, name) = Icon::ALL[icon as usize];
         // À droite du titre, au bord des cartes, le champ garde sa place quand les résultats changent.
         let row = ui.available_rect_before_wrap();
         let corner = pos2(row.right() - 12.0 - SEARCH_WIDTH, row.top());
@@ -406,7 +408,10 @@ impl App {
             let sections = sections(self.entries);
             let group = sections.into_iter().find(|(group, _)| *group == name);
             let tools = group.map(|(_, tools)| tools).unwrap_or_default();
-            tools.into_iter().map(|entry| (entry, color)).collect()
+            tools
+                .into_iter()
+                .map(|entry| (entry, icon.color()))
+                .collect()
         };
         let hovered = theme::is_dropping(ui);
         let detail = match &self.waiting[..] {
@@ -452,7 +457,7 @@ impl App {
             return;
         };
         ui.add(egui::Label::new(strong(folder.display().to_string(), 15.0)).truncate());
-        ui.label(RichText::new("Chaque outil y a son sous-dossier.").color(GREY));
+        ui.label(RichText::new("Chaque outil y a son sous-dossier.").color(colors().grey));
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 18.0;
             if link(ui, "Changer de dossier", "Changer de dossier").clicked() {
@@ -474,13 +479,36 @@ impl App {
     fn show_message(&self, ui: &mut Ui) {
         if let Some(message) = &self.message {
             ui.add_space(8.0);
-            ui.label(RichText::new(message).color(theme::ALERT));
+            ui.label(RichText::new(message).color(colors().alert));
+        }
+    }
+
+    /// Choix du thème, appliqué tout de suite.
+    fn appearance(&mut self, ui: &mut Ui) {
+        ui.label(strong("Thème", 17.0));
+        ui.add_space(4.0);
+        let mut theme = ui.ctx().options(|options| options.theme_preference);
+        let options = [
+            (ThemePreference::System, "Système", None),
+            (ThemePreference::Light, "Clair", None),
+            (ThemePreference::Dark, "Sombre", None),
+        ];
+        // Dans une ligne, le cadre s'arrête au dernier choix.
+        let changed = ui.horizontal(|ui| segments(ui, &mut theme, &options)).inner;
+        ui.label(RichText::new("« Système » suit le thème de Windows.").color(colors().grey));
+        if changed {
+            let saved = theme::choose(ui.ctx(), theme);
+            self.message = saved
+                .err()
+                .map(|error| format!("Réglage non enregistré : {error}"));
         }
     }
 
     fn setup(&mut self, ui: &mut Ui) {
         title(ui, SETUP, &format!("Version {}", install::VERSION));
         ui.add_space(18.0);
+        self.appearance(ui);
+        ui.add_space(24.0);
         ui.label(strong("Résultats", 17.0));
         let before = self.results.clone();
         let mut together = before.is_some();
@@ -536,7 +564,7 @@ impl App {
             Some(Search::Failed(error)) => format!("La recherche n'a pas abouti : {error}"),
             None => "Rien n'est installé sans votre accord.".into(),
         };
-        ui.label(RichText::new(text).color(GREY));
+        ui.label(RichText::new(text).color(colors().grey));
         ui.add_space(10.0);
         let mut automatic = self.automatic;
         let text = "Chercher automatiquement les nouvelles versions";
@@ -546,7 +574,7 @@ impl App {
                 "Interroge GitHub, sans rien envoyer de vos fichiers. Une nouvelle version est \
                  signalée à côté de « Réglages », jamais installée sans vous.",
             )
-            .color(GREY),
+            .color(colors().grey),
         );
         if automatic != self.automatic && install::set_automatic(automatic).is_ok() {
             self.automatic = automatic;
@@ -582,7 +610,7 @@ impl App {
         });
         ui.label(
             RichText::new("Sans installer, les résultats vont à côté des fichiers d'origine.")
-                .color(GREY),
+                .color(colors().grey),
         );
         self.show_message(ui);
         if accepted {
@@ -607,6 +635,7 @@ impl App {
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        theme::follow(&ctx);
         self.update(&ctx);
         Panel::left("navigation")
             .exact_size(224.0)
@@ -614,7 +643,7 @@ impl eframe::App for App {
             .show_separator_line(false)
             .frame(
                 Frame::new()
-                    .fill(theme::GROUND)
+                    .fill(colors().ground)
                     .inner_margin(Margin::symmetric(12, 18)),
             )
             .show(ui, |ui| self.navigation(ui));
@@ -625,7 +654,7 @@ impl eframe::App for App {
         egui::CentralPanel::default()
             .frame(
                 Frame::new()
-                    .fill(theme::WHITE)
+                    .fill(colors().surface)
                     .corner_radius(corner)
                     .inner_margin(Margin::symmetric(32, 22)),
             )
@@ -646,7 +675,8 @@ impl eframe::App for App {
                         false
                     }
                     View::Setup => {
-                        self.setup(ui);
+                        let area = ScrollArea::vertical().auto_shrink(false);
+                        area.show(ui, |ui| self.setup(ui));
                         false
                     }
                     View::Install => {
@@ -664,33 +694,26 @@ impl eframe::App for App {
     }
 
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
-        theme::GROUND.to_normalized_gamma_f32()
+        colors().ground.to_normalized_gamma_f32()
     }
 }
 
 /// Pastille qui signale une nouvelle version.
 fn badge(ui: &mut Ui, text: &str, version: &str) -> egui::Response {
     let font = theme::strong_font(13.0);
-    let text = ui.painter().layout_no_wrap(text.into(), font, theme::WHITE);
+    let text = ui.painter().layout_no_wrap(text.into(), font, colors().on);
     let (rect, response) = ui.allocate_exact_size(text.size() + vec2(18.0, 6.0), Sense::click());
     let name = format!("Mise à jour {version} disponible");
     response.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), &name));
-    ui.painter().rect_filled(rect, 12, theme::ALERT);
+    ui.painter().rect_filled(rect, 12, colors().alert);
     let corner = rect.center() - text.size() / 2.0;
-    ui.painter().galley(corner, text, theme::WHITE);
+    ui.painter().galley(corner, text, colors().on);
     theme::focus(ui, &response, 12);
     response.on_hover_text(format!("La version {version} est disponible."))
 }
 
 /// Rubrique de la suite ; vrai si elle est choisie.
-fn section(
-    ui: &mut Ui,
-    icon: Icon,
-    name: &str,
-    color: Color32,
-    selected: bool,
-    enabled: bool,
-) -> bool {
+fn section(ui: &mut Ui, icon: Icon, name: &str, selected: bool, enabled: bool) -> bool {
     let sense = if enabled {
         Sense::click()
     } else {
@@ -699,9 +722,9 @@ fn section(
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 44.0), sense);
     response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, name));
     if selected {
-        ui.painter().rect_filled(rect, 8, theme::SELECTED);
+        ui.painter().rect_filled(rect, 8, colors().selected);
     } else if enabled && response.hovered() {
-        ui.painter().rect_filled(rect, 8, theme::PANEL);
+        ui.painter().rect_filled(rect, 8, colors().panel);
     }
     theme::focus(ui, &response, 8);
     let fade = |color: Color32| {
@@ -711,7 +734,12 @@ fn section(
             color.gamma_multiply(0.55)
         }
     };
-    icon.paint(ui, rect.left_center() + vec2(23.0, 0.0), 22.0, fade(color));
+    icon.paint(
+        ui,
+        rect.left_center() + vec2(23.0, 0.0),
+        22.0,
+        fade(icon.color()),
+    );
     let font = if selected {
         theme::strong_font(15.0)
     } else {
@@ -722,7 +750,7 @@ fn section(
         Align2::LEFT_CENTER,
         name,
         font,
-        fade(theme::INK),
+        fade(colors().ink),
     );
     let clicked = response.clicked();
     if !enabled {

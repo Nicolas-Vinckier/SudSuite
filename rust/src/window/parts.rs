@@ -8,10 +8,7 @@ use eframe::egui::{
     Sense, Stroke, StrokeKind, TextureHandle, TextureOptions, Ui, UiBuilder, Vec2, WidgetInfo,
 };
 
-use super::theme::{
-    self, button, focus, link, name, strong, strong_font, ALERT, EDGE, FAINT, GREY, GROUND, INK,
-    PANEL, SEA, WHITE,
-};
+use super::theme::{self, button, colors, focus, link, name, strong, strong_font};
 use crate::media::image::draw_svg;
 
 /// Tracés dans un carré de 24 unités.
@@ -100,8 +97,12 @@ pub fn help(ui: &mut Ui, text: &str) {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::click());
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("Aide : {text}")));
     let shown = response.hovered() || response.has_focus();
-    let (fill, color) = if shown { (SEA, WHITE) } else { (WHITE, SEA) };
-    let edge = Stroke::new(1.5, if shown { SEA } else { EDGE });
+    let (fill, color) = if shown {
+        (colors().sea, colors().on)
+    } else {
+        (colors().surface, colors().sea)
+    };
+    let edge = Stroke::new(1.5, if shown { colors().sea } else { colors().edge });
     ui.painter().circle(rect.center(), 11.0, fill, edge);
     ui.painter().text(
         rect.center(),
@@ -111,7 +112,7 @@ pub fn help(ui: &mut Ui, text: &str) {
         color,
     );
     let frame = Frame::new()
-        .fill(INK)
+        .fill(colors().ink)
         .corner_radius(10)
         .inner_margin(Margin::symmetric(16, 12));
     Popup::from_response(&response)
@@ -127,7 +128,7 @@ pub fn help(ui: &mut Ui, text: &str) {
         .frame(frame)
         .show(|ui| {
             ui.set_max_width(320.0);
-            ui.label(RichText::new(text).size(14.0).color(WHITE));
+            ui.label(RichText::new(text).size(14.0).color(colors().surface));
         });
     response.on_hover_cursor(CursorIcon::Help);
 }
@@ -140,7 +141,7 @@ pub fn segments<T: PartialEq + Copy>(
 ) -> bool {
     let before = *current;
     Frame::new()
-        .fill(GROUND)
+        .fill(colors().ground)
         .corner_radius(10)
         .inner_margin(4)
         .show(ui, |ui| {
@@ -150,7 +151,7 @@ pub fn segments<T: PartialEq + Copy>(
                 let measure = |text: &str| {
                     let font = strong_font(15.0);
                     ui.painter()
-                        .layout_no_wrap(text.into(), font, GREY)
+                        .layout_no_wrap(text.into(), font, colors().grey)
                         .size()
                         .x
                 };
@@ -161,7 +162,7 @@ pub fn segments<T: PartialEq + Copy>(
                 let margin = (free / (2 * options.len()) as f32).clamp(6.0, 16.0);
                 for (value, text, shape) in options {
                     let on = *current == *value;
-                    let color = if on { SEA } else { GREY };
+                    let color = if on { colors().sea } else { colors().grey };
                     let galley =
                         ui.painter()
                             .layout_no_wrap((*text).into(), strong_font(15.0), color);
@@ -171,10 +172,11 @@ pub fn segments<T: PartialEq + Copy>(
                     response
                         .widget_info(|| WidgetInfo::selected(Role::RadioButton, true, on, *text));
                     if on {
-                        let edge = Stroke::new(1.0, EDGE);
-                        ui.painter().rect(rect, 7, WHITE, edge, StrokeKind::Inside);
+                        let edge = Stroke::new(1.0, colors().edge);
+                        ui.painter()
+                            .rect(rect, 7, colors().surface, edge, StrokeKind::Inside);
                     } else if response.hovered() {
-                        ui.painter().rect_filled(rect, 7, PANEL);
+                        ui.painter().rect_filled(rect, 7, colors().panel);
                     }
                     let left = rect.left_center() + vec2(margin, 0.0);
                     if let Some(shape) = shape {
@@ -195,18 +197,18 @@ pub fn segments<T: PartialEq + Copy>(
 pub fn switch(ui: &mut Ui, on: &mut bool, text: &str) {
     let galley = ui
         .painter()
-        .layout_no_wrap(text.into(), strong_font(15.0), INK);
+        .layout_no_wrap(text.into(), strong_font(15.0), colors().ink);
     let size = vec2(68.0 + galley.size().x, 40.0);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     response.widget_info(|| WidgetInfo::selected(Role::CheckBox, true, *on, text));
     let track = Rect::from_center_size(rect.left_center() + vec2(28.0, 0.0), vec2(44.0, 24.0));
     let slide = ui.ctx().animate_bool(response.id, *on);
-    let fill = if *on { SEA } else { EDGE };
+    let fill = if *on { colors().sea } else { colors().edge };
     ui.painter().rect_filled(track, 12, fill);
     let knob = track.left_center() + vec2(12.0 + 20.0 * slide, 0.0);
-    ui.painter().circle_filled(knob, 9.0, WHITE);
+    ui.painter().circle_filled(knob, 9.0, colors().on);
     let place = rect.left_center() + vec2(60.0, -galley.size().y / 2.0);
-    ui.painter().galley(place, galley, INK);
+    ui.painter().galley(place, galley, colors().ink);
     focus(ui, &response, 8);
     if response.on_hover_cursor(CursorIcon::PointingHand).clicked() {
         *on = !*on;
@@ -245,7 +247,7 @@ pub fn scheme(
 ) -> Option<usize> {
     let size = vec2(ui.available_width(), CARD + 40.0);
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-    ui.painter().rect_filled(rect, 16, PANEL);
+    ui.painter().rect_filled(rect, 16, colors().panel);
     let inside = rect.shrink(20.0);
     let width = ((inside.width() - 190.0) / 2.0).min(240.0);
     let mut picked = None;
@@ -271,21 +273,26 @@ pub fn scheme(
 fn place(ui: &mut Ui, spot: &Spot, path: Option<&Path>, rect: Rect) -> bool {
     let hovered = theme::is_dropping(ui) && path.is_none();
     let edge = match (hovered, path) {
-        (true, _) => Stroke::new(2.0, SEA),
-        (_, None) => Stroke::new(1.0, EDGE),
-        _ => Stroke::new(1.0, FAINT),
+        (true, _) => Stroke::new(2.0, colors().sea),
+        (_, None) => Stroke::new(1.0, colors().edge),
+        _ => Stroke::new(1.0, colors().faint),
     };
-    ui.painter().rect(rect, 14, WHITE, edge, StrokeKind::Inside);
+    ui.painter()
+        .rect(rect, 14, colors().surface, edge, StrokeKind::Inside);
     let layout = Layout::top_down(Align::Center);
     let builder = UiBuilder::new().max_rect(rect.shrink(14.0)).layout(layout);
     let ui = &mut ui.new_child(builder);
     ui.spacing_mut().item_spacing.y = 2.0;
-    let color = if path.is_some() { spot.color } else { EDGE };
+    let color = if path.is_some() {
+        spot.color
+    } else {
+        colors().edge
+    };
     icon(ui, spot.shape, 58.0, color);
     let title = path.map_or_else(|| spot.title.into(), name);
     ui.add(egui::Label::new(strong(title, 17.0)).truncate());
     let detail = path.map_or_else(|| spot.detail.into(), |path| path.display().to_string());
-    let detail = RichText::new(detail).size(13.0).color(GREY);
+    let detail = RichText::new(detail).size(13.0).color(colors().grey);
     ui.add(egui::Label::new(detail).truncate());
     ui.add_space(4.0);
     match path {
@@ -330,7 +337,11 @@ pub fn facts(ui: &mut Ui, facts: [Fact; 3]) {
     ui.spacing_mut().item_spacing.x = 20.0;
     ui.columns(3, |columns| {
         for (ui, fact) in columns.iter_mut().zip(facts) {
-            let color = if fact.serious { ALERT } else { SEA };
+            let color = if fact.serious {
+                colors().alert
+            } else {
+                colors().sea
+            };
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = 10.0;
                 icon(ui, fact.shape, 24.0, color);
@@ -338,11 +349,11 @@ pub fn facts(ui: &mut Ui, facts: [Fact; 3]) {
                     ui.spacing_mut().item_spacing.y = 1.0;
                     let title = strong(fact.title, 15.0);
                     ui.label(if fact.serious {
-                        title.color(ALERT)
+                        title.color(colors().alert)
                     } else {
                         title
                     });
-                    ui.label(RichText::new(fact.text).size(14.0).color(GREY));
+                    ui.label(RichText::new(fact.text).size(14.0).color(colors().grey));
                 });
             });
         }
@@ -362,7 +373,7 @@ pub fn foot(ui: &mut Ui, summary: Result<String, String>, action: &str) -> bool 
         }))
         .show(ui, |ui| {
             Frame::new()
-                .fill(PANEL)
+                .fill(colors().panel)
                 .corner_radius(12)
                 .inner_margin(Margin::symmetric(20, 14))
                 .show(ui, |ui| {
@@ -376,7 +387,9 @@ pub fn foot(ui: &mut Ui, summary: Result<String, String>, action: &str) -> bool 
                     // La hauteur dépend du texte, donc de la place laissée par le bouton.
                     let measure = |text: &str, width: f32| {
                         let font = theme::strong_font(15.0);
-                        ui.painter().layout(text.into(), font, INK, width).size()
+                        ui.painter()
+                            .layout(text.into(), font, colors().ink, width)
+                            .size()
                     };
                     let space = (measure(action, f32::INFINITY).x + 36.0).max(150.0) + 24.0;
                     let content = 20.0 + measure(&text, ui.available_width() - space).y;
@@ -390,7 +403,7 @@ pub fn foot(ui: &mut Ui, summary: Result<String, String>, action: &str) -> bool 
                         ui.with_layout(Layout::top_down(Align::Min), |ui| {
                             ui.spacing_mut().item_spacing.y = 1.0;
                             ui.add_space((size.y - content) / 2.0);
-                            ui.label(RichText::new(heading).size(14.0).color(GREY));
+                            ui.label(RichText::new(heading).size(14.0).color(colors().grey));
                             ui.label(strong(text, 15.0));
                         });
                     });
@@ -402,9 +415,9 @@ pub fn foot(ui: &mut Ui, summary: Result<String, String>, action: &str) -> bool 
 /// Chiffre et sa légende, sur un fond discret.
 pub fn figure(ui: &mut Ui, value: usize, text: &str, serious: bool) {
     let (fill, color, faded) = if serious {
-        (Color32::from_rgb(251, 237, 232), ALERT, ALERT)
+        (colors().alert_ground, colors().alert, colors().alert)
     } else {
-        (GROUND, INK, GREY)
+        (colors().ground, colors().ink, colors().grey)
     };
     Frame::new()
         .fill(fill)

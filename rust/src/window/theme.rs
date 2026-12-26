@@ -1,32 +1,155 @@
 //! Couleurs, polices et éléments communs aux écrans de la fenêtre.
 
+use std::cell::Cell;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use eframe::egui::{
     self, vec2, Align2, Color32, Context, CornerRadius, CursorIcon, FontData, FontDefinitions,
-    FontFamily, FontId, Pos2, Response, RichText, Role, Sense, Stroke, StrokeKind, TextStyle, Ui,
-    Vec2, WidgetInfo,
+    FontFamily, FontId, Pos2, Response, RichText, Role, Sense, Stroke, StrokeKind, TextStyle,
+    Theme, ThemePreference, Ui, Vec2, WidgetInfo,
 };
 
+use crate::core::output;
 use crate::media::image::draw_svg;
 
-pub const INK: Color32 = Color32::from_rgb(22, 38, 43);
-pub const GREY: Color32 = Color32::from_rgb(86, 103, 109);
-pub const FAINT: Color32 = Color32::from_rgb(213, 222, 224);
-pub const EDGE: Color32 = Color32::from_rgb(127, 166, 171);
-pub const SEA: Color32 = Color32::from_rgb(11, 100, 112);
-const SEA_DARK: Color32 = Color32::from_rgb(8, 78, 88);
-pub const GROUND: Color32 = Color32::from_rgb(238, 243, 243);
-pub const SELECTED: Color32 = Color32::from_rgb(211, 227, 228);
-pub const PANEL: Color32 = Color32::from_rgb(221, 237, 236);
-pub const TRACK: Color32 = Color32::from_rgb(196, 218, 217);
-/// Couleurs du nom dans le logo.
-pub const LOGO_SUD: Color32 = Color32::from_rgb(240, 100, 42);
-pub const LOGO_SUITE: Color32 = Color32::from_rgb(37, 119, 189);
-pub const WHITE: Color32 = Color32::WHITE;
-pub const AMBER: Color32 = Color32::from_rgb(154, 91, 0);
-pub const ALERT: Color32 = Color32::from_rgb(176, 58, 30);
+/// Couleurs de la fenêtre dans un thème.
+pub struct Palette {
+    /// Texte.
+    pub ink: Color32,
+    /// Texte secondaire.
+    pub grey: Color32,
+    /// Séparation discrète.
+    pub faint: Color32,
+    /// Contour d'un élément cliquable.
+    pub edge: Color32,
+    /// Couleur principale.
+    pub sea: Color32,
+    /// Couleur principale, survolée ou enfoncée.
+    pub pressed: Color32,
+    /// Texte ou dessin posé sur une couleur vive.
+    pub on: Color32,
+    /// Fond des pages et des champs.
+    pub surface: Color32,
+    /// Fond de la navigation et des éléments survolés.
+    pub ground: Color32,
+    /// Zone où déposer des fichiers.
+    pub drop: Color32,
+    /// Rubrique ouverte.
+    pub selected: Color32,
+    /// Encadré.
+    pub panel: Color32,
+    /// Fond d'une barre de progression.
+    pub track: Color32,
+    pub amber: Color32,
+    pub alert: Color32,
+    pub alert_ground: Color32,
+    pub blue: Color32,
+    pub green: Color32,
+    pub orange: Color32,
+    pub purple: Color32,
+    pub pink: Color32,
+    pub leaf: Color32,
+    /// Couleurs du nom dans le logo.
+    pub logo_sud: Color32,
+    pub logo_suite: Color32,
+}
+
+static LIGHT: Palette = Palette {
+    ink: Color32::from_rgb(22, 38, 43),
+    grey: Color32::from_rgb(86, 103, 109),
+    faint: Color32::from_rgb(213, 222, 224),
+    edge: Color32::from_rgb(127, 166, 171),
+    sea: Color32::from_rgb(11, 100, 112),
+    pressed: Color32::from_rgb(8, 78, 88),
+    on: Color32::from_rgb(255, 255, 255),
+    surface: Color32::from_rgb(255, 255, 255),
+    ground: Color32::from_rgb(238, 243, 243),
+    drop: Color32::from_rgb(245, 249, 249),
+    selected: Color32::from_rgb(211, 227, 228),
+    panel: Color32::from_rgb(221, 237, 236),
+    track: Color32::from_rgb(196, 218, 217),
+    amber: Color32::from_rgb(154, 91, 0),
+    alert: Color32::from_rgb(176, 58, 30),
+    alert_ground: Color32::from_rgb(251, 237, 232),
+    blue: Color32::from_rgb(36, 87, 168),
+    green: Color32::from_rgb(36, 122, 101),
+    orange: Color32::from_rgb(190, 108, 20),
+    purple: Color32::from_rgb(122, 62, 157),
+    pink: Color32::from_rgb(168, 41, 103),
+    leaf: Color32::from_rgb(11, 107, 82),
+    logo_sud: Color32::from_rgb(240, 100, 42),
+    logo_suite: Color32::from_rgb(37, 119, 189),
+};
+
+static DARK: Palette = Palette {
+    ink: Color32::from_rgb(226, 235, 236),
+    grey: Color32::from_rgb(160, 177, 181),
+    faint: Color32::from_rgb(52, 66, 70),
+    edge: Color32::from_rgb(88, 122, 127),
+    sea: Color32::from_rgb(92, 196, 206),
+    pressed: Color32::from_rgb(140, 220, 228),
+    on: Color32::from_rgb(12, 28, 31),
+    surface: Color32::from_rgb(20, 28, 31),
+    ground: Color32::from_rgb(30, 40, 43),
+    drop: Color32::from_rgb(25, 35, 38),
+    selected: Color32::from_rgb(42, 66, 70),
+    panel: Color32::from_rgb(35, 53, 56),
+    track: Color32::from_rgb(52, 75, 78),
+    amber: Color32::from_rgb(232, 170, 80),
+    alert: Color32::from_rgb(242, 140, 110),
+    alert_ground: Color32::from_rgb(62, 37, 31),
+    blue: Color32::from_rgb(130, 175, 242),
+    green: Color32::from_rgb(95, 200, 168),
+    orange: Color32::from_rgb(236, 160, 85),
+    purple: Color32::from_rgb(202, 155, 232),
+    pink: Color32::from_rgb(242, 135, 182),
+    leaf: Color32::from_rgb(85, 198, 155),
+    logo_sud: Color32::from_rgb(245, 120, 65),
+    logo_suite: Color32::from_rgb(90, 165, 228),
+};
+
+thread_local! {
+    /// Palette de l'image en cours ; seul le thread de la fenêtre dessine.
+    static CURRENT: Cell<&'static Palette> = const { Cell::new(&LIGHT) };
+}
+
+pub fn colors() -> &'static Palette {
+    CURRENT.get()
+}
+
+fn palette(theme: Theme) -> &'static Palette {
+    match theme {
+        Theme::Light => &LIGHT,
+        Theme::Dark => &DARK,
+    }
+}
+
+/// À appeler avant de dessiner : Windows a pu changer de thème entre-temps.
+pub fn follow(ctx: &Context) {
+    CURRENT.set(palette(ctx.theme()));
+}
+
+/// Thèmes proposés, avec leur nom dans les réglages enregistrés.
+const THEMES: [(ThemePreference, &str); 3] = [
+    (ThemePreference::System, "system"),
+    (ThemePreference::Light, "light"),
+    (ThemePreference::Dark, "dark"),
+];
+
+/// Thème enregistré ; celui de Windows s'il est absent ou inconnu.
+pub fn chosen() -> ThemePreference {
+    let saved = output::theme();
+    let found = THEMES.iter().find(|(_, key)| saved.as_deref() == Some(key));
+    found.map_or(ThemePreference::System, |(theme, _)| *theme)
+}
+
+pub fn choose(ctx: &Context, theme: ThemePreference) -> io::Result<()> {
+    ctx.set_theme(theme);
+    let found = THEMES.iter().find(|(one, _)| *one == theme);
+    output::set_theme(found.map_or("system", |(_, key)| key))
+}
 
 const STRONG: &str = "semibold";
 
@@ -70,44 +193,51 @@ fn fonts() -> FontDefinitions {
 
 pub fn install(ctx: &egui::Context) {
     ctx.set_fonts(fonts());
-    ctx.set_theme(egui::Theme::Light);
-    ctx.all_styles_mut(|style| {
-        style.text_styles = [
-            (TextStyle::Heading, strong_font(28.0)),
-            (TextStyle::Body, FontId::proportional(15.0)),
-            (TextStyle::Button, FontId::proportional(15.0)),
-            (TextStyle::Small, FontId::proportional(13.0)),
-            (TextStyle::Monospace, FontId::monospace(14.0)),
-        ]
-        .into();
-        style.spacing.item_spacing = vec2(8.0, 6.0);
-        style.spacing.icon_width = 20.0;
-        style.spacing.icon_width_inner = 10.0;
-        style.spacing.icon_spacing = 10.0;
-        style.spacing.interact_size.y = 40.0;
-        style.spacing.slider_rail_height = 6.0;
-        style.interaction.selectable_labels = false;
-        let visuals = &mut style.visuals;
-        visuals.override_text_color = Some(INK);
-        visuals.panel_fill = GROUND;
-        visuals.selection.bg_fill = SEA;
-        visuals.selection.stroke = Stroke::new(1.0, WHITE);
-        visuals.slider_trailing_fill = true;
-        visuals.handle_shape = egui::style::HandleShape::Circle;
-        for widget in [
-            &mut visuals.widgets.inactive,
-            &mut visuals.widgets.hovered,
-            &mut visuals.widgets.active,
-        ] {
-            widget.corner_radius = CornerRadius::same(4);
-            widget.bg_fill = TRACK;
-            widget.bg_stroke = Stroke::new(1.0, EDGE);
-            widget.fg_stroke = Stroke::new(2.0, SEA);
-            widget.expansion = 0.0;
-        }
-        visuals.widgets.hovered.bg_stroke = Stroke::new(1.5, SEA);
-        visuals.widgets.active.bg_stroke = Stroke::new(2.0, SEA_DARK);
-    });
+    // Si Windows n'indique pas son thème.
+    ctx.options_mut(|options| options.fallback_theme = Theme::Light);
+    for theme in [Theme::Light, Theme::Dark] {
+        ctx.style_mut_of(theme, |style| dress(style, palette(theme)));
+    }
+}
+
+fn dress(style: &mut egui::Style, colors: &Palette) {
+    style.text_styles = [
+        (TextStyle::Heading, strong_font(28.0)),
+        (TextStyle::Body, FontId::proportional(15.0)),
+        (TextStyle::Button, FontId::proportional(15.0)),
+        (TextStyle::Small, FontId::proportional(13.0)),
+        (TextStyle::Monospace, FontId::monospace(14.0)),
+    ]
+    .into();
+    style.spacing.item_spacing = vec2(8.0, 6.0);
+    style.spacing.icon_width = 20.0;
+    style.spacing.icon_width_inner = 10.0;
+    style.spacing.icon_spacing = 10.0;
+    style.spacing.interact_size.y = 40.0;
+    style.spacing.slider_rail_height = 6.0;
+    style.interaction.selectable_labels = false;
+    let visuals = &mut style.visuals;
+    visuals.override_text_color = Some(colors.ink);
+    visuals.panel_fill = colors.ground;
+    visuals.window_fill = colors.surface;
+    visuals.window_stroke = Stroke::new(1.0, colors.faint);
+    visuals.selection.bg_fill = colors.sea;
+    visuals.selection.stroke = Stroke::new(1.0, colors.on);
+    visuals.slider_trailing_fill = true;
+    visuals.handle_shape = egui::style::HandleShape::Circle;
+    for widget in [
+        &mut visuals.widgets.inactive,
+        &mut visuals.widgets.hovered,
+        &mut visuals.widgets.active,
+    ] {
+        widget.corner_radius = CornerRadius::same(4);
+        widget.bg_fill = colors.track;
+        widget.bg_stroke = Stroke::new(1.0, colors.edge);
+        widget.fg_stroke = Stroke::new(2.0, colors.sea);
+        widget.expansion = 0.0;
+    }
+    visuals.widgets.hovered.bg_stroke = Stroke::new(1.5, colors.sea);
+    visuals.widgets.active.bg_stroke = Stroke::new(2.0, colors.pressed);
 }
 
 pub fn strong_font(size: f32) -> FontId {
@@ -122,7 +252,7 @@ pub fn title(ui: &mut Ui, text: &str, detail: &str) {
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = 2.0;
         ui.label(strong(text, 28.0));
-        ui.label(RichText::new(detail).color(GREY));
+        ui.label(RichText::new(detail).color(colors().grey));
     });
 }
 
@@ -130,24 +260,24 @@ pub fn title(ui: &mut Ui, text: &str, detail: &str) {
 /// Garde visibles le cadre et le texte choisi des champs où l'on écrit.
 pub fn typing(ui: &mut Ui) {
     let selection = &mut ui.visuals_mut().selection;
-    selection.stroke = Stroke::new(2.0, SEA);
-    selection.bg_fill = SEA.gamma_multiply(0.25);
+    selection.stroke = Stroke::new(2.0, colors().sea);
+    selection.bg_fill = colors().sea.gamma_multiply(0.25);
 }
 
 pub fn button(ui: &mut Ui, text: &str, primary: bool, size: Vec2) -> Response {
     ui.scope(|ui| {
         let widgets = &mut ui.visuals_mut().widgets;
         for (widget, fill, border) in [
-            (&mut widgets.inactive, SEA, EDGE),
-            (&mut widgets.hovered, SEA_DARK, SEA),
-            (&mut widgets.active, SEA_DARK, SEA_DARK),
+            (&mut widgets.inactive, colors().sea, colors().edge),
+            (&mut widgets.hovered, colors().pressed, colors().sea),
+            (&mut widgets.active, colors().pressed, colors().pressed),
         ] {
-            widget.weak_bg_fill = if primary { fill } else { WHITE };
+            widget.weak_bg_fill = if primary { fill } else { colors().surface };
             widget.bg_stroke = Stroke::new(1.0, if primary { fill } else { border });
             widget.corner_radius = CornerRadius::same(8);
         }
         ui.spacing_mut().button_padding.x = 18.0;
-        let color = if primary { WHITE } else { SEA };
+        let color = if primary { colors().on } else { colors().sea };
         ui.add(egui::Button::new(strong(text, 15.0).color(color)).min_size(size))
     })
     .inner
@@ -156,7 +286,7 @@ pub fn button(ui: &mut Ui, text: &str, primary: bool, size: Vec2) -> Response {
 /// Contour de l'élément choisi au clavier.
 pub fn focus(ui: &Ui, response: &Response, radius: u8) {
     if response.has_focus() {
-        let stroke = Stroke::new(2.0, SEA);
+        let stroke = Stroke::new(2.0, colors().sea);
         ui.painter()
             .rect_stroke(response.rect, radius, stroke, StrokeKind::Inside);
     }
@@ -165,7 +295,11 @@ pub fn focus(ui: &Ui, response: &Response, radius: u8) {
 /// Texte cliquable ; `name` le décrit aux lecteurs d'écran.
 pub fn link(ui: &mut Ui, text: &str, name: &str) -> Response {
     let font = strong_font(14.0);
-    let color = if ui.is_enabled() { SEA } else { EDGE };
+    let color = if ui.is_enabled() {
+        colors().sea
+    } else {
+        colors().edge
+    };
     let galley = ui.painter().layout_no_wrap(text.into(), font, color);
     let (rect, response) = ui.allocate_exact_size(galley.size(), Sense::click());
     response.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), name));
@@ -190,8 +324,16 @@ pub fn card(ui: &mut Ui, name: &str, detail: &str, proposed: bool) -> Response {
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
     let hovered = response.hovered();
-    let fill = if hovered { GROUND } else { WHITE };
-    let edge = if hovered || proposed { SEA } else { FAINT };
+    let fill = if hovered {
+        colors().ground
+    } else {
+        colors().surface
+    };
+    let edge = if hovered || proposed {
+        colors().sea
+    } else {
+        colors().faint
+    };
     let width = if proposed { 2.0 } else { 1.0 };
     ui.painter()
         .rect(rect, 10, fill, Stroke::new(width, edge), StrokeKind::Inside);
@@ -202,17 +344,17 @@ pub fn card(ui: &mut Ui, name: &str, detail: &str, proposed: bool) -> Response {
         Align2::LEFT_CENTER,
         name,
         strong_font(16.0),
-        INK,
+        colors().ink,
     );
     let detail = ui.painter().layout(
         detail.into(),
         FontId::proportional(14.0),
-        GREY,
+        colors().grey,
         f32::INFINITY,
     );
     ui.painter()
         .with_clip_rect(rect.shrink(8.0).intersect(ui.clip_rect()))
-        .galley(left + vec2(0.0, 1.0), detail, GREY);
+        .galley(left + vec2(0.0, 1.0), detail, colors().grey);
     focus(ui, &response, 10);
     response.on_hover_cursor(CursorIcon::PointingHand)
 }
@@ -236,6 +378,13 @@ pub fn name(path: &Path) -> String {
     )
 }
 
+/// Choix d'une liste déroulante ; celui en cours est posé sur une couleur vive.
+pub fn option<T: PartialEq>(ui: &mut Ui, current: &mut T, value: T, text: &str) {
+    let on = *current == value;
+    let color = if on { colors().on } else { colors().ink };
+    ui.selectable_value(current, value, RichText::new(text).color(color));
+}
+
 /// Case ou bouton rond sur fond blanc : vide, il ne paraît pas coché.
 pub fn choices<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
     ui.scope(|ui| {
@@ -245,7 +394,7 @@ pub fn choices<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
             &mut widgets.hovered,
             &mut widgets.active,
         ] {
-            widget.bg_fill = WHITE;
+            widget.bg_fill = colors().surface;
         }
         add(ui)
     })
@@ -256,7 +405,7 @@ pub fn bar(ui: &mut Ui, ratio: f32, size: Vec2, color: Color32) {
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
     let mut filled = rect;
     filled.set_width(rect.width() * ratio.clamp(0.0, 1.0));
-    ui.painter().rect_filled(rect, 3, TRACK);
+    ui.painter().rect_filled(rect, 3, colors().track);
     ui.painter().rect_filled(filled, 3, color);
 }
 
@@ -271,31 +420,30 @@ pub enum Icon {
 }
 
 impl Icon {
-    pub const ALL: [(Icon, &'static str, Color32); 6] = [
-        (Icon::Images, "Images", AMBER),
-        (Icon::Documents, "Documents", Color32::from_rgb(36, 87, 168)),
-        (
-            Icon::Folders,
-            "Fichiers et dossiers",
-            Color32::from_rgb(122, 62, 157),
-        ),
-        (
-            Icon::Films,
-            "Vidéo et audio",
-            Color32::from_rgb(168, 41, 103),
-        ),
-        (
-            Icon::Sync,
-            "Synchronisation",
-            Color32::from_rgb(11, 107, 82),
-        ),
-        (Icon::Security, "Sécurité", ALERT),
+    pub const ALL: [(Icon, &'static str); 6] = [
+        (Icon::Images, "Images"),
+        (Icon::Documents, "Documents"),
+        (Icon::Folders, "Fichiers et dossiers"),
+        (Icon::Films, "Vidéo et audio"),
+        (Icon::Sync, "Synchronisation"),
+        (Icon::Security, "Sécurité"),
     ];
 
-    /// Icône et couleur d'une rubrique, d'après son nom.
-    pub fn of(group: &str) -> Option<(Icon, Color32)> {
-        let found = Self::ALL.iter().find(|(_, name, _)| *name == group);
-        found.map(|(icon, _, color)| (*icon, *color))
+    pub fn color(self) -> Color32 {
+        match self {
+            Icon::Images => colors().amber,
+            Icon::Documents => colors().blue,
+            Icon::Folders => colors().purple,
+            Icon::Films => colors().pink,
+            Icon::Sync => colors().leaf,
+            Icon::Security => colors().alert,
+        }
+    }
+
+    /// Icône d'une rubrique, d'après son nom.
+    pub fn of(group: &str) -> Option<Icon> {
+        let found = Self::ALL.iter().find(|(_, name)| *name == group);
+        found.map(|(icon, _)| *icon)
     }
 
     /// Tracés dans un carré de 24 unités.
@@ -402,5 +550,63 @@ pub fn app_icon() -> egui::IconData {
         width: picture.width(),
         height: picture.height(),
         rgba: picture.into_raw(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Contraste entre deux couleurs, de 1 à 21 (WCAG).
+    fn contrast(one: Color32, other: Color32) -> f32 {
+        let light = |color: Color32| {
+            let [r, g, b, _] = egui::Rgba::from(color).to_array();
+            0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05
+        };
+        let (one, other) = (light(one), light(other));
+        one.max(other) / one.min(other)
+    }
+
+    #[test]
+    fn textes_lisibles_dans_chaque_theme() {
+        for (name, colors) in [("clair", &LIGHT), ("sombre", &DARK)] {
+            for ground in [colors.surface, colors.ground, colors.drop, colors.panel] {
+                for text in [colors.ink, colors.grey, colors.sea, colors.alert] {
+                    let ratio = contrast(text, ground);
+                    assert!(ratio >= 4.5, "{name} : {text:?} sur {ground:?}, {ratio}");
+                }
+            }
+            for fill in [colors.sea, colors.pressed, colors.alert, colors.amber] {
+                let ratio = contrast(colors.on, fill);
+                assert!(ratio >= 4.5, "{name} : texte sur {fill:?}, {ratio}");
+            }
+        }
+    }
+
+    #[test]
+    fn palette_du_theme_choisi() {
+        let ctx = Context::default();
+        install(&ctx);
+        let shown = |preference: ThemePreference, system| {
+            ctx.set_theme(preference);
+            let input = egui::RawInput {
+                system_theme: system,
+                ..Default::default()
+            };
+            let mut ink = None;
+            let output = ctx.run_ui(input, |ui| {
+                follow(ui.ctx());
+                // Les éléments d'egui suivent le même thème que les nôtres.
+                assert_eq!(ui.visuals().override_text_color, Some(colors().ink));
+                ink = Some(colors().ink);
+            });
+            output.drop_without_applying_deltas();
+            ink.unwrap()
+        };
+        let (light, dark) = (Some(Theme::Light), Some(Theme::Dark));
+        assert_eq!(shown(ThemePreference::Dark, light), DARK.ink);
+        assert_eq!(shown(ThemePreference::Light, dark), LIGHT.ink);
+        assert_eq!(shown(ThemePreference::System, dark), DARK.ink);
+        assert_eq!(shown(ThemePreference::System, light), LIGHT.ink);
     }
 }

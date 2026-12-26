@@ -7,7 +7,7 @@ use eframe::egui::{
 
 use super::catalog::about;
 use super::parts::{paint, shape};
-use super::theme::{self, focus, Icon, GREY, SEA, WHITE};
+use super::theme::{self, colors, focus, Icon};
 use crate::core::browser::sections;
 use crate::core::launcher::Entry;
 
@@ -127,7 +127,7 @@ fn matching(entries: &'static [Entry], wanted: &[String]) -> Vec<(&'static Entry
     }
     let mut found = Vec::new();
     for (group, tools) in sections(entries) {
-        let color = Icon::of(group).map_or(SEA, |(_, color)| color);
+        let color = Icon::of(group).map_or(colors().sea, Icon::color);
         for entry in tools {
             if let Some(distance) = distance(entry, wanted) {
                 found.push((distance, (entry, color)));
@@ -164,8 +164,8 @@ pub fn field(ui: &mut Ui, query: &mut String, rect: Rect) -> bool {
     theme::typing(ui);
     let edit = TextEdit::singleline(query)
         .id(id)
-        .hint_text(RichText::new(NAME).color(GREY))
-        .background_color(WHITE)
+        .hint_text(RichText::new(NAME).color(colors().grey))
+        .background_color(colors().surface)
         .margin(Margin {
             left: 36,
             right: 34,
@@ -177,14 +177,18 @@ pub fn field(ui: &mut Ui, query: &mut String, rect: Rect) -> bool {
     response.widget_info(|| WidgetInfo::labeled(Role::TextInput, true, NAME));
     let shown = response.rect;
     let glass = shown.left_center() + vec2(20.0, 0.0);
-    paint(ui, shape::SEARCH, glass, 18.0, GREY);
+    paint(ui, shape::SEARCH, glass, 18.0, colors().grey);
     let entered = response.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
     if !query.is_empty() {
         let center = shown.right_center() - vec2(18.0, 0.0);
         let place = Rect::from_center_size(center, vec2(24.0, 24.0));
         let cross = ui.interact(place, id.with("effacer"), Sense::click());
         cross.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Effacer la recherche"));
-        let color = if cross.hovered() { SEA } else { GREY };
+        let color = if cross.hovered() {
+            colors().sea
+        } else {
+            colors().grey
+        };
         paint(ui, shape::CROSS, center, 16.0, color);
         focus(ui, &cross, 4);
         if cross.on_hover_cursor(CursorIcon::PointingHand).clicked() {

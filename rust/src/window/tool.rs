@@ -14,9 +14,7 @@ use eframe::egui::{
 
 use super::parts::{cell, figure, files, grouped, paint, segments, shape};
 use super::report::{bottom, framed, sorted_table, stop_bar, table, verdict, watching, Name};
-use super::theme::{
-    self, bar, button, card, focus, link, strong, ALERT, AMBER, EDGE, GREY, INK, PANEL, SEA,
-};
+use super::theme::{self, bar, button, card, colors, focus, link, strong};
 use crate::core::format::{format_duration, format_size_short};
 use crate::core::process::{open_folder, show_file};
 use crate::core::screen::{Line, BAD, GOOD, MUTED, RULE, SUN};
@@ -207,13 +205,13 @@ impl Job {
                 ui.horizontal(|ui| {
                     ui.set_height(22.0);
                     let text = format!("{} : {}", gauge.label, gauge.count);
-                    ui.label(RichText::new(text).color(GREY));
+                    ui.label(RichText::new(text).color(colors().grey));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.label(strong(&gauge.left, 15.0));
                     });
                 });
                 let size = vec2(ui.available_width(), 14.0);
-                bar(ui, gauge.ratio as f32, size, SEA);
+                bar(ui, gauge.ratio as f32, size, colors().sea);
                 current(ui, &gauge.item);
                 return;
             }
@@ -225,9 +223,9 @@ impl Job {
             ui.label(strong(text, 20.0));
             if work.total > 0 {
                 let text = format!("{} sur {}", work.done, work.total);
-                ui.label(RichText::new(text).color(GREY));
+                ui.label(RichText::new(text).color(colors().grey));
                 let ratio = work.done as f32 / work.total as f32;
-                bar(ui, ratio, vec2(ui.available_width(), 14.0), SEA);
+                bar(ui, ratio, vec2(ui.available_width(), 14.0), colors().sea);
             }
             current(ui, &work.current);
         });
@@ -276,10 +274,10 @@ impl Job {
     fn name(&self, way: Way) -> Name<'static> {
         let words = &self.words;
         match way {
-            Way::Kept => (shape::SHIELD, words.kept.0, SEA),
-            Way::Skipped => (shape::EYE, words.skipped.0, GREY),
-            Way::Failed => (shape::WARNING, words.failed.0, ALERT),
-            _ => (shape::CHECK, words.done.0, SEA),
+            Way::Kept => (shape::SHIELD, words.kept.0, colors().sea),
+            Way::Skipped => (shape::EYE, words.skipped.0, colors().grey),
+            Way::Failed => (shape::WARNING, words.failed.0, colors().alert),
+            _ => (shape::CHECK, words.done.0, colors().sea),
         }
     }
 
@@ -364,9 +362,9 @@ impl Job {
         let done = work.count(Way::Done);
         let warned = failed > 0 || state.finished.is_some_and(|code| code != 0);
         let (mark, color) = if warned {
-            (shape::WARNING, AMBER)
+            (shape::WARNING, colors().amber)
         } else {
-            (shape::CHECK, SEA)
+            (shape::CHECK, colors().sea)
         };
         if let (false, Some((title, detail))) = (self.stopped, &work.verdict) {
             return (title.clone(), detail.clone(), mark, color);
@@ -410,7 +408,12 @@ impl Job {
             let last = || state.items.iter().rev().find_map(Item::text);
             let cause = work.failure.clone().or_else(last).unwrap_or_default();
             let cause = cause.trim_start_matches(|letter: char| !letter.is_alphanumeric());
-            return ("Impossible de terminer".into(), cause.into(), mark, ALERT);
+            return (
+                "Impossible de terminer".into(),
+                cause.into(),
+                mark,
+                colors().alert,
+            );
         }
         if done == 0 {
             let detail = match work.count(Way::Skipped) {
@@ -444,8 +447,8 @@ impl Drop for Job {
 /// Élément en cours, avec un signe d'activité.
 fn current(ui: &mut Ui, text: &str) {
     ui.horizontal(|ui| {
-        ui.add(egui::Spinner::new().size(16.0).color(SEA));
-        ui.add(egui::Label::new(RichText::new(text).color(GREY)).truncate());
+        ui.add(egui::Spinner::new().size(16.0).color(colors().sea));
+        ui.add(egui::Label::new(RichText::new(text).color(colors().grey)).truncate());
     });
 }
 
@@ -471,9 +474,9 @@ fn weights(ui: &mut Ui, shares: &[Share], total: u64) {
                 let label = format!("Ouvrir {}", share.name);
                 response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));
                 if response.hovered() {
-                    ui.painter().rect_filled(rect, 6, theme::GROUND);
+                    ui.painter().rect_filled(rect, 6, colors().ground);
                 }
-                let line = Stroke::new(1.0, theme::FAINT);
+                let line = Stroke::new(1.0, colors().faint);
                 ui.painter().hline(rect.x_range(), rect.bottom(), line);
                 let ratio = share.size as f32 / total.max(1) as f32;
                 let right = rect.right() - 8.0;
@@ -483,7 +486,13 @@ fn weights(ui: &mut Ui, shares: &[Share], total: u64) {
                     Some(_) => shape::FOLDER,
                     None => shape::FILE,
                 };
-                paint(ui, mark, pos2(left + 9.0, rect.center().y), 18.0, SEA);
+                paint(
+                    ui,
+                    mark,
+                    pos2(left + 9.0, rect.center().y),
+                    18.0,
+                    colors().sea,
+                );
                 let area = |from: f32, to: f32| {
                     Rect::from_min_max(pos2(from, rect.top()), pos2(to, rect.bottom()))
                 };
@@ -492,23 +501,41 @@ fn weights(ui: &mut Ui, shares: &[Share], total: u64) {
                 } else {
                     FontId::proportional(14.0)
                 };
-                cell(ui, area(left + 28.0, middle - 12.0), &share.name, font, INK);
+                cell(
+                    ui,
+                    area(left + 28.0, middle - 12.0),
+                    &share.name,
+                    font,
+                    colors().ink,
+                );
                 let track = Rect::from_min_max(
                     pos2(middle, rect.center().y - 5.0),
                     pos2(right - 200.0, rect.center().y + 5.0),
                 );
-                ui.painter().rect_filled(track, 3, PANEL);
+                ui.painter().rect_filled(track, 3, colors().panel);
                 let filled = track.with_max_x(track.left() + track.width() * ratio.min(1.0));
-                ui.painter().rect_filled(filled, 3, SEA);
+                ui.painter().rect_filled(filled, 3, colors().sea);
                 let size = format_size_short(share.size);
                 let bold = theme::strong_font(14.0);
-                cell(ui, area(right - 188.0, right - 104.0), &size, bold, INK);
+                cell(
+                    ui,
+                    area(right - 188.0, right - 104.0),
+                    &size,
+                    bold,
+                    colors().ink,
+                );
                 let detail = match share.files {
                     Some(count) => files(count as usize),
                     None => format!("{:.0} %", ratio * 100.0),
                 };
                 let plain = FontId::proportional(13.0);
-                cell(ui, area(right - 100.0, right), &detail, plain, GREY);
+                cell(
+                    ui,
+                    area(right - 100.0, right),
+                    &detail,
+                    plain,
+                    colors().grey,
+                );
                 focus(ui, &response, 6);
                 if response.on_hover_cursor(CursorIcon::PointingHand).clicked() {
                     let _ = if share.files.is_some() {
@@ -571,12 +598,12 @@ fn path_in(line: &str) -> Option<PathBuf> {
 
 fn color(color: Color) -> Color32 {
     match color {
-        SUN => AMBER,
-        GOOD => SEA,
-        BAD => ALERT,
-        MUTED => GREY,
-        RULE => EDGE,
-        _ => INK,
+        SUN => colors().amber,
+        GOOD => colors().sea,
+        BAD => colors().alert,
+        MUTED => colors().grey,
+        RULE => colors().edge,
+        _ => colors().ink,
     }
 }
 
@@ -614,9 +641,10 @@ fn row(ui: &mut Ui, left: LayoutJob, right: Option<LayoutJob>) {
     let (rect, response) = ui.allocate_exact_size(vec2(room, height), Sense::hover());
     response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &text));
     if ui.is_rect_visible(rect) {
-        ui.painter().galley(rect.min, left, INK);
+        ui.painter().galley(rect.min, left, colors().ink);
         if let Some(right) = right {
-            ui.painter().galley(rect.min + vec2(start, 0.0), right, INK);
+            ui.painter()
+                .galley(rect.min + vec2(start, 0.0), right, colors().ink);
         }
     }
 }
@@ -657,7 +685,7 @@ fn transcript(ui: &mut Ui, state: &State) {
     let skipped = state.items.len().saturating_sub(SHOWN_ITEMS);
     if skipped > 0 {
         let text = format!("{skipped} lignes plus anciennes ne sont pas affichées.");
-        ui.label(RichText::new(text).color(GREY));
+        ui.label(RichText::new(text).color(colors().grey));
     }
     ui.spacing_mut().interact_size.y = 0.0;
     for item in &state.items[skipped..] {
@@ -677,10 +705,14 @@ fn transcript(ui: &mut Ui, state: &State) {
 fn question(ui: &mut Ui, ask: &Ask, text: &mut String, wish: &mut Option<Wish>) {
     let hovered = ask.place != Place::None && theme::is_dropping(ui);
     Frame::new()
-        .fill(PANEL)
+        .fill(colors().panel)
         .stroke(egui::Stroke::new(
             2.0,
-            if hovered { SEA } else { Color32::TRANSPARENT },
+            if hovered {
+                colors().sea
+            } else {
+                Color32::TRANSPARENT
+            },
         ))
         .corner_radius(12)
         .inner_margin(Margin::symmetric(22, 18))
@@ -688,7 +720,7 @@ fn question(ui: &mut Ui, ask: &Ask, text: &mut String, wish: &mut Option<Wish>) 
             ui.set_width(ui.available_width());
             ui.label(strong(&ask.label, 20.0));
             if !ask.hint.is_empty() {
-                ui.label(RichText::new(&ask.hint).color(GREY));
+                ui.label(RichText::new(&ask.hint).color(colors().grey));
             }
             ui.add_space(8.0);
             if ask.choices.is_empty() {
@@ -698,7 +730,7 @@ fn question(ui: &mut Ui, ask: &Ask, text: &mut String, wish: &mut Option<Wish>) 
             }
             if let Some(error) = &ask.error {
                 ui.add_space(4.0);
-                ui.label(RichText::new(error).color(ALERT));
+                ui.label(RichText::new(error).color(colors().alert));
             }
         });
 }
@@ -779,8 +811,8 @@ fn entry(ui: &mut Ui, ask: &Ask, text: &mut String, wish: &mut Option<Wish>) {
         theme::typing(ui);
         let field = ui.add(
             egui::TextEdit::singleline(text)
-                .hint_text(RichText::new(hint).color(GREY))
-                .background_color(theme::WHITE)
+                .hint_text(RichText::new(hint).color(colors().grey))
+                .background_color(colors().surface)
                 .margin(Margin::symmetric(12, 11))
                 .desired_width(width),
         );

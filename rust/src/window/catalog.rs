@@ -6,7 +6,7 @@ use eframe::egui::{
 };
 
 use super::parts::{help, paint, shape};
-use super::theme::{focus, strong, FAINT, GREY, GROUND, SEA, WHITE};
+use super::theme::{colors, focus, strong};
 use crate::core::launcher::Entry;
 
 const HEIGHT: f32 = 178.0;
@@ -151,8 +151,19 @@ pub fn grid(ui: &mut Ui, tools: &[(&'static Entry, Color32)]) -> Option<&'static
                 let (rect, response) = ui.allocate_exact_size(vec2(width, HEIGHT), Sense::click());
                 response.widget_info(|| WidgetInfo::labeled(Role::Button, true, entry.label));
                 let hovered = response.hovered();
-                let edge = Stroke::new(1.0, if hovered { SEA } else { FAINT });
-                let fill = if hovered { GROUND } else { WHITE };
+                let edge = Stroke::new(
+                    1.0,
+                    if hovered {
+                        colors().sea
+                    } else {
+                        colors().faint
+                    },
+                );
+                let fill = if hovered {
+                    colors().ground
+                } else {
+                    colors().surface
+                };
                 ui.painter().rect(rect, 12, fill, edge, StrokeKind::Inside);
                 focus(ui, &response, 12);
                 let clicked = response.on_hover_cursor(CursorIcon::PointingHand).clicked();
@@ -180,7 +191,7 @@ fn tile(ui: &mut Ui, entry: &Entry, color: Color32, rect: Rect) {
     let ui = &mut ui.new_child(UiBuilder::new().max_rect(below).layout(layout));
     ui.spacing_mut().item_spacing.y = 2.0;
     ui.add(Label::new(strong(entry.label, 15.5)).truncate());
-    let detail = RichText::new(entry.detail).size(13.0).color(GREY);
+    let detail = RichText::new(entry.detail).size(13.0).color(colors().grey);
     ui.add(Label::new(detail).wrap());
     ui.add_space(4.0);
     let example = RichText::new(format!("Exemple : {example}")).size(13.0);

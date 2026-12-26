@@ -8,7 +8,7 @@ use eframe::egui::{
 };
 
 use super::parts::{cell, icon, paint, shape};
-use super::theme::{button, strong, strong_font, FAINT, GREY, GROUND, INK, SEA, WHITE};
+use super::theme::{button, colors, strong, strong_font};
 use crate::core::format::format_duration;
 use crate::core::stage::{self, Deed, Way, Work};
 
@@ -45,7 +45,7 @@ pub fn stop_bar(ui: &mut Ui, text: &str) {
                 } else {
                     text
                 };
-                ui.label(RichText::new(text).size(14.0).color(GREY));
+                ui.label(RichText::new(text).size(14.0).color(colors().grey));
             });
         });
     });
@@ -53,7 +53,7 @@ pub fn stop_bar(ui: &mut Ui, text: &str) {
 
 pub fn framed(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
     Frame::new()
-        .stroke(Stroke::new(1.0, FAINT))
+        .stroke(Stroke::new(1.0, colors().faint))
         .corner_radius(14)
         .inner_margin(Margin::symmetric(24, 20))
         .show(ui, |ui| {
@@ -68,11 +68,11 @@ pub fn verdict(ui: &mut Ui, heading: &str, detail: &str, mark: &'static str, col
         ui.spacing_mut().item_spacing.x = 16.0;
         let (rect, _) = ui.allocate_exact_size(vec2(48.0, 48.0), Sense::hover());
         ui.painter().circle_filled(rect.center(), 24.0, color);
-        paint(ui, mark, rect.center(), 28.0, WHITE);
+        paint(ui, mark, rect.center(), 28.0, colors().on);
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             ui.label(strong(heading, 20.0));
-            ui.label(RichText::new(detail).color(GREY));
+            ui.label(RichText::new(detail).color(colors().grey));
         });
     });
 }
@@ -110,14 +110,14 @@ pub fn table<'a>(
     ui.spacing_mut().item_spacing.y = 0.0;
     let width = ui.available_width();
     let (rect, _) = ui.allocate_exact_size(vec2(width, 32.0), Sense::hover());
-    ui.painter().rect_filled(rect, 8, GROUND);
+    ui.painter().rect_filled(rect, 8, colors().ground);
     let (first, middle, last) = split(rect);
     for (rect, text) in [
         (first, "Résultat"),
         (middle, "Fichier"),
         (last, "Explication"),
     ] {
-        cell(ui, rect, text, strong_font(13.0), GREY);
+        cell(ui, rect, text, strong_font(13.0), colors().grey);
     }
     ScrollArea::vertical()
         .auto_shrink(false)
@@ -125,7 +125,7 @@ pub fn table<'a>(
             for row in rows {
                 let deed = deed(row);
                 let (rect, _) = ui.allocate_exact_size(vec2(width, ROW), Sense::hover());
-                let line = Stroke::new(1.0, FAINT);
+                let line = Stroke::new(1.0, colors().faint);
                 ui.painter().hline(rect.x_range(), rect.bottom(), line);
                 let (first, middle, last) = split(rect);
                 let (mark, text, color) = name(deed.way);
@@ -138,9 +138,9 @@ pub fn table<'a>(
                     middle,
                     &deed.path.replace('/', "\\"),
                     plain.clone(),
-                    INK,
+                    colors().ink,
                 );
-                cell(ui, last, &deed.note, plain, GREY);
+                cell(ui, last, &deed.note, plain, colors().grey);
             }
         });
 }
@@ -149,7 +149,7 @@ pub fn table<'a>(
 pub fn watching(ui: &mut Ui, work: &Work, detail: &str) {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 14.0;
-        icon(ui, shape::LOOP, 34.0, SEA);
+        icon(ui, shape::LOOP, 34.0, colors().sea);
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             ui.label(strong("Surveillance en cours", 20.0));
@@ -163,7 +163,7 @@ pub fn watching(ui: &mut Ui, work: &Work, detail: &str) {
                 ),
                 _ => detail.into(),
             };
-            ui.label(RichText::new(text).color(GREY));
+            ui.label(RichText::new(text).color(colors().grey));
         });
     });
 }

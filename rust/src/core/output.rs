@@ -82,6 +82,15 @@ pub fn choose(folder: Option<&Path>) -> io::Result<()> {
     set("results", json!(folder.map(Path::to_string_lossy)))
 }
 
+/// Thème de la fenêtre, tel qu'il est enregistré.
+pub fn theme() -> Option<String> {
+    read()["theme"].as_str().map(String::from)
+}
+
+pub fn set_theme(theme: &str) -> io::Result<()> {
+    set("theme", json!(theme))
+}
+
 /// Sous-dossier de l'outil, si les résultats sont réunis.
 pub fn folder(task: &str) -> Option<PathBuf> {
     if !stage::windowed() {

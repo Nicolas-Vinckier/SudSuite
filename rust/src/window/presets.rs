@@ -12,7 +12,7 @@ use eframe::egui::{
 };
 use serde_json::{json, Map, Value};
 
-use super::theme::{self, focus, link, strong_font, ALERT, EDGE, GREY, PANEL, SEA, WHITE};
+use super::theme::{self, colors, focus, link, strong_font};
 use crate::core::files::atomic_write_json;
 use crate::core::install::settings_file;
 
@@ -221,7 +221,7 @@ impl Presets {
         }
         self.ask(ui, values);
         if let Some(error) = &self.error {
-            ui.add(egui::Label::new(RichText::new(error).color(ALERT)).wrap());
+            ui.add(egui::Label::new(RichText::new(error).color(colors().alert)).wrap());
         }
         if let Some(preset) = &chosen {
             self.last.clone_from(&preset.name);
@@ -242,10 +242,10 @@ impl Presets {
                         .scope(|ui| {
                             theme::typing(ui);
                             let width = ui.available_width().min(270.0) - 24.0;
-                            let hint = RichText::new("Web 1920 px WebP").color(GREY);
+                            let hint = RichText::new("Web 1920 px WebP").color(colors().grey);
                             ui.add(
                                 TextEdit::singleline(name)
-                                    .background_color(WHITE)
+                                    .background_color(colors().surface)
                                     .margin(Margin::symmetric(12, 9))
                                     .hint_text(hint)
                                     .char_limit(LONGEST)
@@ -295,7 +295,7 @@ impl Presets {
 
 /// Préréglage cliquable, coché s'il correspond à la page.
 fn chip(ui: &mut Ui, name: &str, on: bool) -> Response {
-    let color = if on { WHITE } else { SEA };
+    let color = if on { colors().on } else { colors().sea };
     let mut job = LayoutJob::simple_singleline(name.into(), strong_font(14.0), color);
     job.wrap = TextWrapping::truncate_at_width(ui.max_rect().width() - 28.0);
     let galley = ui.painter().layout_job(job);
@@ -303,9 +303,9 @@ fn chip(ui: &mut Ui, name: &str, on: bool) -> Response {
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     response.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, on, name));
     let (fill, edge) = match (on, response.hovered()) {
-        (true, _) => (SEA, SEA),
-        (_, true) => (PANEL, SEA),
-        _ => (WHITE, EDGE),
+        (true, _) => (colors().sea, colors().sea),
+        (_, true) => (colors().panel, colors().sea),
+        _ => (colors().surface, colors().edge),
     };
     let edge = Stroke::new(1.0, edge);
     ui.painter().rect(rect, 17, fill, edge, StrokeKind::Inside);

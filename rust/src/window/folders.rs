@@ -4,19 +4,17 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use eframe::egui::{
-    vec2, Color32, ComboBox, Context, CursorIcon, Label, Role, ScrollArea, Sense, Ui, WidgetInfo,
+    vec2, ComboBox, Context, CursorIcon, Label, Role, ScrollArea, Sense, Ui, WidgetInfo,
 };
 
 use super::parts::{
     self, facts, foot, help, paint, quoted, scheme, segments, shape, switch, Fact, Spot,
 };
-use super::theme::{self, focus, strong, SEA, WHITE};
+use super::theme::{self, colors, focus, strong};
 use super::transfer::{heading, pick, Plan, Transfer, Wish};
 use super::Screen;
 use crate::git::folder::{Request, Side};
 
-const GREEN: Color32 = Color32::from_rgb(36, 122, 101);
-const ORANGE: Color32 = Color32::from_rgb(190, 108, 20);
 const INTERVALS: [(u64, &str); 6] = [
     (10, "toutes les 10 secondes"),
     (30, "toutes les 30 secondes"),
@@ -136,14 +134,18 @@ impl Folders {
         let direction = self.direction();
         let label = format!("Changer le sens de la copie : {direction}");
         response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));
-        let fill = if response.hovered() { theme::INK } else { SEA };
+        let fill = if response.hovered() {
+            colors().ink
+        } else {
+            colors().sea
+        };
         ui.painter().circle_filled(rect.center(), 42.0, fill);
         let arrow = match self.source {
             None => shape::BOTH,
             Some(Side::Left) => shape::RIGHT,
             Some(Side::Right) => shape::LEFT,
         };
-        paint(ui, arrow, rect.center(), 40.0, WHITE);
+        paint(ui, arrow, rect.center(), 40.0, colors().on);
         focus(ui, &response, 42);
         if response.on_hover_cursor(CursorIcon::PointingHand).clicked() {
             self.source = match self.source {
@@ -155,7 +157,7 @@ impl Folders {
         ui.add_space(2.0);
         ui.add(Label::new(strong(direction, 15.0)).wrap());
         let hint = eframe::egui::RichText::new("Cliquez pour changer de sens");
-        ui.label(hint.size(13.0).color(theme::GREY));
+        ui.label(hint.size(13.0).color(colors().grey));
     }
 
     fn consequences(&self) -> [Fact; 3] {
@@ -211,13 +213,13 @@ impl Folders {
             if self.live {
                 let text = |seconds| INTERVALS.iter().find(|(known, _)| *known == seconds);
                 let current = text(self.interval).map_or("", |(_, text)| text);
-                ui.visuals_mut().widgets.inactive.weak_bg_fill = WHITE;
+                ui.visuals_mut().widgets.inactive.weak_bg_fill = colors().surface;
                 ComboBox::from_id_salt("intervalle")
                     .selected_text(current)
                     .width(200.0)
                     .show_ui(ui, |ui| {
                         for (seconds, text) in INTERVALS {
-                            ui.selectable_value(&mut self.interval, seconds, text);
+                            theme::option(ui, &mut self.interval, seconds, text);
                         }
                     });
             }
@@ -269,8 +271,8 @@ impl Folders {
                 detail: "Déposez-le ici, ou",
             };
             let spots = [
-                spot(GREEN, "Premier dossier"),
-                spot(ORANGE, "Second dossier"),
+                spot(colors().green, "Premier dossier"),
+                spot(colors().orange, "Second dossier"),
             ];
             let paths = self.paths.clone();
             let picked = scheme(ui, spots, &paths, |ui| self.middle(ui));
@@ -282,7 +284,7 @@ impl Folders {
                 }
             }
             if let Some(notice) = &self.notice {
-                ui.colored_label(theme::ALERT, notice);
+                ui.colored_label(colors().alert, notice);
             }
             ui.add_space(16.0);
             facts(ui, self.consequences());
