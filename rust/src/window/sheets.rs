@@ -64,10 +64,17 @@ fn number(choice: &Choice, key: &str, name: &str, max: u32) -> Result<Option<u32
 
 /// Où vont les résultats, pour le résumé.
 fn destination(choice: &Choice, task: &str) -> String {
-    match (choice.values.get("sortie"), output::chosen()) {
-        ("", Some(_)) => format!("dans «\u{a0}{task}\u{a0}» de votre dossier de résultats"),
-        ("", None) => "à côté des originaux".into(),
-        (folder, _) => format!("dans {}", quoted(Path::new(folder))),
+    match choice.values.get("sortie") {
+        "" => usual(task),
+        folder => format!("dans {}", quoted(Path::new(folder))),
+    }
+}
+
+/// Où vont les résultats sans autre choix.
+fn usual(task: &str) -> String {
+    match output::chosen() {
+        Some(_) => format!("dans «\u{a0}{task}\u{a0}» de votre dossier de résultats"),
+        None => "à côté des originaux".into(),
     }
 }
 
@@ -490,11 +497,12 @@ static SHEETS: &[Sheet] = &[
             if steps.is_empty() {
                 return Err("Activez au moins une transformation.".into());
             }
-            Ok(format!(
-                "Images {}, {}. {ORIGINALS}",
-                steps.join(", "),
+            let place = if choice.count > 1 {
                 destination(choice, "Images transformées")
-            ))
+            } else {
+                usual("Images transformées")
+            };
+            Ok(format!("Images {}, {place}. {ORIGINALS}", steps.join(", ")))
         },
         launch: |choice| {
             let get = |key| choice.values.get(key);
@@ -1299,7 +1307,8 @@ static SHEETS: &[Sheet] = &[
                 Input::Long("https://exemple.fr"),
                 "",
             )
-            .when(|choice| choice.values.is("type", "texte")),
+            .when(|choice| choice.values.is("type", "texte"))
+            .personal(),
             Field::new(
                 "réseau",
                 "Nom du réseau",
@@ -1307,7 +1316,8 @@ static SHEETS: &[Sheet] = &[
                 Input::Text("Livebox-1234"),
                 "",
             )
-            .when(|choice| choice.values.is("type", "wifi")),
+            .when(|choice| choice.values.is("type", "wifi"))
+            .personal(),
             Field::new(
                 "clé",
                 "Mot de passe",
@@ -1315,7 +1325,8 @@ static SHEETS: &[Sheet] = &[
                 Input::Text(""),
                 "",
             )
-            .when(|choice| choice.values.is("type", "wifi")),
+            .when(|choice| choice.values.is("type", "wifi"))
+            .personal(),
             Field::new(
                 "couleur",
                 "Couleur",
@@ -1468,6 +1479,7 @@ pub fn qr_arguments(choice: &Choice, preview: bool) -> Result<Vec<String>, Strin
 
 #[cfg(test)]
 mod tests {
+    use super::super::presets::{Preset, Settings};
     use super::*;
 
     fn defaults(sheet: &Sheet) -> Values {
@@ -1673,6 +1685,70 @@ mod tests {
         assert_eq!(run("integrity", &state, &check), (1, 2));
         assert_eq!(run("sorting", &photos, &[("action", "remettre")]), (0, 0));
         assert!(photos.join("IMG_20260714_1.png").is_file());
+    }
+
+    #[test]
+    fn prereglage_retrouve() {
+        let sheet = find("master").unwrap();
+        let mut values = defaults(sheet);
+        for (key, value) in [
+            ("redimensionner", "o"),
+            ("largeur", "1920"),
+            ("convertir", "o"),
+        ] {
+            values.set(key, value);
+        }
+        let web = Preset::new("Web 1920 px WebP", sheet.settings(&values));
+        let matches = |values: &Values, count| {
+            let sources = &[];
+            sheet.matches(
+                &Choice {
+                    values,
+                    sources,
+                    count,
+                },
+                &web,
+            )
+        };
+        let mut other = defaults(sheet);
+        assert!(matches(&values, 2) && !matches(&other, 2));
+        sheet.apply(&web, &mut other);
+        assert!(matches(&other, 2));
+        assert_eq!(sheet.settings(&other), sheet.settings(&values));
+        // Le dossier de sortie est masqué pour une image seule : il ne compte pas.
+        other.set("sortie", "D:\\Ailleurs");
+        assert!(!matches(&other, 2) && matches(&other, 1));
+    }
+
+    #[test]
+    fn prereglage_incomplet_ou_perime() {
+        let sheet = find("master").unwrap();
+        let mut values = defaults(sheet);
+        values.set("largeur", "800");
+        let old: Settings = [("format", "99"), ("qualité", "0"), ("alléger", "oui")]
+            .map(|(key, value)| (key.to_string(), value.to_string()))
+            .into();
+        sheet.apply(&Preset::new("Vieux", old), &mut values);
+        assert_eq!(sheet.settings(&values), sheet.settings(&defaults(sheet)));
+    }
+
+    /// Le mot de passe du Wi-Fi ne doit pas finir en clair dans les réglages.
+    #[test]
+    fn prereglage_sans_contenu_personnel() {
+        let sheet = find("qr").unwrap();
+        let mut values = defaults(sheet);
+        for key in ["contenu", "réseau", "clé"] {
+            values.set(key, "secret");
+        }
+        values.set("couleur", "#102030");
+        let saved = sheet.settings(&values);
+        assert!(!saved.values().any(|value| value == "secret"));
+        let mut other = defaults(sheet);
+        other.set("clé", "autre");
+        sheet.apply(&Preset::new("Affiche", saved), &mut other);
+        assert!(other.is("couleur", "#102030") && other.is("clé", "autre"));
+        // Un seul réglage : rien à enregistrer.
+        assert!(sheet.has_presets() && !find("convert").unwrap().has_presets());
     }
 
     #[test]

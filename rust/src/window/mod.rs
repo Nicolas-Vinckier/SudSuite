@@ -5,6 +5,7 @@ mod compress;
 mod folders;
 mod form;
 mod parts;
+mod presets;
 mod removal;
 mod report;
 mod repos;

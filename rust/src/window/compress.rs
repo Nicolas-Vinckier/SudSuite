@@ -11,6 +11,8 @@ use eframe::egui::{
 };
 use image::RgbaImage;
 
+use super::parts::help;
+use super::presets::{self, Preset, Presets, Settings as Values};
 use super::theme::{
     self, back, bar, button, choices, name, strong, title, ALERT, EDGE, FAINT, GREY, INK, PANEL,
     SEA, WHITE,
@@ -28,6 +30,8 @@ const NAME: &str = "Alléger des images";
 /// Sous-dossier des résultats, s'ils sont réunis.
 const TASK: &str = "Images allégées";
 const COLUMN: f32 = 270.0;
+/// Place gardée sous les réglages pour le bouton et son explication.
+const FOOT: f32 = 130.0;
 
 /// Images trouvées dans ce que l'utilisateur a choisi.
 struct Selection {
@@ -80,6 +84,7 @@ pub struct Compress {
     lossy: bool,
     quality: u8,
     webp: bool,
+    presets: Presets,
     trials: Trials,
     pictures: Option<Pictures>,
     detail: bool,
@@ -100,6 +105,7 @@ impl Compress {
             lossy: true,
             quality: 80,
             webp: true,
+            presets: Presets::new("compressor"),
             trials: Trials::new(true, move || wake.request_repaint()),
             pictures: None,
             detail: false,
@@ -114,14 +120,22 @@ impl Compress {
     }
 
     fn settings(&self) -> Settings {
-        if self.lossy {
-            Settings::Lossy {
-                quality: self.quality,
-                webp: self.webp,
-            }
-        } else {
-            Settings::Lossless
-        }
+        settings(self.lossy, self.quality, self.webp)
+    }
+
+    fn values(&self) -> Values {
+        let flag = |on| if on { "o" } else { "n" };
+        [
+            ("perte", flag(self.lossy).to_string()),
+            ("qualité", self.quality.to_string()),
+            ("webp", flag(self.webp).to_string()),
+        ]
+        .map(|(key, value)| (key.to_string(), value))
+        .into()
+    }
+
+    fn apply(&mut self, preset: &Preset) {
+        (self.lossy, self.quality, self.webp) = recall(preset);
     }
 
     /// Cherche les images en arrière-plan : un dossier peut en contenir beaucoup.
@@ -348,7 +362,10 @@ impl Compress {
         right.min.x = area.max.x - COLUMN;
         ui.scope_builder(UiBuilder::new().max_rect(left), |ui| self.preview(ui));
         ui.scope_builder(UiBuilder::new().max_rect(right), |ui| {
-            self.options(ui);
+            let room = (ui.available_height() - FOOT).max(80.0);
+            egui::ScrollArea::vertical()
+                .max_height(room)
+                .show(ui, |ui| self.options(ui));
             ui.with_layout(Layout::bottom_up(Align::Center), |ui| {
                 let text = format!("Alléger {}", images(count));
                 if button(ui, &text, true, vec2(COLUMN, 50.0)).clicked() {
@@ -377,6 +394,20 @@ impl Compress {
     }
 
     fn options(&mut self, ui: &mut Ui) {
+        ui.horizontal(|ui| {
+            ui.label(strong(presets::LABEL, 15.0));
+            help(ui, presets::HELP);
+        });
+        let now = self.settings();
+        let same = |preset: &Preset| {
+            let (lossy, quality, webp) = recall(preset);
+            settings(lossy, quality, webp) == now
+        };
+        let values = self.values();
+        if let Some(preset) = self.presets.show(ui, same, || values) {
+            self.apply(&preset);
+        }
+        ui.add_space(8.0);
         ui.label(strong("Mode", 15.0));
         choices(ui, |ui| {
             ui.radio_value(&mut self.lossy, false, "Sans perte");
@@ -386,7 +417,8 @@ impl Compress {
             ui.label(RichText::new("L'image reste identique.").color(GREY));
             return;
         }
-        ui.add_space(14.0);
+        choices(ui, |ui| ui.checkbox(&mut self.webp, "Convertir en WebP"));
+        ui.add_space(8.0);
         let label = ui.label(strong(format!("Qualité : {} sur 100", self.quality), 15.0));
         ui.spacing_mut().slider_width = COLUMN - 4.0;
         ui.add(egui::Slider::new(&mut self.quality, 1..=100).show_value(false))
@@ -394,8 +426,6 @@ impl Compress {
         let (risk, description) = quality_risk(self.quality);
         ui.label(strong(format!("Risque {}", risk.to_lowercase()), 15.0));
         ui.label(RichText::new(description).color(GREY));
-        ui.add_space(8.0);
-        choices(ui, |ui| ui.checkbox(&mut self.webp, "Convertir en WebP"));
     }
 
     fn preview(&mut self, ui: &mut Ui) {
@@ -465,6 +495,25 @@ impl Compress {
             });
         });
     }
+}
+
+fn settings(lossy: bool, quality: u8, webp: bool) -> Settings {
+    if lossy {
+        Settings::Lossy { quality, webp }
+    } else {
+        Settings::Lossless
+    }
+}
+
+/// Perte, qualité et WebP d'un préréglage ; une valeur absente ou inconnue
+/// redevient celle de départ.
+fn recall(preset: &Preset) -> (bool, u8, bool) {
+    let quality = preset.get("qualité").and_then(|value| value.parse().ok());
+    (
+        preset.get("perte") != Some("n"),
+        quality.filter(|one| (1..=100).contains(one)).unwrap_or(80),
+        preset.get("webp") != Some("n"),
+    )
 }
 
 /// Dessine l'avant à gauche de la séparation et l'après à droite.
