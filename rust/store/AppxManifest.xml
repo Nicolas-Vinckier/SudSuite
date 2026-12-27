@@ -32,19 +32,8 @@
         BackgroundColor="transparent"
         Square150x150Logo="Assets\Square150x150Logo.png"
         Square44x44Logo="Assets\Square44x44Logo.png" />
-    </Application>
-
-    <!-- La commande « sudsuite » du terminal, absente du menu Démarrer. -->
-    <Application Id="Terminal" Executable="sudsuite.exe" EntryPoint="Windows.FullTrustApplication"
-      desktop4:Subsystem="console" desktop4:SupportsMultipleInstances="true">
-      <uap:VisualElements
-        AppListEntry="none"
-        DisplayName="SudSuite (terminal)"
-        Description="Les outils de SudSuite dans un terminal"
-        BackgroundColor="transparent"
-        Square150x150Logo="Assets\Square150x150Logo.png"
-        Square44x44Logo="Assets\Square44x44Logo.png" />
       <Extensions>
+        <!-- La commande « sudsuite » du terminal. Le Store refuse une seconde application cachée. -->
         <uap5:Extension Category="windows.appExecutionAlias" Executable="sudsuite.exe" EntryPoint="Windows.FullTrustApplication">
           <uap5:AppExecutionAlias desktop4:Subsystem="console">
             <uap5:ExecutionAlias Alias="sudsuite.exe" />
