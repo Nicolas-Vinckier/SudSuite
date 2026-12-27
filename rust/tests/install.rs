@@ -177,3 +177,43 @@ fn fenetre_installee_comme_une_application() {
         .args(["delete", &format!("HKCU\\{key}"), "/f"])
         .output();
 }
+
+#[test]
+fn version_du_store() {
+    let folder = Folder::new("store");
+    let key = format!("{KEY}Store{}", std::process::id());
+    let run = |program: &str, arguments: &[&str]| {
+        let output = Command::new(program)
+            .args(arguments)
+            .env("LOCALAPPDATA", &folder.path)
+            .env("USERPROFILE", &folder.path)
+            .env("SUDSUITE_DATA_DIR", folder.path.join("données"))
+            .env("SUDSUITE_TEST_FOLDERS", &folder.path)
+            .env("SUDSUITE_TEST_KEY", &key)
+            .env("SUDSUITE_TEST_UNINSTALL", format!("{key}\\Application"))
+            .env("SUDSUITE_TEST_STORE", "1")
+            .output()
+            .unwrap();
+        let text = String::from_utf8([output.stdout, output.stderr].concat()).unwrap();
+        (output.status.code(), text)
+    };
+    let command = env!("CARGO_BIN_EXE_sudsuite");
+    let window = env!("CARGO_BIN_EXE_sudsuite-fenetre");
+    // Windows s'occupe des mises à jour, même depuis le dépôt.
+    let (code, text) = run(command, &["update"]);
+    assert_eq!(code, Some(0), "{text}");
+    assert!(text.contains("Microsoft Store") && !text.contains("git pull"));
+    // Rien n'est copié dans le profil, ni écrit dans le registre.
+    for (program, arguments) in [
+        (command, &["install"][..]),
+        (command, &["uninstall"]),
+        (window, &["--install"]),
+        (window, &["--uninstall", "--quiet"]),
+        (window, &["--uninstall", "--quiet", "--all"]),
+    ] {
+        let (code, text) = run(program, arguments);
+        assert_eq!(code, Some(1), "{arguments:?} {text}");
+        assert!(text.contains("Microsoft Store"), "{arguments:?} {text}");
+    }
+    assert!(!folder.path.join("Programs").exists() && !registry(&key).contains("Programs"));
+}

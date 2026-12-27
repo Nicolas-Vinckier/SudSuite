@@ -30,6 +30,7 @@ cargo build --release                                 # crée les .exe dans targ
 | `media/`, `git/`, `security/` | outils de chaque catégorie |
 | `../assets/` | logo (`logo.svg`), icône et sa version simplifiée pour les petites tailles ; `sudsuite.ico` en est tiré et `build.rs` l'ajoute aux `.exe` |
 | `window/` | version fenêtre : accueil, écran commun aux outils, « Alléger des images » |
+| `../store/` | paquet Microsoft Store : manifeste, logos et script de construction |
 
 Les tests d'ensemble sont dans `rust/tests/`.
 
@@ -148,3 +149,44 @@ git push origin v1.2.3
 
 Pour un essai sans publier : onglet **Actions** > **Programme Windows** > **Run workflow**. Les
 fichiers sont ensuite en bas de la page de l'exécution, sous « Artifacts ».
+
+## 🏪 Microsoft Store
+
+Le Store signe lui-même les paquets MSIX, gratuitement : c'est la version qui passe le Contrôle
+intelligent des applications. Le même workflow prépare ce paquet, l'installe et essaie la commande
+`sudsuite`, puis le propose sous « Artifacts » (`sudsuite-store`). Rien n'est envoyé au Store, et le
+paquet n'est pas joint aux Releases : non signé, il ne s'installerait pas.
+
+**Une seule fois**
+
+1.  Créez un compte développeur gratuit de particulier sur
+    [storedeveloper.microsoft.com](https://storedeveloper.microsoft.com).
+2.  Dans Partner Center, créez une application **MSIX** et réservez son nom.
+3.  Copiez les valeurs de la page **Identité du produit** dans les variables du dépôt GitHub
+    (**Settings** > **Secrets and variables** > **Actions** > **Variables**) :
+
+    | Variable | Valeur de Partner Center |
+    |---|---|
+    | `STORE_NAME` | `Package/Identity/Name` |
+    | `STORE_PUBLISHER` | `Package/Identity/Publisher`, avec `CN=` |
+    | `STORE_PUBLISHER_NAME` | `Package/Properties/PublisherDisplayName` |
+    | `STORE_DISPLAY_NAME` | nom réservé, s'il n'est pas « SudSuite » |
+
+Sans ces variables, le paquet ne sert qu'aux essais et Partner Center le refuse.
+
+**À chaque version** : téléchargez `sudsuite-store`, sortez le `.msix` du `.zip` et déposez-le dans
+Partner Center. À la première demande, justifiez `runFullTrust` (programme de bureau classique qui
+lit et écrit les fichiers choisis par l'utilisateur) et donnez comme politique de confidentialité
+l'adresse de la section « Confidentialité » du README.
+
+**Différences avec le programme de GitHub** (`core/store.rs`) : l'installation, la mise à jour et la
+désinstallation intégrées sont désactivées, car Windows s'en charge. Les réglages et la clé restent dans
+`~/.sudsuite`, communs aux deux versions, et ne sont pas effacés à la désinstallation. N'écrivez rien
+dans `AppData` : Windows y isole les applications du Store, et l'effacerait avec elles.
+
+Pour construire le paquet sur son PC, avec le SDK Windows :
+
+```powershell
+cargo build --release
+.\store\build-msix.ps1      # crée target\store\SudSuite-<version>-x64.msix
+```

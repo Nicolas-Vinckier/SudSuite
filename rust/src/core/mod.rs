@@ -17,3 +17,4 @@ pub mod progress;
 pub mod question;
 pub mod screen;
 pub mod stage;
+pub mod store;

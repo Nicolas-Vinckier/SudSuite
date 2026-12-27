@@ -49,6 +49,48 @@ jobs:
             rust/target/release/sudsuite-fenetre.exe
           if-no-files-found: error
 
+  # Paquet à déposer soi-même dans Partner Center : rien n'est envoyé au Store.
+  store:
+    name: Préparer le paquet Microsoft Store
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      STORE_NAME: ${{ vars.STORE_NAME }}
+      STORE_PUBLISHER: ${{ vars.STORE_PUBLISHER }}
+      STORE_PUBLISHER_NAME: ${{ vars.STORE_PUBLISHER_NAME }}
+      STORE_DISPLAY_NAME: ${{ vars.STORE_DISPLAY_NAME }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: sudsuite-windows
+          path: rust/target/release
+      - name: Construire le paquet
+        shell: pwsh
+        run: rust/store/build-msix.ps1
+      - name: Installer le paquet et essayer la commande
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # Le mode développeur accepte un paquet non signé, sur cette machine jetable.
+          $key = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock'
+          New-Item $key -Force | Out-Null
+          Set-ItemProperty $key AllowDevelopmentWithoutDevLicense 1 -Type DWord
+          Add-AppxPackage -Register rust\target\store\layout\AppxManifest.xml
+          $command = "$env:LOCALAPPDATA\Microsoft\WindowsApps\sudsuite.exe"
+          & $command --version
+          if ($LASTEXITCODE -ne 0) { throw 'La commande ne démarre pas.' }
+          # Le programme doit reconnaître qu'il vient du Store.
+          $answer = & $command update | Out-String
+          $answer
+          if ($answer -notmatch 'Microsoft Store') { throw 'La version du Store n''est pas reconnue.' }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sudsuite-store
+          path: rust/target/store/*.msix
+          if-no-files-found: error
+
   publish:
     name: Publier la version
     if: github.ref_type == 'tag'

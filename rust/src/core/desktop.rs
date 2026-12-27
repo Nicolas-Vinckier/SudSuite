@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use super::install::{self, setting};
 use super::output::{self, user_folder};
+use super::store;
 
 pub const PROGRAM: &str = "sudsuite-fenetre";
 const UNINSTALL: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\SudSuite";
@@ -41,6 +42,7 @@ pub fn install(on_desktop: bool) -> io::Result<PathBuf> {
 /// Retire le programme. Avec `everything`, les commandes du terminal, les
 /// réglages et la clé aussi ; les résultats sont toujours conservés.
 pub fn uninstall(everything: bool) -> io::Result<bool> {
+    store::refuse()?;
     let removed = install::remove(PROGRAM)?;
     for shortcut in shortcuts() {
         let _ = fs::remove_file(shortcut);

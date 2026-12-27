@@ -44,3 +44,6 @@ venv/
 
 # Logo du programme
 !/rust/assets/*
+
+# Logos du paquet Microsoft Store
+!/rust/store/Assets/*.png

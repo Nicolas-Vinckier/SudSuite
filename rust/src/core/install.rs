@@ -16,7 +16,7 @@ use serde_json::{json, Value};
 
 use super::files::{atomic_write_json, expand_user, sha256_file};
 use super::launcher::{find_root, STATE_FOLDER};
-use super::process;
+use super::{process, store};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Dossier des modèles téléchargés, parmi les réglages.
@@ -69,6 +69,9 @@ fn old_path(program: &Path) -> PathBuf {
 
 /// Supprime le programme laissé par la dernière mise à jour.
 pub fn clean() {
+    if store::is_store() {
+        return;
+    }
     if let Ok(program) = env::current_exe() {
         let _ = fs::remove_file(old_path(&program));
     }
@@ -187,6 +190,7 @@ fn change_path(edit: impl Fn(&str) -> Option<String>) -> io::Result<()> {
 
 /// Copie ce programme dans le profil et renvoie son emplacement.
 pub fn place(program: &str) -> io::Result<PathBuf> {
+    store::refuse()?;
     let current = env::current_exe()?;
     let target = installed_path(program)?;
     if fs::canonicalize(&current).ok() != fs::canonicalize(&target).ok() {
@@ -352,6 +356,7 @@ pub fn remove(program: &str) -> io::Result<bool> {
 
 /// Retire le programme ; les réglages et les clés sont conservés.
 pub fn uninstall(program: &str) -> io::Result<u8> {
+    store::refuse()?;
     if !remove(program)? {
         say!("⚠️  {program} n'est pas installé.");
         return Ok(1);
@@ -513,6 +518,10 @@ fn bring(program: &str, version: &str, current: &Path) -> io::Result<()> {
 
 /// Cherche une nouvelle version et l'installe à la place du programme en cours.
 pub fn update(program: &str) -> io::Result<Update> {
+    if store::is_store() {
+        say!("{}", store::MANAGED);
+        return Ok(Update::UpToDate);
+    }
     if is_development() {
         say!("⚠️  Ce programme vient du dépôt : mettez-le à jour avec git pull.");
         return Ok(Update::Failed);
@@ -590,7 +599,7 @@ fn remember(version: &str) {
 }
 
 pub fn is_automatic() -> bool {
-    recall().automatic
+    !store::is_store() && recall().automatic
 }
 
 pub fn set_automatic(automatic: bool) -> io::Result<()> {
@@ -615,7 +624,7 @@ pub fn search() -> io::Result<Option<String>> {
 
 /// Version plus récente à proposer dans le menu, sans rien installer.
 pub fn newer_version() -> Option<String> {
-    if is_development() {
+    if store::is_store() || is_development() {
         return None;
     }
     let mut memory = recall();

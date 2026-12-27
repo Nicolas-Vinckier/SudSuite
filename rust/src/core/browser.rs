@@ -12,6 +12,7 @@ use super::install;
 use super::launcher::{Entry, Tool};
 use super::question::{pause, Question};
 use super::screen::{header, is_interrupt, keys, Line, Screen, MUTED, SUN, TEXT};
+use super::store;
 use super::style::{begin, print_header, rows};
 
 const REFRESH: Duration = Duration::from_millis(250);
@@ -182,6 +183,11 @@ fn browse_tools(group: &str, tools: &[&Entry], escape: &'static str) -> io::Resu
 /// Renvoie `true` si le programme vient d'être remplacé et doit se fermer.
 fn setup(program: &'static str) -> io::Result<bool> {
     print_header();
+    if store::is_store() {
+        say!("Version : {}", install::VERSION);
+        say!("{}", store::MANAGED);
+        return Ok(false);
+    }
     loop {
         let automatic = install::is_automatic();
         let installed = install::is_installed(program);

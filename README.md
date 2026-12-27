@@ -36,6 +36,9 @@ Les deux ont les mêmes outils.
 > [!NOTE]
 > Le programme n'est pas signé : Windows peut afficher un avertissement au premier lancement.
 > Cliquez sur « Informations complémentaires », puis « Exécuter quand même ».
+>
+> Si le message vient du **Contrôle intelligent des applications**, ce choix n'existe pas : Windows
+> bloque tout programme non signé qu'il ne connaît pas, sans exception possible.
 
 Avec `sudsuite.exe`, vous pouvez aussi lancer un outil directement, depuis un terminal ouvert
 dans son dossier :
@@ -548,6 +551,15 @@ Ils sont dans le dossier `.sudsuite` de votre dossier personnel, par exemple
 Pour les placer ailleurs, définissez les variables d'environnement `SUDSUITE_KEY` (fichier de la
 clé) et `SUDSUITE_DATA_DIR` (dossier des réglages). Si le programme est rangé dans le dossier du
 code source de SudSuite, il utilise les réglages de la version Python qui s'y trouvent.
+
+## 🔒 Confidentialité
+
+SudSuite ne collecte aucune donnée et n'envoie vos fichiers à personne : tout est traité sur votre PC.
+Il n'utilise Internet que pour :
+
+- chercher et télécharger ses mises à jour sur GitHub, ce que vous pouvez désactiver ;
+- télécharger une fois le modèle de détourage depuis GitHub, quand vous le demandez ;
+- synchroniser vos dépôts Git avec les serveurs que vous avez vous-même configurés.
 
 ## 🐍 Version Python
 

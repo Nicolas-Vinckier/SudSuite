@@ -36,6 +36,7 @@ use crate::core::launcher::Entry;
 use crate::core::output;
 use crate::core::process::open_folder;
 use crate::core::stage;
+use crate::core::store;
 use compress::Compress;
 use folders::Folders;
 use form::Form;
@@ -216,7 +217,12 @@ impl App {
     fn new(ctx: &Context, entries: &'static [Entry], waiting: Vec<PathBuf>) -> Self {
         let wake = ctx.clone();
         stage::open(move || wake.request_repaint());
-        let installed = desktop::is_current();
+        let store = store::is_store();
+        if store && !output::is_decided() {
+            // Même choix de départ que l'installation, modifiable dans les réglages.
+            let _ = output::choose(Some(&output::proposed()));
+        }
+        let installed = store || desktop::is_current();
         let (ask, searches) = watch(ctx);
         // L'installation est proposée une fois, sauf si des fichiers attendent.
         let propose = !installed && !output::is_decided() && waiting.is_empty();
@@ -532,6 +538,10 @@ impl App {
         ui.add_space(24.0);
         ui.label(strong(UPDATE, 17.0));
         ui.add_space(4.0);
+        if store::is_store() {
+            ui.label(RichText::new(store::MANAGED).color(colors().grey));
+            return;
+        }
         let size = vec2(220.0, 46.0);
         let searching = matches!(self.search, Some(Search::Running));
         if let Some(version) = &self.newer {
