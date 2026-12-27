@@ -25,7 +25,8 @@
   </Resources>
 
   <Applications>
-    <Application Id="SudSuite" Executable="sudsuite-fenetre.exe" EntryPoint="Windows.FullTrustApplication">
+    <Application Id="SudSuite" Executable="sudsuite-fenetre.exe" EntryPoint="Windows.FullTrustApplication"
+      desktop4:SupportsMultipleInstances="true">
       <uap:VisualElements
         DisplayName="SudSuite"
         Description="22 outils pour vos images, vidéos, documents et dossiers"
