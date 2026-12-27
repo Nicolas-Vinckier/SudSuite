@@ -11,6 +11,18 @@ permissions:
   contents: read
 
 jobs:
+  # En même temps que la compilation, pour ne pas attendre l'un puis l'autre.
+  tests:
+    name: Lancer les tests
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo test --locked
+
   build:
     name: Compiler les programmes
     runs-on: windows-latest
@@ -29,7 +41,6 @@ jobs:
         run: |
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
           test "$GITHUB_REF_NAME" = "v$version"
-      - run: cargo test --locked
       - run: cargo build --release --locked
       - name: Vérifier que chaque programme démarre
         shell: bash
@@ -52,7 +63,7 @@ jobs:
   # Paquet à déposer soi-même dans Partner Center : rien n'est envoyé au Store.
   store:
     name: Préparer le paquet Microsoft Store
-    needs: build
+    needs: [tests, build]
     runs-on: windows-latest
     timeout-minutes: 15
     env:
@@ -94,7 +105,7 @@ jobs:
   publish:
     name: Publier la version
     if: github.ref_type == 'tag'
-    needs: build
+    needs: [tests, build]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
