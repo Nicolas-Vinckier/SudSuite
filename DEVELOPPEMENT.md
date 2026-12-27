@@ -177,7 +177,7 @@ Sans ces variables, le paquet ne sert qu'aux essais et Partner Center le refuse.
 **À chaque version** : téléchargez `sudsuite-store`, sortez le `.msix` du `.zip` et déposez-le dans
 Partner Center. À la première demande, justifiez `runFullTrust` (programme de bureau classique qui
 lit et écrit les fichiers choisis par l'utilisateur) et donnez comme politique de confidentialité
-l'adresse de la section « Confidentialité » du README.
+l'adresse de [CONFIDENTIALITE.md](CONFIDENTIALITE.md) sur `main`, à tenir à jour si une fonction utilise Internet.
 
 **Différences avec le programme de GitHub** (`core/store.rs`) : l'installation, la mise à jour et la
 désinstallation intégrées sont désactivées, car Windows s'en charge. Les réglages et la clé restent dans
