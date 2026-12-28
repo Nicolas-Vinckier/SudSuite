@@ -154,8 +154,8 @@ fichiers sont ensuite en bas de la page de l'exécution, sous « Artifacts ».
 
 Le Store signe lui-même les paquets MSIX, gratuitement : c'est la version qui passe le Contrôle
 intelligent des applications. Le même workflow prépare ce paquet, l'installe et essaie la commande
-`sudsuite`, puis le propose sous « Artifacts » (`sudsuite-store`). Rien n'est envoyé au Store, et le
-paquet n'est pas joint aux Releases : non signé, il ne s'installerait pas.
+`sudsuite`, puis le propose sous « Artifacts ». Rien n'est envoyé au Store, et le paquet n'est pas
+joint aux Releases : non signé, il ne s'installerait pas.
 
 **Une seule fois**
 
@@ -174,10 +174,13 @@ paquet n'est pas joint aux Releases : non signé, il ne s'installerait pas.
 
 Sans ces variables, le paquet ne sert qu'aux essais et Partner Center le refuse.
 
-**À chaque version** : téléchargez `sudsuite-store`, sortez le `.msix` du `.zip` et déposez-le dans
-Partner Center. À la première demande, justifiez `runFullTrust` (programme de bureau classique qui
-lit et écrit les fichiers choisis par l'utilisateur) et donnez comme politique de confidentialité
-l'adresse de [CONFIDENTIALITE.md](CONFIDENTIALITE.md) sur `main`, à tenir à jour si une fonction utilise Internet.
+À la première demande, justifiez `runFullTrust` (programme de bureau classique qui lit et écrit les
+fichiers choisis par l'utilisateur) et donnez comme politique de confidentialité l'adresse de
+[CONFIDENTIALITE.md](CONFIDENTIALITE.md) sur `main`, à tenir à jour si une fonction utilise Internet.
+
+**À chaque version** : ouvrez l'exécution de « Programme Windows ». Son résumé donne le lien du
+`.msix` et les étapes pour le déposer dans Partner Center. L'envoi automatique demanderait un annuaire
+Microsoft Entra, que Partner Center a refusé à notre compte de particulier (décembre 2026).
 
 **Différences avec le programme de GitHub** (`core/store.rs`) : l'installation, la mise à jour et la
 désinstallation intégrées sont désactivées, car Windows s'en charge. Les réglages et la clé restent dans

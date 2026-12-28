@@ -96,11 +96,33 @@ jobs:
           $answer = & $command update | Out-String
           $answer
           if ($answer -notmatch 'Microsoft Store') { throw 'La version du Store n''est pas reconnue.' }
+      # Sans archive : le .msix se dépose tel quel dans Partner Center.
       - uses: actions/upload-artifact@v7
+        id: package
         with:
-          name: sudsuite-store
           path: rust/target/store/*.msix
+          archive: false
           if-no-files-found: error
+      # Le Store réserve l'envoi automatique aux comptes reliés à un annuaire Microsoft Entra.
+      - name: Afficher les étapes de l'envoi
+        shell: pwsh
+        env:
+          PACKAGE_URL: ${{ steps.package.outputs.artifact-url }}
+        run: |
+          $package = (Get-Item rust/target/store/*.msix).Name
+          @"
+          ## 🏪 Envoyer cette version au Microsoft Store
+
+          Le paquet a été installé et essayé sur Windows. Il reste à le déposer :
+
+          1. **[Télécharger $package]($env:PACKAGE_URL)**
+          2. Ouvrir SudSuite dans **[Partner Center](https://partner.microsoft.com/dashboard/apps-and-games/overview)** et commencer une **mise à jour**.
+          3. Page **Packages** : déposer le fichier, retirer l'ancien paquet, puis enregistrer.
+          4. Page **Description dans le Store** : mettre à jour les **nouveautés de cette version**, si besoin.
+          5. **Envoyer pour certification**.
+
+          Le numéro de version doit être plus grand que celui déjà en ligne.
+          "@ >> $env:GITHUB_STEP_SUMMARY
 
   publish:
     name: Publier la version
